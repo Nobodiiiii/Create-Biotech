@@ -15,7 +15,8 @@ This page records the third-party content in Create: Biotech that was integrated
 
 ### Create Phantom
 
-- Original creators credited in the player intro: bilibili **[@改名字困难户](https://space.bilibili.com/286926825)** and **[@咖喱之恶魔](https://space.bilibili.com/3493112578050237)**
+- Original creators: **[yision](https://www.mcmod.cn/author/38851.html)** and **[咖喱恶魔gallium](https://www.mcmod.cn/author/40773.html)**
+- Source work: **[Create Phantom](https://www.mcmod.cn/class/28470.html)**
 - Code reference: **[Create Phantom online repository](https://github.com/yision1/CreatePhantom)**
 - Usage in this repository: source code reference only, with permission; no assets, data files, localization, recipes, or other resources were used
 - [Authorization screenshot](https://github.com/Nobodiiiii/Create-Biotech/blob/main/docs/assets/permissions/create-phantom-permission.png)

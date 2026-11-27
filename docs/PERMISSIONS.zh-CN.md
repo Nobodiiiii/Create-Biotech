@@ -13,9 +13,10 @@
 - 在本仓库中的使用方式：经授权整合并修改
 - [授权截图](https://github.com/Nobodiiiii/Create-Biotech/blob/main/docs/assets/permissions/createbuttercat-permission.png)
 
-### Create Phantom
+### 机械动力：幻翼物流（Create Phantom）
 
-- 玩家介绍中署名的原作者：bilibili **[@改名字困难户](https://space.bilibili.com/286926825)**、**[@咖喱之恶魔](https://space.bilibili.com/3493112578050237)**
+- 原作者：**[yision](https://www.mcmod.cn/author/38851.html)**、**[咖喱恶魔gallium](https://www.mcmod.cn/author/40773.html)**
+- 来源作品：**[机械动力：幻翼物流](https://www.mcmod.cn/class/28470.html)**
 - 代码参考来源：**[Create Phantom 线上仓库](https://github.com/yision1/CreatePhantom)**
 - 在本仓库中的使用方式：仅经授权参考代码；未使用其美术、数据文件、本地化、配方或其他资源
 - [授权截图](https://github.com/Nobodiiiii/Create-Biotech/blob/main/docs/assets/permissions/create-phantom-permission.png)
