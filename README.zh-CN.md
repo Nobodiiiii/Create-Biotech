@@ -1,6 +1,17 @@
 # Create: Biotech
 
-[English](README.md) · [中文](README.zh-CN.md) · [玩家介绍](docs/INTRODUCTION.zh-CN.md) · [Player Intro](docs/INTRODUCTION.md)
+[English](README.md) · [中文](README.zh-CN.md)
+
+**`main` 分支已停止更新。** 请按 Minecraft 版本选择对应分支，查看最新源码和文档。
+
+**The `main` branch no longer receives updates.** Choose the branch for your Minecraft version to find the current source code and documentation.
+
+- [Minecraft 1.21.1 (NeoForge)](https://github.com/Nobodiiiii/Create-Biotech/tree/1.21.1)
+- [Minecraft 1.20.1 (Forge)](https://github.com/Nobodiiiii/Create-Biotech/tree/1.20.1)
+
+## `main` 分支历史资料
+
+[玩家介绍](docs/INTRODUCTION.zh-CN.md) · [Player Intro](docs/INTRODUCTION.md)
 
 一个基于 [Create](https://www.curseforge.com/minecraft/mc-mods/create) 的 Minecraft 1.20.1 Forge 附属模组，核心方向是把生物和生物材料接进 Create 现有的动能、运输和加工系统。这里有史莱姆传送带、恶魂热气球、经验相关机械，也有把生物接到工作盆、装置、漏斗和 JEI 里的各种实现。
 

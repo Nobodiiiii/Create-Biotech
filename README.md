@@ -1,6 +1,17 @@
 # Create: Biotech
 
-[English](README.md) · [中文](README.zh-CN.md) · [Player Intro](docs/INTRODUCTION.md) · [玩家介绍](docs/INTRODUCTION.zh-CN.md)
+[English](README.md) · [中文](README.zh-CN.md)
+
+**The `main` branch no longer receives updates.** Choose the branch for your Minecraft version to find the current source code and documentation.
+
+**`main` 分支已停止更新。** 请按 Minecraft 版本选择对应分支，查看最新源码和文档。
+
+- [Minecraft 1.21.1 (NeoForge)](https://github.com/Nobodiiiii/Create-Biotech/tree/1.21.1)
+- [Minecraft 1.20.1 (Forge)](https://github.com/Nobodiiiii/Create-Biotech/tree/1.20.1)
+
+## Historical snapshot of `main`
+
+[Player Intro](docs/INTRODUCTION.md) · [玩家介绍](docs/INTRODUCTION.zh-CN.md)
 
 A Minecraft 1.20.1 Forge addon based on [Create](https://www.curseforge.com/minecraft/mc-mods/create), focused on bringing mobs and biological materials into Create's existing kinetic, transport, and processing systems. It includes slime belts, ghast balloons, experience machinery, and the plumbing needed to connect living creatures to basins, contraptions, funnels, and JEI.
 
