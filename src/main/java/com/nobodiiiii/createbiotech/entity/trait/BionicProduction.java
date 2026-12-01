@@ -336,11 +336,20 @@ public final class BionicProduction {
 		if (crops >= max) pollen = false;
 	}
 
+	public boolean shouldHoldForSelfDestruct() {
+		return has(BionicTrait.SELF_DESTRUCT) && hasFuseTrigger();
+	}
+
+	private boolean hasFuseTrigger() {
+		LivingEntity target = entity.getTarget();
+		return ignited || entity.getBionicOwnerId() == null && !entity.isNoAi() && !entity.isOrderedToSit()
+			&& target != null && entity.distanceToSqr(target) < (fuse > 0 ? 49 : 9)
+			&& entity.canAttack(target) && entity.hasLineOfSight(target);
+	}
+
 	private void tickFuse() {
 		if (!has(BionicTrait.SELF_DESTRUCT)) { fuse = 0; ignited = false; sync(); return; }
-		LivingEntity target = entity.getTarget();
-		boolean swell = ignited || entity.getBionicOwnerId() == null && !entity.isNoAi() && !entity.isOrderedToSit()
-			&& target != null && entity.canAttack(target) && entity.hasLineOfSight(target) && entity.distanceToSqr(target) < (fuse > 0 ? 49 : 9);
+		boolean swell = hasFuseTrigger();
 		if (swell) entity.getNavigation().stop();
 		if (swell && fuse == 0) entity.playSound(SoundEvents.CREEPER_PRIMED, 1.0f, 0.5f);
 		fuse = Math.max(0, fuse + (swell ? 1 : -1)); sync();

@@ -570,6 +570,14 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			@Override public void start() { if (hasControllingPassenger() || specialAttacks.locksMovement()) getNavigation().stop(); }
 			@Override public void tick() { if (hasControllingPassenger() || specialAttacks.locksMovement()) getNavigation().stop(); }
 		});
+		// Low flight can steer without a path. Reserve MOVE while swelling, like vanilla SwellGoal.
+		goalSelector.addGoal(1, new Goal() {
+			{ setFlags(EnumSet.of(Flag.MOVE)); }
+			@Override public boolean canUse() {
+				return !hasControllingPassenger() && production.shouldHoldForSelfDestruct();
+			}
+			@Override public void start() { getNavigation().stop(); }
+		});
 		devour = new DevourAttackGoal(this);
 		goalSelector.addGoal(1, devour);
 		wildSlime = new WildDevourerSlime(this);

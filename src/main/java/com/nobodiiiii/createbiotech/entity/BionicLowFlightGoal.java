@@ -32,8 +32,10 @@ final class BionicLowFlightGoal extends Goal {
 	}
 
 	@Override public boolean canUse() {
-		return !bionic.isOrderedToSit() && !bionic.isPassenger() && !bionic.hasControllingPassenger()
-			&& !bionic.getBlockAttachment().locksMovement() && BionicLocomotionPolicy.prefersLowFlight(bionic);
+		// Pursuit can briefly have no path while the attack goal recalculates.
+		return bionic.getTarget() == null && !bionic.isOrderedToSit() && !bionic.isPassenger()
+			&& !bionic.hasControllingPassenger() && !bionic.getBlockAttachment().locksMovement()
+			&& BionicLocomotionPolicy.prefersLowFlight(bionic);
 	}
 
 	@Override public boolean requiresUpdateEveryTick() { return true; }
