@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 import org.jetbrains.annotations.Nullable;
@@ -30,6 +31,9 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerValue.MapValue;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerValue.Missing;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerValue.Scalar;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 
 /** Deterministic tick-driven Scratch interpreter with bounded budgets and decoupled I/O. */
@@ -55,7 +59,9 @@ public final class ComputerRuntime {
 	private final Map<RedstoneFrequency, Integer> previousSignals = new HashMap<>();
 	private final Map<RedstoneFrequency, Integer> sampledSignals = new HashMap<>();
 	private final String[] lastDisplayInput = new String[ComputerIO.INPUT_SLOTS];
-	private Map<Block, Integer> commandIndices = Map.of();
+	private int changedInputPorts;
+	private Map<Block, Integer> blockIndices = Map.of();
+	@Nullable private Block currentBlock;
 	private Status status = Status.READY;
 	private int nextScript;
 	private int activeBlockIndex = -1;
@@ -66,6 +72,18 @@ public final class ComputerRuntime {
 	private int stepBudget;
 	private int evalBudget;
 	private long version;
+	private final ComputerChannelNames wirelessNames = new ComputerChannelNames(Channel.VALUES.length);
+	private final ComputerChannelNames stockNames = new ComputerChannelNames(ComputerIO.STOCK_NETWORK_SLOTS);
+
+	void saveBindingNames(CompoundTag tag) {
+		tag.put("WirelessNames", wirelessNames.save());
+		tag.put("StockNames", stockNames.save());
+	}
+
+	void loadBindingNames(CompoundTag tag, int wirelessMask, int stockMask) {
+		wirelessNames.load(tag.getList("WirelessNames", Tag.TAG_STRING), wirelessMask);
+		stockNames.load(tag.getList("StockNames", Tag.TAG_STRING), stockMask);
+	}
 
 	void start(ComputerProgram program, ComputerIO io) {
 		scripts.clear();
@@ -73,7 +91,8 @@ public final class ComputerRuntime {
 		variables.clear();
 		inlineCollections.clear();
 		cooldowns.clear();
-		commandIndices = program.indexCommands();
+		blockIndices = program.indexBlocks();
+		currentBlock = null;
 		executionProgram = program;
 		diagnostic = null;
 		nextScript = 0;
@@ -84,36 +103,27 @@ public final class ComputerRuntime {
 		sampledSignals.clear();
 		evalBudget = MAX_EVALS_PER_TICK;
 		timerStartTick = io.gameTick();
+		changedInputPorts = 0;
 		for (Channel channel : Channel.VALUES)
 			sampledSignals.put(channel, io.readRedstone(channel));
 		for (int i = 0; i < lastDisplayInput.length; i++)
 			lastDisplayInput[i] = io.readInputSlot(i);
 
+		reserveBindingNames();
 		List<Block> startup = new ArrayList<>();
+		List<Block> handlers = new ArrayList<>();
 		for (Block command : program.commands()) {
-			if (!command.op().isDeclaration()) {
+			if (!command.op().isDeclaration())
 				startup.add(command);
-				continue;
-			}
-			try {
-				List<Block> body = command.bodies().getFirst();
-				if (command.op() == Op.DEFINE_PROCEDURE) {
-					procedures.put(input(command, 0, io).strip(), body);
-				} else if (!body.isEmpty()) {
-					Event event = switch (command.op()) {
-						case WHEN_SIGNAL_CHANGED, WHEN_INPUT_CHANGED -> new Event(command, "");
-						case ON_BROADCAST -> new Event(command, input(command, 0, io).strip());
-						default -> throw new IllegalStateException("Expected an event declaration");
-					};
-					scripts.add(new Script(event, body));
-				}
-			} catch (InvalidInput invalid) {
-				report(command, invalid.problem);
-			} catch (ComputerValue.LimitExceeded ignored) {
-				finish(Status.COLLECTION_LIMIT);
+			else if (command.op() != Op.DEFINE_VARIABLE)
+				handlers.add(command);
+			else if (!loadDeclaration(command, io))
 				return;
-			}
 		}
+		// Procedure and event names can read any initialized global.
+		for (Block handler : handlers)
+			if (!loadDeclaration(handler, io))
+				return;
 		if (!startup.isEmpty()) {
 			Script script = new Script(null, startup);
 			script.begin(timerStartTick);
@@ -127,18 +137,104 @@ public final class ComputerRuntime {
 		}
 	}
 
+	private void reserveBindingNames() {
+		wirelessNames.beginProgram();
+		stockNames.beginProgram();
+		for (Block block : blockIndices.keySet()) {
+			Op op = block.op();
+			boolean stock = op == Op.SET_STOCK_FREQUENCY || op.hasStockNetworkNumber();
+			if (!stock && !op.hasFrequencyInput())
+				continue;
+			ComputerChannelNames names = stock ? stockNames : wirelessNames;
+			Input input = op.hasStockNetworkNumber() ? block.inputs().getLast() : block.inputs().getFirst();
+			if (input instanceof Literal literal) {
+				boolean label = op.isFrequencyBinding() || op == Op.SET_STOCK_FREQUENCY;
+				if (literal.type() == DataType.CHANNEL_NAME || label && literal.type() != DataType.NUMBER) {
+					names.reference(literal.text().strip());
+				} else {
+					double number = Scalar.parseNumber(literal.evaluatedText(), false);
+					if (Double.isFinite(number) && number == Math.rint(number))
+						names.reference(Integer.toString((int) number));
+				}
+			} else if (input instanceof Block) {
+				// A computed input in an old program can select any of the original numbered bindings.
+				names.reserveLegacyNumbers();
+			}
+		}
+	}
+
+	private boolean loadDeclaration(Block command, ComputerIO io) {
+		currentBlock = command;
+		try {
+			if (command.op() == Op.DEFINE_VARIABLE)
+				return putVariable(fixedVariableName(command), value(command, 1, io), io);
+			List<Block> body = command.bodies().getFirst();
+			if (command.op() == Op.DEFINE_PROCEDURE) {
+				procedures.put(input(command, 0, io).strip(), body);
+			} else if (!body.isEmpty()) {
+				Event event = switch (command.op()) {
+					case WHEN_SIGNAL_CHANGED, WHEN_INPUT_CHANGED, WHEN_INPUT_PORT_CHANGED -> new Event(command, "");
+					case ON_BROADCAST -> new Event(command, input(command, 0, io).strip());
+					default -> throw new IllegalStateException("Expected an event declaration");
+				};
+				scripts.add(new Script(event, body));
+			}
+		} catch (InvalidInput invalid) {
+			report(invalid.problem, io);
+		} catch (ComputerValue.LimitExceeded ignored) {
+			fail(Status.COLLECTION_LIMIT, io);
+			return false;
+		}
+		return true;
+	}
+
 	void stop() {
 		if (status == Status.RUNNING)
 			finish(Status.STOPPED);
 	}
 
-	void showLockedLibrary() {
-		diagnostic = null;
-		finish(Status.LIBRARY_LOCKED);
+	void showLockedLibrary(ComputerProgram program, Block unavailable, ComputerIO io) {
+		executionProgram = program;
+		blockIndices = program.indexBlocks();
+		currentBlock = unavailable;
+		fail(Status.LIBRARY_LOCKED, io);
 	}
 
-	@Nullable ComputerProgram diagnosedProgram() {
-		return diagnostic == null ? null : executionProgram;
+	@Nullable ComputerProgram executionProgram() {
+		return executionProgram;
+	}
+
+	@Nullable CompoundTag saveError() {
+		if (diagnostic == null && !status.isError())
+			return null;
+		CompoundTag saved = new CompoundTag();
+		saved.putString("Status", status.name());
+		saved.putInt("BlockIndex", diagnostic == null ? activeBlockIndex : diagnostic.blockIndex());
+		if (diagnostic != null)
+			saved.putString("Problem", diagnostic.problem().name());
+		return saved;
+	}
+
+	void loadError(ComputerProgram program, CompoundTag saved) {
+		diagnostic = null;
+		variables.clear();
+		finish(Status.READY);
+		if (saved.isEmpty())
+			return;
+		try {
+			Status previous = Status.valueOf(saved.getString("Status"));
+			int index = saved.contains("BlockIndex") ? saved.getInt("BlockIndex") : -1;
+			if (index < 0 || index >= program.indexBlocks().size())
+				index = -1;
+			if (previous.isError())
+				activeBlockIndex = index;
+			else
+				diagnostic = new Diagnostic(Problem.valueOf(saved.getString("Problem")), index);
+			status = previous == Status.RUNNING ? Status.STOPPED : previous;
+			executionProgram = program;
+		} catch (IllegalArgumentException ignored) {
+			// An unknown saved error still leaves the generic marker on the outputs.
+		}
 	}
 
 	boolean isRunning() {
@@ -154,7 +250,7 @@ public final class ComputerRuntime {
 		try {
 			detectEvents(io);
 		} catch (ComputerValue.LimitExceeded ignored) {
-			finish(Status.COLLECTION_LIMIT);
+			fail(Status.COLLECTION_LIMIT, io);
 			return;
 		}
 		for (int i = 0; i < scripts.size() && stepBudget > 0 && evalBudget > 0 && status == Status.RUNNING; i++) {
@@ -165,12 +261,16 @@ public final class ComputerRuntime {
 			try {
 				tickScript(script, io, now);
 			} catch (ComputerValue.LimitExceeded ignored) {
-				finish(Status.COLLECTION_LIMIT);
+				fail(Status.COLLECTION_LIMIT, io);
 				return;
 			}
 		}
 		if (status == Status.RUNNING && scripts.stream().noneMatch(script -> script.event != null || !script.frames.isEmpty()))
 			finish(scripts.getFirst().stopped ? Status.STOPPED : Status.FINISHED);
+	}
+
+	void inputPortChanged(int portIndex) {
+		changedInputPorts |= 1 << portIndex;
 	}
 
 	private void detectEvents(ComputerIO io) {
@@ -182,6 +282,8 @@ public final class ComputerRuntime {
 		for (FrequencyPair frequency : watchedFrequencies.values())
 			sampledSignals.computeIfAbsent(frequency, io::readRedstone);
 
+		int portChanges = changedInputPorts;
+		changedInputPorts = 0;
 		int inputChanged = 0;
 		for (int i = 0; i < lastDisplayInput.length; i++) {
 			String value = io.readInputSlot(i);
@@ -194,16 +296,20 @@ public final class ComputerRuntime {
 			Event event = script.event;
 			if (event == null)
 				continue;
+			currentBlock = event.declaration();
 			try {
 				script.pending |= switch (event.op()) {
 					case WHEN_SIGNAL_CHANGED -> signalChange(event.declaration(), io).changed();
 					case WHEN_INPUT_CHANGED -> inputChanged(event.declaration(), io, inputChanged);
+					case WHEN_INPUT_PORT_CHANGED -> inputChanged(event.declaration(), io, portChanges);
 					case ON_BROADCAST -> script.broadcast;
 					default -> false;
 				};
 			} catch (InvalidInput invalid) {
 				watchedFrequencies.remove(event.declaration());
-				report(event.declaration(), invalid.problem);
+				script.pending = false;
+				script.stopInvocation();
+				report(invalid.problem, io);
 			}
 			script.broadcast = false;
 		}
@@ -220,6 +326,7 @@ public final class ComputerRuntime {
 		for (int steps = 0; steps < ComputerProgram.MAX_BLOCKS * 2 && stepBudget > 0 && evalBudget > 0
 			&& !frames.isEmpty() && now >= script.wakeTick && status == Status.RUNNING; steps++, stepBudget--) {
 			Frame frame = frames.getFirst();
+			currentBlock = frame.loop;
 			try {
 				if (frame.awaitingNextIteration) {
 					frame.awaitingNextIteration = false;
@@ -231,10 +338,10 @@ public final class ComputerRuntime {
 					frame.iterationStartTick = now;
 				}
 				if (frame.next < frame.commands.size()) {
-					Block block = frame.commands.get(frame.next);
-					setActiveBlock(commandIndices.getOrDefault(block, -1));
+					currentBlock = frame.commands.get(frame.next);
+					setActiveBlock(blockIndices.getOrDefault(currentBlock, -1));
 					executedThisTick = true;
-					executeStep(block, frame, script, io, now);
+					executeStep(currentBlock, frame, script, io, now);
 				} else if (frame.loop != null && shouldContinueLoop(frame, io)) {
 					long elapsed = Math.max(0L, now - frame.iterationStartTick);
 					int interval = loopInterval(frame.loop, io);
@@ -243,7 +350,7 @@ public final class ComputerRuntime {
 						remainingWait = 1;
 					if (remainingWait > 0) {
 						frame.awaitingNextIteration = true;
-						setActiveBlock(commandIndices.getOrDefault(frame.loop, -1));
+						setActiveBlock(blockIndices.getOrDefault(frame.loop, -1));
 						script.wakeTick = now + remainingWait;
 					} else {
 						frame.next = 0;
@@ -253,25 +360,20 @@ public final class ComputerRuntime {
 					frames.pop();
 				}
 			} catch (InvalidInput invalid) {
-				report(frame.loop, invalid.problem);
-				frames.pop();
+				report(invalid.problem, io);
+				script.stopInvocation();
 			}
 		}
 	}
 
 	private void executeStep(Block block, Frame frame, Script script, ComputerIO io, long now) {
 		boolean waiting = block.op() == Op.WAIT_UNTIL || block.op() == Op.WAIT_STABLE;
-		try {
-			if (waiting && !waitSatisfied(block, frame, io, now)) {
-				script.wakeTick = now + 1;
-				return;
-			}
-			if (!waiting)
-				execute(block, script, io, now);
-		} catch (InvalidInput invalid) {
-			report(block, invalid.problem);
-			frame.stableSince = -1;
+		if (waiting && !waitSatisfied(block, frame, io, now)) {
+			script.wakeTick = now + 1;
+			return;
 		}
+		if (!waiting)
+			execute(block, script, io, now);
 		frame.next++;
 	}
 
@@ -311,15 +413,12 @@ public final class ComputerRuntime {
 			case WAIT -> script.wakeTick = now + seconds(number(block, 0, io));
 			case WAIT_TICKS -> script.wakeTick = now + rounded(block, 0, io, 1, MAX_WAIT_TICKS);
 			case RANDOM_WAIT -> script.wakeTick = now + seconds(randomBetween(number(block, 0, io), number(block, 1, io)));
-			case STOP -> {
-				frames.clear();
-				script.stopped = true;
-			}
+			case STOP -> script.stopInvocation();
 			case CALL_PROCEDURE -> {
 				List<Block> body = procedures.get(input(block, 0, io).strip());
 				if (body != null && !body.isEmpty()) {
 					if (frames.size() >= MAX_PROCEDURE_FRAMES)
-						finish(Status.PROCEDURE_LIMIT);
+						fail(Status.PROCEDURE_LIMIT, io);
 					else
 						frames.push(new Frame(body, null, 1, now));
 				}
@@ -351,16 +450,16 @@ public final class ComputerRuntime {
 				if (block.op() == Op.FOREVER || !condition(block, 0, io))
 					frames.push(new Frame(block.bodies().getFirst(), block, 0, now));
 			}
-			case SET -> putVariable(destinationName(block, io), value(block, 1, io));
+			case SET -> putVariable(destinationName(block, io), value(block, 1, io), io);
 			case CHANGE -> {
 				String name = destinationName(block, io);
-				putVariable(name, numeric(variableValue(name).asNumber() + number(block, 1, io)));
+				putVariable(name, numeric(variableValue(name).asNumber() + number(block, 1, io)), io);
 			}
 			case TOGGLE -> {
 				String name = destinationName(block, io);
-				putVariable(name, bool(!variableValue(name).asBoolean()));
+				putVariable(name, bool(!variableValue(name).asBoolean()), io);
 			}
-			case LATCH -> putVariable(destinationName(block, io), bool(condition(block, 1, io)));
+			case LATCH -> putVariable(destinationName(block, io), bool(condition(block, 1, io)), io);
 			case SEED_RANDOM -> random.setSeed((long) number(block, 0, io));
 			case SPLIT_TEXT -> {
 				List<ComputerValue> entries = splitText(input(block, 0, io), input(block, 1, io)).stream()
@@ -435,6 +534,20 @@ public final class ComputerRuntime {
 			case CLEAR_OUTPUT -> io.clearOutput();
 			case RESET_TIMER -> timerStartTick = now;
 			case UPDATE_DISPLAY -> io.updateDisplay();
+			case SET_STOCK_FREQUENCY -> {
+				String name = bindingName(block, io, ComputerIO.STOCK_NETWORK_SLOTS, Problem.STOCK_SLOT);
+				String frequency = ((Literal) block.inputs().get(1)).text();
+				UUID network = frequency.isEmpty() ? null : UUID.fromString(frequency);
+				int slot = network == null ? stockNames.find(name) : stockNames.slotToBind(name, i -> io.matchesStockFrequency(i, network));
+				if (slot < 0 && !frequency.isEmpty())
+					throw new InvalidInput(Problem.STOCK_NAME_LIMIT);
+				if (slot >= 0) {
+					if (!io.setStockFrequency(slot, network))
+						throw new InvalidInput(Problem.STOCK_NETWORK);
+					if (stockNames.set(slot, frequency.isEmpty() ? "" : name))
+						io.bindingNamesChanged();
+				}
+			}
 			case ORDER_ITEM, ORDER_BATCH -> {
 				lastOrder = false;
 				lastOrder = order(block, io);
@@ -450,7 +563,14 @@ public final class ComputerRuntime {
 	private ComputerValue value(Block block, int index, ComputerIO io) {
 		return switch (block.inputs().get(index)) {
 			case Literal literal -> new Scalar(literal.evaluatedText(), literal.type());
-			case Block reporter -> evaluate(reporter, io);
+			case Block reporter -> {
+				Block parent = currentBlock;
+				currentBlock = reporter;
+				ComputerValue result = evaluate(reporter, io);
+				// On failure the diagnostic needs the innermost reporter that did not return.
+				currentBlock = parent;
+				yield result;
+			}
 			case EmptyInput ignored -> throw new IllegalStateException("Unfilled computer input in " + block.op());
 		};
 	}
@@ -461,11 +581,19 @@ public final class ComputerRuntime {
 			case ADD -> add(value(block, 0, io), value(block, 1, io));
 			case SUBTRACT -> numeric(number(block, 0, io) - number(block, 1, io));
 			case MULTIPLY -> numeric(number(block, 0, io) * number(block, 1, io));
-			case DIVIDE -> numeric(number(block, 0, io) / number(block, 1, io));
-			case MOD -> {
+			case DIVIDE, MOD -> {
 				double a = number(block, 0, io);
 				double b = number(block, 1, io);
-				yield numeric(b == 0 ? 0 : a - Math.floor(a / b) * b);
+				if (b == 0)
+					throw new InvalidInput(block.op() == Op.DIVIDE ? Problem.DIVIDE_BY_ZERO : Problem.MOD_BY_ZERO);
+				if (block.op() == Op.DIVIDE)
+					yield numeric(a / b);
+				double modulo = a - Math.floor(a / b) * b;
+				if (Double.isFinite(modulo))
+					yield numeric(modulo);
+				// The quotient can overflow even when the remainder fits.
+				double remainder = a % b;
+				yield numeric(remainder != 0 && (remainder < 0) != (b < 0) ? remainder + b : remainder);
 			}
 			case ROUND -> numeric(Math.floor(number(block, 0, io) + 0.5));
 			case FLOOR -> numeric(Math.floor(number(block, 0, io)));
@@ -557,14 +685,24 @@ public final class ComputerRuntime {
 			case RISING_EDGE -> bool(signalChange(block, io).rising());
 			case FALLING_EDGE -> bool(signalChange(block, io).falling());
 			case READ_INPUT -> new Scalar(io.readInputSlot(index(block, io, ComputerIO.INPUT_SLOTS, Problem.INPUT_SLOT)));
+			case READ_INPUT_PORT -> io.readInputPort(index(block, io, ComputerIO.INPUT_SLOTS, Problem.INPUT_SLOT));
 			case TIMER -> numeric(Math.max(0L, io.gameTick() - timerStartTick) / 20.0);
-			case STOCK_COUNT -> numeric(io.stockCount(stockFilters(list(block, io))));
-			case HAS_STOCK -> {
+			case STOCK_COUNT -> {
+				int slot = stockSlot(block, io);
 				List<String> filters = stockFilters(list(block, io));
-				yield bool(!filters.isEmpty() && io.stockCount(filters) >= number(block, 1, io));
+				yield numeric(slot < 0 ? 0 : io.stockCount(slot, filters));
 			}
-			case STOCK_TOTAL -> numeric(io.stockTotal());
-			case STOCK_TYPES -> numeric(io.stockTypes());
+			case HAS_STOCK -> {
+				int slot = stockSlot(block, io);
+				List<String> filters = stockFilters(list(block, io));
+				yield bool(!filters.isEmpty() && (slot < 0 ? 0 : io.stockCount(slot, filters)) >= number(block, 1, io));
+			}
+			case STOCK_TOTAL, STOCK_TYPES -> {
+				int slot = stockSlot(block, io);
+				if (slot < 0)
+					yield numeric(0);
+				yield numeric(block.op() == Op.STOCK_TOTAL ? io.stockTotal(slot) : io.stockTypes(slot));
+			}
 			case LAST_ORDER -> bool(lastOrder);
 			case VARIABLE -> variableValue(fixedVariableName(block));
 			case LIST, MAP -> evaluateCollection(block, io);
@@ -641,7 +779,7 @@ public final class ComputerRuntime {
 	}
 
 	private void tuneFrequency(Block block, ComputerIO io) {
-		Channel channel = Channel.VALUES[index(block, io, Channel.VALUES.length, Problem.CHANNEL)];
+		String name = bindingName(block, io, Channel.VALUES.length, Problem.CHANNEL);
 		String first = "";
 		String second = "";
 		if (block.inputs().get(1) instanceof Block inline && inline.op() == Op.LIST && !inlineCollections.containsKey(inline)) {
@@ -657,7 +795,16 @@ public final class ComputerRuntime {
 			if (entries.size() >= 2)
 				second = entries.get(1).asText().strip();
 		}
-		io.tuneRedstone(channel, frequencyPair(first, second, io));
+		FrequencyPair pair = frequencyPair(first, second, io);
+		int slot = pair.isEmpty() ? wirelessNames.find(name) : wirelessNames.slotToBind(name, i -> io.matchesWirelessFrequency(i, pair));
+		if (slot < 0) {
+			if (pair.isEmpty())
+				return;
+			throw new InvalidInput(Problem.WIRELESS_NAME_LIMIT);
+		}
+		io.tuneRedstone(Channel.VALUES[slot], pair);
+		if (wirelessNames.set(slot, pair.isEmpty() ? "" : name))
+			io.bindingNamesChanged();
 	}
 
 	private static List<String> stockFilters(List<ComputerValue> entries) {
@@ -669,12 +816,30 @@ public final class ComputerRuntime {
 		return filters;
 	}
 
+	private String bindingName(Block block, ComputerIO io, int capacity, Problem problem) {
+		if (block.inputs().getFirst() instanceof Literal name && name.type() != DataType.NUMBER) {
+			String text = name.text().strip();
+			if (text.isEmpty())
+				throw new InvalidInput(Problem.CHANNEL_NAME);
+			return text;
+		}
+		return Integer.toString(index(block, io, capacity, problem) + 1);
+	}
+
+	private int stockSlot(Block block, ComputerIO io) {
+		if (block.inputs().getLast() instanceof Literal name && name.type() == DataType.CHANNEL_NAME)
+			return stockNames.find(name.text().strip());
+		int number = 1 + index(value(block, block.inputs().size() - 1, io), ComputerIO.STOCK_NETWORK_SLOTS, Problem.STOCK_SLOT);
+		return stockNames.find(Integer.toString(number));
+	}
+
 	private boolean order(Block block, ComputerIO io) {
+		int slot = stockSlot(block, io);
 		String address = input(block, block.op() == Op.ORDER_ITEM ? 2 : 1, io);
 		if (address.isBlank())
 			throw new InvalidInput(Problem.ADDRESS);
 		if (block.op() == Op.ORDER_ITEM)
-			return io.orderStock(address, List.of(orderEntry(input(block, 0, io), value(block, 1, io), io)));
+			return slot >= 0 && io.orderStock(slot, address, List.of(orderEntry(input(block, 0, io), value(block, 1, io), io)));
 
 		List<OrderEntry> entries = new ArrayList<>();
 		if (block.inputs().getFirst() instanceof Block inline && inline.op() == Op.MAP && !inlineCollections.containsKey(inline)) {
@@ -692,7 +857,7 @@ public final class ComputerRuntime {
 		}
 		if (entries.isEmpty())
 			throw new InvalidInput(Problem.ORDER_ITEMS);
-		return io.orderStock(address, entries);
+		return slot >= 0 && io.orderStock(slot, address, entries);
 	}
 
 	private static OrderEntry orderEntry(String reference, ComputerValue quantity, ComputerIO io) {
@@ -711,12 +876,19 @@ public final class ComputerRuntime {
 
 	private RedstoneFrequency redstoneFrequency(Block block, ComputerIO io) {
 		ComputerValue source = value(block, 0, io);
+		if (block.inputs().getFirst() instanceof Literal name && name.type() == DataType.CHANNEL_NAME)
+			return namedRadio(name.text().strip());
 		if (Double.isFinite(source.tryNumber(false)))
-			return Channel.VALUES[index(source, Channel.VALUES.length, Problem.CHANNEL)];
+			return namedRadio(Integer.toString(1 + index(source, Channel.VALUES.length, Problem.CHANNEL)));
 		List<ComputerValue> items = source.asList();
 		String first = items.isEmpty() ? "" : items.getFirst().asText().strip();
 		String second = items.size() < 2 ? "" : items.get(1).asText().strip();
 		return frequencyPair(first, second, io);
+	}
+
+	private RedstoneFrequency namedRadio(String name) {
+		int slot = wirelessNames.find(name);
+		return slot < 0 ? new FrequencyPair("", "") : Channel.VALUES[slot];
 	}
 
 	private static FrequencyPair frequencyPair(String first, String second, ComputerIO io) {
@@ -820,7 +992,7 @@ public final class ComputerRuntime {
 		Input source = block.inputs().get(index);
 		String name = referencedVariableName(source);
 		if (name != null)
-			return namedCollection(name, kind, create);
+			return namedCollection(name, kind, create, io);
 		ComputerValue value = value(block, index, io);
 		Block owner = source instanceof Block reporter && reporter.op().isCollection() ? reporter : block;
 		// An inline destination holds its edits until the program is restarted.
@@ -828,11 +1000,11 @@ public final class ComputerRuntime {
 	}
 
 	@Nullable
-	private ValueCell namedCollection(String name, Op kind, boolean create) {
+	private ValueCell namedCollection(String name, Op kind, boolean create, ComputerIO io) {
 		ValueCell variable = variables.get(name);
 		if (variable != null || !create)
 			return variable;
-		putVariable(name, kind == Op.LIST ? EMPTY_LIST : EMPTY_MAP);
+		putVariable(name, kind == Op.LIST ? EMPTY_LIST : EMPTY_MAP, io);
 		return variables.get(name);
 	}
 
@@ -845,20 +1017,23 @@ public final class ComputerRuntime {
 		return values.isEmpty() ? "" : values.get(random.nextInt(values.size()));
 	}
 
-	private void putVariable(String name, ComputerValue value) {
+	private boolean putVariable(String name, ComputerValue value, ComputerIO io) {
 		if (name.isEmpty()) {
-			finish(Status.EMPTY_VARIABLE);
-		} else if (variables.size() == MAX_VARIABLES && !variables.containsKey(name)) {
-			finish(Status.VARIABLE_LIMIT);
-		} else {
-			ValueCell cell = variables.get(name);
-			if (cell == null) {
-				variables.put(name, new ValueCell(value));
-				version++;
-			} else {
-				setValue(cell, value);
-			}
+			fail(Status.EMPTY_VARIABLE, io);
+			return false;
 		}
+		if (variables.size() == MAX_VARIABLES && !variables.containsKey(name)) {
+			fail(Status.VARIABLE_LIMIT, io);
+			return false;
+		}
+		ValueCell cell = variables.get(name);
+		if (cell == null) {
+			variables.put(name, new ValueCell(value));
+			version++;
+		} else {
+			setValue(cell, value);
+		}
+		return true;
 	}
 
 	private void setValue(ValueCell cell, ComputerValue value) {
@@ -875,12 +1050,18 @@ public final class ComputerRuntime {
 		}
 	}
 
-	private void report(Block block, Problem problem) {
-		Diagnostic next = new Diagnostic(problem, commandIndices.getOrDefault(block, -1));
-		if (!next.equals(diagnostic)) {
-			diagnostic = next;
-			version++;
-		}
+	private void report(Problem problem, ComputerIO io) {
+		if (diagnostic != null)
+			return;
+		diagnostic = new Diagnostic(problem, blockIndices.getOrDefault(currentBlock, -1));
+		io.showError();
+		version++;
+	}
+
+	private void fail(Status error, ComputerIO io) {
+		diagnostic = null;
+		finish(error);
+		io.showError();
 	}
 
 	private void finish(Status result) {
@@ -890,20 +1071,23 @@ public final class ComputerRuntime {
 		watchedFrequencies.clear();
 		previousSignals.clear();
 		sampledSignals.clear();
-		commandIndices = Map.of();
-		if (diagnostic == null)
+		// A terminal error leaves the instruction pointer on its failing block for the editor.
+		activeBlockIndex = result.isError() && currentBlock != null ? blockIndices.getOrDefault(currentBlock, -1) : -1;
+		blockIndices = Map.of();
+		currentBlock = null;
+		if (diagnostic == null && !result.isError())
 			executionProgram = null;
-		activeBlockIndex = -1;
 		status = result;
 		version++;
 	}
 
 	long version() { return version; }
 
-	Snapshot snapshot(List<Component> output, List<ChannelState> channels, List<String> inputSlots, boolean stockLinkBound) {
+	Snapshot snapshot(List<Component> output, List<ChannelState> channels, List<String> inputSlots,
+		List<InputPortInfo> inputPorts, int boundStockSlots) {
 		return new Snapshot(status, activeBlockIndex, diagnostic, output,
 			variables.entrySet().stream().map(entry -> new Variable(entry.getKey(), entry.getValue().value.asDisplay())).toList(),
-			channels, inputSlots, stockLinkBound);
+			channels, inputSlots, inputPorts, boundStockSlots, wirelessNames.snapshot(), stockNames.snapshot());
 	}
 
 	static String clampValue(String value) {
@@ -998,7 +1182,11 @@ public final class ComputerRuntime {
 	}
 
 	private static Scalar numeric(double number) {
-		if (!Double.isFinite(number) || number == 0)
+		if (Double.isNaN(number))
+			throw new InvalidInput(Problem.MATH_DOMAIN);
+		if (Double.isInfinite(number))
+			throw new InvalidInput(Problem.NUMERIC_OVERFLOW);
+		if (number == 0)
 			return numeric(0L);
 		String value = Double.toString(number);
 		return new Scalar(value.endsWith(".0") ? value.substring(0, value.length() - 2) : value, DataType.NUMBER);
@@ -1012,15 +1200,33 @@ public final class ComputerRuntime {
 		return new Scalar(Boolean.toString(value), DataType.BOOLEAN);
 	}
 
-	public enum Status { READY, RUNNING, FINISHED, STOPPED, EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, PROCEDURE_LIMIT, COLLECTION_LIMIT }
+	public enum Status {
+		READY, RUNNING, FINISHED, STOPPED, EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, PROCEDURE_LIMIT, COLLECTION_LIMIT;
 
-	public enum Problem { CHANNEL, INPUT_SLOT, OUTPUT_LINE, SIGNAL_STRENGTH, DURATION, FREQUENCY, ITEM, QUANTITY, ADDRESS, ORDER_ITEMS, FREQUENCY_LIMIT }
+		public boolean isError() {
+			return switch (this) {
+				case READY, RUNNING, FINISHED, STOPPED -> false;
+				case EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, PROCEDURE_LIMIT, COLLECTION_LIMIT -> true;
+			};
+		}
+	}
 
-	public record Diagnostic(Problem problem, int blockIndex) {}
+	public enum Problem {
+		CHANNEL, INPUT_SLOT, OUTPUT_LINE, SIGNAL_STRENGTH, DURATION, FREQUENCY, ITEM, QUANTITY, ADDRESS, ORDER_ITEMS,
+		FREQUENCY_LIMIT, DIVIDE_BY_ZERO, MOD_BY_ZERO, MATH_DOMAIN, NUMERIC_OVERFLOW, STOCK_SLOT, STOCK_NETWORK, CHANNEL_NAME, WIRELESS_NAME_LIMIT, STOCK_NAME_LIMIT
+	}
+
+	public record Diagnostic(Problem problem, int blockIndex) {
+		public Component message() {
+			return Component.translatable("create_biotech.biocomputing.scratch.problem." + problem.name().toLowerCase(Locale.ROOT));
+		}
+	}
 
 	public record Variable(String name, Component value) {}
 
 	public record ChannelState(String first, String second, int input, int output) {}
+
+	public record InputPortInfo(int number, BlockPos source, int lineCount) {}
 
 	public record Snapshot(
 		Status status,
@@ -1030,11 +1236,15 @@ public final class ComputerRuntime {
 		List<Variable> variables,
 		List<ChannelState> channels,
 		List<String> inputSlots,
-		boolean stockLinkBound
+		List<InputPortInfo> inputPorts,
+		int boundStockSlots,
+		List<String> wirelessNames,
+		List<String> stockNames
 	) {
 		static final Snapshot EMPTY = new Snapshot(
 			Status.READY, -1, null, List.of(), List.of(), List.of(),
-			Collections.nCopies(ComputerIO.INPUT_SLOTS, ""), false
+			Collections.nCopies(ComputerIO.INPUT_SLOTS, ""), List.of(), 0,
+			Collections.nCopies(Channel.VALUES.length, ""), Collections.nCopies(ComputerIO.STOCK_NETWORK_SLOTS, "")
 		);
 
 		public Snapshot {
@@ -1042,6 +1252,15 @@ public final class ComputerRuntime {
 			variables = List.copyOf(variables);
 			channels = List.copyOf(channels);
 			inputSlots = List.copyOf(inputSlots);
+			inputPorts = List.copyOf(inputPorts);
+			wirelessNames = List.copyOf(wirelessNames);
+			stockNames = List.copyOf(stockNames);
+		}
+
+		public int problemBlockIndex() {
+			if (diagnostic != null)
+				return diagnostic.blockIndex();
+			return status.isError() ? activeBlockIndex : -1;
 		}
 	}
 
@@ -1092,6 +1311,11 @@ public final class ComputerRuntime {
 			pending = false;
 			stopped = false;
 			wakeTick = now;
+		}
+
+		private void stopInvocation() {
+			frames.clear();
+			stopped = true;
 		}
 	}
 

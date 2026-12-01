@@ -4,12 +4,12 @@ import java.util.List;
 import java.util.Map;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.nobodiiiii.createbiotech.foundation.render.SlimeShellRenderType;
 
 import net.minecraft.client.model.SlimeModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.SlimeRenderer;
@@ -42,7 +42,7 @@ public final class DevourerRenderer extends SlimeRenderer {
 		public void render(PoseStack pose, MultiBufferSource buffer, int light, Slime slime, float swing,
 			float amount, float partialTick, float age, float yaw, float pitch) {
 			if (!slime.isInvisible())
-				shell.renderToBuffer(pose, buffer.getBuffer(RenderType.entityTranslucent(getTextureLocation(slime))),
+				shell.renderToBuffer(pose, SlimeShellRenderType.buffer(buffer, getTextureLocation(slime)),
 					light, LivingEntityRenderer.getOverlayCoords(slime, 0));
 		}
 	}

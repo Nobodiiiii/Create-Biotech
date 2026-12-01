@@ -1,6 +1,6 @@
 # Create: Biotech - Permissions and Sources
 
-[English](https://github.com/Nobodiiiii/Create-Biotech/blob/main/docs/PERMISSIONS.md) · [Chinese](https://github.com/Nobodiiiii/Create-Biotech/blob/main/docs/PERMISSIONS.zh-CN.md) · [Player Intro](https://github.com/Nobodiiiii/Create-Biotech/blob/main/docs/INTRODUCTION.md) · [README](https://github.com/Nobodiiiii/Create-Biotech/blob/main/README.md)
+[English](https://github.com/Nobodiiiii/Create-Biotech/blob/main/docs/PERMISSIONS.md) · [Chinese](https://github.com/Nobodiiiii/Create-Biotech/blob/main/docs/PERMISSIONS.zh-CN.md) · [Player Intro](../INTRODUCTION.md) · [README](https://github.com/Nobodiiiii/Create-Biotech/blob/main/README.md)
 
 This page records the third-party content in Create: Biotech that was integrated, adapted, or ported with permission, along with where to attach supporting authorization screenshots. Full license texts and notice requirements are still governed by [LICENSE.md](https://github.com/Nobodiiiii/Create-Biotech/blob/main/LICENSE.md) and [THIRD_PARTY_NOTICES.md](https://github.com/Nobodiiiii/Create-Biotech/blob/main/THIRD_PARTY_NOTICES.md).
 

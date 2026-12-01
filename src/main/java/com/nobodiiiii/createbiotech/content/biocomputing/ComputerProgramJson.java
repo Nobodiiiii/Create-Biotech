@@ -1,7 +1,9 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import com.google.gson.Gson;
@@ -13,7 +15,9 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedStack;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.EmptyInput;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Input;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Literal;
@@ -32,7 +36,24 @@ public final class ComputerProgramJson {
 		JsonObject root = new JsonObject();
 		root.addProperty("format", FORMAT_ID);
 		root.addProperty("version", ComputerProgram.FORMAT_VERSION);
-		root.add("commands", writeCommands(program.commands()));
+		JsonArray commands = writeCommands(program.commands());
+		program.declarationPositions().forEach((index, pos) -> {
+			JsonObject command = commands.get(index).getAsJsonObject();
+			command.addProperty("x", pos.x());
+			command.addProperty("y", pos.y());
+		});
+		root.add("commands", commands);
+		if (!program.detachedStacks().isEmpty()) {
+			JsonArray detached = new JsonArray();
+			for (DetachedStack stack : program.detachedStacks()) {
+				JsonObject entry = new JsonObject();
+				entry.addProperty("x", stack.position().x());
+				entry.addProperty("y", stack.position().y());
+				entry.add("commands", writeCommands(stack.commands()));
+				detached.add(entry);
+			}
+			root.add("detachedStacks", detached);
+		}
 		return GSON.toJson(root);
 	}
 
@@ -47,17 +68,44 @@ public final class ComputerProgramJson {
 			if (!FORMAT_ID.equals(stringOrNull(root.get("format"))))
 				return Optional.empty();
 			JsonElement version = root.get("version");
-			if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber()
-				|| !version.getAsString().equals(Integer.toString(ComputerProgram.FORMAT_VERSION)))
+			if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber())
+				return Optional.empty();
+			int formatVersion = version.getAsBigDecimal().intValueExact();
+			boolean singleNetwork = formatVersion == ComputerProgram.SINGLE_NETWORK_VERSION;
+			if (formatVersion < ComputerProgram.SINGLE_NETWORK_VERSION || formatVersion > ComputerProgram.FORMAT_VERSION)
 				return Optional.empty();
 			JsonElement commands = root.get("commands");
 			if (commands == null || !commands.isJsonArray())
 				return Optional.empty();
-			Reader reader = new Reader();
-			return Optional.of(new ComputerProgram(reader.commands(commands.getAsJsonArray(), 1)));
-		} catch (JsonParseException | IllegalArgumentException | IllegalStateException | UnsupportedOperationException ignored) {
+			Reader reader = new Reader(singleNetwork);
+			JsonArray entries = commands.getAsJsonArray();
+			List<Block> blocks = reader.commands(entries, 1);
+			Map<Integer, CanvasPosition> positions = new HashMap<>();
+			for (int i = 0; i < blocks.size(); i++) {
+				JsonObject entry = entries.get(i).getAsJsonObject();
+				if (blocks.get(i).op().isDeclaration() && entry.has("x") && entry.has("y"))
+					positions.put(i, readPosition(entry));
+			}
+			List<DetachedStack> stacks = new ArrayList<>();
+			if (root.has("detachedStacks")) {
+				JsonArray detached = root.get("detachedStacks").getAsJsonArray();
+				if (detached.size() > reader.remaining)
+					return Optional.empty();
+				for (JsonElement element : detached) {
+					JsonObject entry = element.getAsJsonObject();
+					if (!entry.has("x") || !entry.has("y") || !entry.has("commands"))
+						return Optional.empty();
+					stacks.add(new DetachedStack(readPosition(entry), reader.commands(entry.get("commands").getAsJsonArray(), 1)));
+				}
+			}
+			return Optional.of(new ComputerProgram(blocks, positions, stacks));
+		} catch (JsonParseException | IllegalArgumentException | IllegalStateException | UnsupportedOperationException | ArithmeticException ignored) {
 			return Optional.empty();
 		}
+	}
+
+	private static CanvasPosition readPosition(JsonObject entry) {
+		return new CanvasPosition(entry.get("x").getAsBigDecimal().intValueExact(), entry.get("y").getAsBigDecimal().intValueExact());
 	}
 
 	private static JsonArray writeCommands(List<Block> commands) {
@@ -101,7 +149,12 @@ public final class ComputerProgramJson {
 	}
 
 	private static final class Reader {
+		private final boolean singleNetwork;
 		private int remaining = ComputerProgram.MAX_BLOCKS;
+
+		private Reader(boolean singleNetwork) {
+			this.singleNetwork = singleNetwork;
+		}
 
 		private List<Block> commands(JsonArray array, int depth) {
 			if (array.size() > remaining)
@@ -127,7 +180,8 @@ public final class ComputerProgramJson {
 				throw new IllegalArgumentException("Expected input array");
 			JsonArray inputArray = inputsEl == null ? null : inputsEl.getAsJsonArray();
 			int inputCount = inputArray == null ? 0 : inputArray.size();
-			if (!op.acceptsInputCount(inputCount))
+			boolean addStockSlot = singleNetwork && op.hasStockNetworkNumber();
+			if (!op.acceptsInputCount(inputCount + (addStockSlot ? 1 : 0)))
 				throw new IllegalArgumentException("Mismatched input count");
 			List<Input> inputs = new ArrayList<>(inputCount);
 			if (inputArray != null) {
@@ -144,6 +198,9 @@ public final class ComputerProgramJson {
 					}
 				}
 			}
+
+			if (addStockSlot)
+				inputs.add(new Literal("1", DataType.NUMBER));
 
 			List<List<Block>> bodies = new ArrayList<>(op.bodyCount());
 			JsonElement bodiesEl = obj.get("bodies");

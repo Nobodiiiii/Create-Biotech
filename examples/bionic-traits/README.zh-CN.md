@@ -5,4 +5,4 @@
 - 两个示例互相独立，可任选其一。移除示例文件后再次 `/reload`，其自定义特性消失。
 - 附属模组可以直接内置同样的 `data/` 资源。
 
-完整格式和 Java 接口见 [扩展说明](../../docs/bionic-traits-extension.zh-CN.md)。
+[特性定义](../../docs/surgery-and-bionic-creatures.zh-CN.md#特性定义) · [Java 与 KubeJS 接口](../../docs/surgery-and-bionic-creatures.zh-CN.md#扩展接口)

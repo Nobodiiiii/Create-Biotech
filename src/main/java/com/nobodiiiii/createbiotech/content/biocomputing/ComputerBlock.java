@@ -9,7 +9,6 @@ import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxItem;
 import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
-import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 
 import net.createmod.catnip.math.VoxelShaper;
@@ -183,8 +182,7 @@ public final class ComputerBlock extends BaseEntityBlock implements IWrenchable,
 		Player player, InteractionHand hand, BlockHitResult hit) {
 		boolean installVillager = !creative && CapturedEntityBoxItem.isBox(stack)
 			&& CapturedEntityBoxHelper.containsEntityType(stack, EntityType.VILLAGER);
-		boolean stockLink = AllBlocks.STOCK_LINK.isIn(stack);
-		if (!installVillager && !stockLink)
+		if (!installVillager)
 			return super.useItemOn(stack, state, level, pos, player, hand, hit);
 		BlockPos anchor = getMultiBlockAnchor(pos, state);
 		if (player.isSpectator() || !level.mayInteract(player, anchor)
@@ -192,10 +190,7 @@ public final class ComputerBlock extends BaseEntityBlock implements IWrenchable,
 			return ItemInteractionResult.FAIL;
 		if (!level.isClientSide && level.getBlockEntity(anchor) instanceof ComputerBlockEntity computer) {
 			if (computer.mayEdit(player)) {
-				if (installVillager)
-					computer.installVillager(player, stack);
-				else
-					computer.configureStockLink(player, stack);
+				computer.installVillager(player, stack);
 			} else {
 				computer.showInteractionMessage(player, "stock_protected");
 			}

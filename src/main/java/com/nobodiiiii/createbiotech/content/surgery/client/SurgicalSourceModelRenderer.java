@@ -244,6 +244,16 @@ public final class SurgicalSourceModelRenderer {
 			collectGeometry, cameraPosition, renderSourceGeometry, hurtOverlay);
 	}
 
+	static void renderOnTable(LivingEntity preview, int cubeCount, BitSet presentCubes,
+		Map<Integer, Vec3> offsets, Map<Integer, SurgicalCubeRotation> rotations, PoseStack poseStack,
+		MultiBufferSource buffer, int packedLight, boolean projectSourceGeometry, boolean shadowPass) {
+		preparePreview(preview, 0.0f);
+		SurgicalCapturedRenderPlan base = SurgicalSourcePlanCache.plan(preview, 0.0f);
+		SurgicalCapturedRenderPlan plan = SurgicalEquipmentRenderPlans.saddlePlan(preview, 0.0f, false, base);
+		plan.draw(poseStack, buffer, packedLight, cubeCount, presentCubes, offsets, rotations, projectSourceGeometry,
+			shadowPass, null);
+	}
+
 	/** A per-body mask; shared donor previews and cached plans retain their original appearance. */
 	public static BitSet visibleCubes(LivingEntity preview, BitSet presentCubes, boolean sheared) {
 		if (!sheared)

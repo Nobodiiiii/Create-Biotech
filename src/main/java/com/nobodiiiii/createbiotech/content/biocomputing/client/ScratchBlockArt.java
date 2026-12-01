@@ -33,7 +33,7 @@ final class ScratchBlockArt {
 	private static final int UNSLICED = -1;
 
 	enum Outline {
-		NONE(0), ACTIVE(0xffc9ab74), PROBLEM(0xffeb8f80), MISMATCH(0xffffc084);
+		NONE(0), ACTIVE(0xffc9ab74), PROBLEM(0xffff5555), MISMATCH(0xffffc084);
 
 		private final int tint;
 
@@ -50,6 +50,9 @@ final class ScratchBlockArt {
 		CAP(320, 20, COMMAND_SLICE_Y, 0),
 		MIDDLE(400, 24, COMMAND_SLICE_Y, TAB_HEIGHT),
 		RAIL(480, 0, RAIL_WIDTH, 1, UNSLICED, UNSLICED, 0),
+		HAT_MOUTH(0, 80, COMMAND_WIDTH, 24, COMMAND_SLICE_X, COMMAND_SLICE_Y, TAB_HEIGHT),
+		HAT_CAP(80, 80, COMMAND_WIDTH, 20, COMMAND_SLICE_X, COMMAND_SLICE_Y, 0),
+		CLOSED_FOOT(160, 80, COMMAND_WIDTH, 12, COMMAND_SLICE_X, UNSLICED, 0),
 
 		ANY(0, 20),
 		NUMBER(48, 16),
@@ -83,13 +86,14 @@ final class ScratchBlockArt {
 
 	static int tint(Category category) {
 		return switch (category) {
-			case EVENTS -> 0xffac8750;
-			case CONTROL -> 0xffa46b49;
-			case OPERATORS -> 0xff77875e;
-			case VARIABLES -> 0xff9c7666;
+			case FLOW -> 0xffac8750;
 			case DATA -> 0xff807d71;
-			case OUTPUT -> 0xff627d8e;
-			case SENSING -> 0xff5e7d6d;
+			case OPERATORS -> 0xff77875e;
+			case TEXT -> 0xff90748d;
+			case COLLECTIONS -> 0xff5e7d6d;
+			case REDSTONE -> 0xffa55f57;
+			case DISPLAY -> 0xff627d8e;
+			case LOGISTICS -> 0xffa46b49;
 		};
 	}
 
@@ -97,15 +101,11 @@ final class ScratchBlockArt {
 		return region.tab == 0 ? box : new Rect(box.x(), box.y(), box.width(), box.height() + region.tab);
 	}
 
-	static void draw(GuiGraphics graphics, Rect bounds, Category category, Region region, Outline outline) {
-		drawTinted(graphics, bounds, region, tint(category), outline.tint);
-	}
-
 	static void drawValue(GuiGraphics graphics, Rect bounds, ScratchValueShape shape, int tint, int outline) {
 		drawTinted(graphics, bounds, shape.region, tint, outline);
 	}
 
-	private static void drawTinted(GuiGraphics graphics, Rect bounds, Region region, int tint, int outline) {
+	static void drawTinted(GuiGraphics graphics, Rect bounds, Region region, int tint, int outline) {
 		Slice[] columns = region.x.slices(bounds.x(), bounds.width());
 		Slice[] rows = region.y.slices(bounds.y(), bounds.height());
 		Matrix4f pose = graphics.pose().last().pose();

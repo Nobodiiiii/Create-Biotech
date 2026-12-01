@@ -1,6 +1,6 @@
 # Create: Biotech - 授权与来源说明
 
-[English](https://github.com/Nobodiiiii/Create-Biotech/blob/main/docs/PERMISSIONS.md) · [中文](https://github.com/Nobodiiiii/Create-Biotech/blob/main/docs/PERMISSIONS.zh-CN.md) · [玩家介绍](https://github.com/Nobodiiiii/Create-Biotech/blob/main/docs/INTRODUCTION.zh-CN.md) · [README](https://github.com/Nobodiiiii/Create-Biotech/blob/main/README.zh-CN.md)
+[English](https://github.com/Nobodiiiii/Create-Biotech/blob/main/docs/PERMISSIONS.md) · [中文](https://github.com/Nobodiiiii/Create-Biotech/blob/main/docs/PERMISSIONS.zh-CN.md) · [玩家介绍](../INTRODUCTION.zh-CN.md) · [README](https://github.com/Nobodiiiii/Create-Biotech/blob/main/README.zh-CN.md)
 
 本页用于记录 Create: Biotech 中经授权整合、改编或移植的第三方内容来源，以及相关授权截图建议放置的位置。完整许可证文本与 notice 要求仍以 [LICENSE.md](https://github.com/Nobodiiiii/Create-Biotech/blob/main/LICENSE.md) 和 [THIRD_PARTY_NOTICES.md](https://github.com/Nobodiiiii/Create-Biotech/blob/main/THIRD_PARTY_NOTICES.md) 为准。
 

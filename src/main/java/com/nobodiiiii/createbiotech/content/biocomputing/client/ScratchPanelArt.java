@@ -34,7 +34,7 @@ final class ScratchPanelArt {
 
 	enum Symbol {
 		RUN(0, 0xffe4efcb), STOP(1, 0xffedcdc7), SAVE(2), COPY(3), PASTE(4),
-		CENTER(5), HELP(6), RELOAD(7), FLAG(8), LOOP(9);
+		CENTER(5), HELP(6), RELOAD(7), FLAG(8), LOOP(9), GLOBALS(10);
 
 		private final int index;
 		private final int color;
@@ -93,6 +93,10 @@ final class ScratchPanelArt {
 		fill(graphics, bounds.inflate(-1), finish.light());
 		graphics.fill(bounds.x() + 2, bounds.y() + 2, bounds.right() - 1, bounds.bottom() - 1, finish.shade());
 		fill(graphics, bounds.inflate(-2), finish.face());
+	}
+
+	static void raisedButton(GuiGraphics graphics, Rect bounds, boolean disabled) {
+		bevel(graphics, bounds, disabled ? DISABLED : BUTTON);
 	}
 
 	static final class PanelButton extends Button {

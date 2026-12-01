@@ -1,11 +1,15 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
 import java.util.List;
+import java.util.UUID;
+
+import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.network.chat.Component;
 
 /** Connects the interpreter to Create's Redstone Links, Display Links and Stock Links. */
 public interface ComputerIO {
+	int STOCK_NETWORK_SLOTS = 4;
 	int INPUT_SLOTS = 8;
 	int OUTPUT_LINES = 8;
 	int MAX_WIRELESS_TRANSMITTERS = 4;
@@ -18,23 +22,36 @@ public interface ComputerIO {
 
 	String readInputSlot(int slotIndex);
 
+	ComputerValue.ListValue readInputPort(int portIndex);
+
 	void setOutputLine(int lineIndex, Component text);
 
 	void appendOutput(Component text);
 
 	void clearOutput();
 
+	/** Replaces every display output with the error until the program restarts. */
+	void showError();
+
 	void updateDisplay();
 
-	long stockCount(List<String> filters);
+	boolean setStockFrequency(int slot, @Nullable UUID network);
 
-	long stockTotal();
+	long stockCount(int slot, List<String> filters);
 
-	int stockTypes();
+	long stockTotal(int slot);
+
+	int stockTypes(int slot);
 
 	boolean isItem(String reference, boolean allowColor);
 
-	boolean orderStock(String address, List<OrderEntry> items);
+	boolean orderStock(int slot, String address, List<OrderEntry> items);
+
+	boolean matchesStockFrequency(int slot, UUID frequency);
+
+	boolean matchesWirelessFrequency(int slot, FrequencyPair frequency);
+
+	void bindingNamesChanged();
 
 	long gameTick();
 
@@ -46,7 +63,7 @@ public interface ComputerIO {
 
 	record OrderEntry(String item, long count) {}
 
-	/** Frequency bindings from saved programs that used channel numbers. */
+	/** Physical slots for the computer's four named Redstone Link frequency pairs. */
 	enum Channel implements RedstoneFrequency {
 		ONE, TWO, THREE, FOUR;
 

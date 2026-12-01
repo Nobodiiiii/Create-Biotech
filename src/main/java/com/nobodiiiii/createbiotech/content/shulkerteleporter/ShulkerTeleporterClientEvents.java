@@ -1,11 +1,17 @@
 package com.nobodiiiii.createbiotech.content.shulkerteleporter;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
-import org.joml.Matrix4f;
-import org.joml.Vector3f;
+import org.slf4j.Logger;
 
+import com.google.common.collect.MapMaker;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.logging.LogUtils;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
@@ -14,6 +20,7 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
@@ -23,134 +30,75 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
-import net.neoforged.neoforge.client.event.RenderLivingEvent;
-import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RenderLivingEvent;
+import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
-
-import com.mojang.blaze3d.vertex.VertexConsumer;
-
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 
 @EventBusSubscriber(modid = CreateBiotech.MOD_ID, value = Dist.CLIENT)
 public class ShulkerTeleporterClientEvents {
 
+	private static final Logger LOGGER = LogUtils.getLogger();
+	private static final Set<LivingEntity> FAILED_CLIPPING = Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
 	private static boolean renderingClippedEntity;
-	private static boolean entityClippingDisabledThisSession;
 
 	@SubscribeEvent
 	public static void clipPlayerAboveClosingShell(RenderPlayerEvent.Pre event) {
-		if (renderingClippedEntity)
+		if (!(event.getEntity() instanceof AbstractClientPlayer player))
 			return;
-		if (entityClippingDisabledThisSession)
+		Minecraft minecraft = Minecraft.getInstance();
+		if (player == minecraft.player && minecraft.options.getCameraType() == CameraType.FIRST_PERSON)
 			return;
-
-		try {
-			clipPlayerAboveClosingShellSafely(event);
-		} catch (Throwable throwable) {
-			entityClippingDisabledThisSession = true;
-			renderingClippedEntity = false;
-			event.setCanceled(false);
-		}
+		if (renderClipped(player, event.getRenderer(), event.getPartialTick(), event.getPoseStack(),
+			event.getMultiBufferSource(), event.getPackedLight()))
+			event.setCanceled(true);
 	}
 
 	@SubscribeEvent
-	public static void clipLivingEntityAboveClosingShell(RenderLivingEvent.Pre<?, ?> event) {
+	public static <T extends LivingEntity, M extends EntityModel<T>> void clipLivingEntityAboveClosingShell(
+		RenderLivingEvent.Pre<T, M> event) {
 		if (event.getEntity() instanceof Player)
 			return;
-		if (renderingClippedEntity)
-			return;
-		if (entityClippingDisabledThisSession)
-			return;
-
-		try {
-			clipLivingEntityAboveClosingShellSafely(event);
-		} catch (Throwable throwable) {
-			entityClippingDisabledThisSession = true;
-			renderingClippedEntity = false;
-			event.setCanceled(false);
-		}
-	}
-
-	private static void clipPlayerAboveClosingShellSafely(RenderPlayerEvent.Pre event) {
-		if (!CBConfigs.CLIENT.enableShulkerTeleporterPlayerClipping.get())
-			return;
-
-		Player player = event.getEntity();
-		ShulkerTeleporterBlockEntity teleporter = findRelevantTeleporter(player, event.getPartialTick());
-		if (teleporter == null)
-			return;
-		// The legacy clipping plane is expressed in world Y. Do not activate it for a
-		// transformed sublevel until its local lid plane is projected into view space.
-		if (SubLevelCompat.getContaining(player.level(), teleporter.getBlockPos()) != null)
-			return;
-
-		if (player == Minecraft.getInstance().player
-			&& Minecraft.getInstance().options.getCameraType() == CameraType.FIRST_PERSON)
-			return;
-		if (!(player instanceof AbstractClientPlayer clientPlayer))
-			return;
-
-		event.setCanceled(true);
-
-		MultiBufferSource clippedBuffer = createClippedBuffer(event.getMultiBufferSource(), teleporter,
-			event.getPartialTick());
-		float yaw = Mth.lerp(event.getPartialTick(), player.yRotO, player.getYRot());
-
-		try {
-			renderingClippedEntity = true;
-			event.getRenderer()
-				.render(clientPlayer, yaw, event.getPartialTick(), event.getPoseStack(), clippedBuffer,
-					event.getPackedLight());
-		} finally {
-			renderingClippedEntity = false;
-		}
-	}
-
-	private static <T extends LivingEntity, M extends EntityModel<T>> void clipLivingEntityAboveClosingShellSafely(
-		RenderLivingEvent.Pre<T, M> event) {
-		if (!CBConfigs.CLIENT.enableShulkerTeleporterPlayerClipping.get())
-			return;
-
 		@SuppressWarnings("unchecked")
 		T entity = (T) event.getEntity();
-		ShulkerTeleporterBlockEntity teleporter = findRelevantTeleporter(entity, event.getPartialTick());
-		if (teleporter == null)
-			return;
-		if (SubLevelCompat.getContaining(entity.level(), teleporter.getBlockPos()) != null)
-			return;
+		if (renderClipped(entity, event.getRenderer(), event.getPartialTick(), event.getPoseStack(),
+			event.getMultiBufferSource(), event.getPackedLight()))
+			event.setCanceled(true);
+	}
 
-		event.setCanceled(true);
-		MultiBufferSource clippedBuffer = createClippedBuffer(event.getMultiBufferSource(), teleporter,
-			event.getPartialTick());
-		float yaw = Mth.lerp(event.getPartialTick(), entity.yRotO, entity.getYRot());
+	private static <T extends LivingEntity> boolean renderClipped(T entity, LivingEntityRenderer<T, ?> renderer,
+		float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
+		if (renderingClippedEntity || !CBConfigs.CLIENT_SPEC.isLoaded()
+			|| !CBConfigs.CLIENT.enableShulkerTeleporterPlayerClipping.get())
+			return false;
+		ShulkerTeleporterBlockEntity teleporter = findRelevantTeleporter(entity, partialTick);
+		if (teleporter == null || FAILED_CLIPPING.contains(entity)
+			|| SubLevelCompat.getContaining(entity.level(), teleporter.getBlockPos()) != null)
+			return false;
 
+		// LevelRenderer submits camera-relative world coordinates. View rotation is applied at draw time.
+		double cameraY = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().y;
+		double clipY = teleporter.getTopShellTopY(partialTick) - cameraY;
+		MultiBufferSource clippedBuffer = type -> {
+			VertexConsumer consumer = bufferSource.getBuffer(type);
+			return type.mode() == VertexFormat.Mode.QUADS ? new YClippingVertexConsumer(consumer, clipY) : consumer;
+		};
+		float yaw = Mth.lerp(partialTick, entity.yRotO, entity.getYRot());
+		// A failed layer can leave unbalanced poses. Keep the original stack usable for the fallback render.
+		PoseStack clippedPose = new PoseStack();
+		clippedPose.mulPose(poseStack.last().pose());
 		try {
 			renderingClippedEntity = true;
-			LivingEntityRenderer<T, M> renderer = event.getRenderer();
-			renderer.render(entity, yaw, event.getPartialTick(), event.getPoseStack(), clippedBuffer,
-				event.getPackedLight());
+			renderer.render(entity, yaw, partialTick, clippedPose, clippedBuffer, packedLight);
+			return true;
+		} catch (RuntimeException exception) {
+			FAILED_CLIPPING.add(entity);
+			LOGGER.warn("Could not clip {} at shulker teleporter {}", entity, teleporter.getBlockPos(), exception);
+			return false;
 		} finally {
 			renderingClippedEntity = false;
 		}
-	}
-
-	private static MultiBufferSource createClippedBuffer(MultiBufferSource bufferSource,
-		ShulkerTeleporterBlockEntity teleporter, float partialTick) {
-		Vec3 camera = Minecraft.getInstance()
-			.gameRenderer
-			.getMainCamera()
-			.getPosition();
-		float cameraPitch = Minecraft.getInstance()
-			.gameRenderer
-			.getMainCamera()
-			.getXRot();
-		double clipY = teleporter.getTopShellTopY(partialTick) - camera.y;
-		double pitchRadians = Math.toRadians(cameraPitch);
-		Vector3f clipNormal = new Vector3f(0.0f, (float) Math.cos(pitchRadians), (float) Math.sin(pitchRadians));
-		return renderType -> new YClippingVertexConsumer(bufferSource.getBuffer(renderType), clipNormal, clipY);
 	}
 
 	public static Vec3 getFirstPersonCameraOffset(Player player, float partialTick) {
@@ -192,15 +140,13 @@ public class ShulkerTeleporterClientEvents {
 
 	private static class YClippingVertexConsumer implements VertexConsumer {
 		private final VertexConsumer wrapped;
-		private final Vector3f clipNormal;
-		private final double clipDistance;
+		private final double clipY;
 		private final List<ClippedVertex> quad = new ArrayList<>(4);
 		private ClippedVertex current = new ClippedVertex();
 
-		private YClippingVertexConsumer(VertexConsumer wrapped, Vector3f clipNormal, double clipDistance) {
+		private YClippingVertexConsumer(VertexConsumer wrapped, double clipY) {
 			this.wrapped = wrapped;
-			this.clipNormal = clipNormal;
-			this.clipDistance = clipDistance;
+			this.clipY = clipY;
 		}
 
 		@Override
@@ -266,8 +212,8 @@ public class ShulkerTeleporterClientEvents {
 			for (int i = 0; i < source.size(); i++) {
 				ClippedVertex current = source.get(i);
 				ClippedVertex previous = source.get((i + source.size() - 1) % source.size());
-				double currentDistance = signedDistanceToClipPlane(current);
-				double previousDistance = signedDistanceToClipPlane(previous);
+				double currentDistance = current.y - clipY;
+				double previousDistance = previous.y - clipY;
 				boolean currentInside = currentDistance <= 0;
 				boolean previousInside = previousDistance <= 0;
 
@@ -278,10 +224,6 @@ public class ShulkerTeleporterClientEvents {
 					result.add(current);
 			}
 			return result;
-		}
-
-		private double signedDistanceToClipPlane(ClippedVertex vertex) {
-			return vertex.x * clipNormal.x() + vertex.y * clipNormal.y() + vertex.z * clipNormal.z() - clipDistance;
 		}
 
 		private void emitDegenerateQuad(ClippedVertex a, ClippedVertex b, ClippedVertex c) {

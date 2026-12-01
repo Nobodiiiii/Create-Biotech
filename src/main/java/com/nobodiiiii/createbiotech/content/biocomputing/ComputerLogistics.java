@@ -37,24 +37,38 @@ final class ComputerLogistics {
 	// Create's performPackageRequests calls each packager at most this many times.
 	private static final int MAX_PACKAGES_PER_PACKAGER = 100;
 
-	@Nullable
-	private UUID network;
+	private final UUID[] networks = new UUID[ComputerIO.STOCK_NETWORK_SLOTS];
 	@Nullable
 	private UUID operator;
 	private long nextOrderTick;
 
-	boolean isBound() {
-		return network != null;
+	boolean matches(int slot, UUID frequency) {
+		return frequency.equals(networks[slot]);
+	}
+
+	int boundSlots() {
+		int mask = 0;
+		for (int slot = 0; slot < networks.length; slot++)
+			if (networks[slot] != null)
+				mask |= 1 << slot;
+		return mask;
 	}
 
 	boolean mayEdit(Player player) {
-		return network == null || Create.LOGISTICS.mayInteract(network, player);
+		for (UUID network : networks)
+			if (network != null && !Create.LOGISTICS.mayInteract(network, player))
+				return false;
+		return true;
 	}
 
-	boolean bind(@Nullable UUID network) {
-		if (Objects.equals(this.network, network))
+	boolean bind(int slot, @Nullable UUID network, Runnable markChanged) {
+		LogisticsNetwork previous = Create.LOGISTICS.logisticsNetworks.get(networks[slot]);
+		if ((previous != null && !mayInteract(previous)) || (network != null && !mayUseNetwork(network)))
 			return false;
-		this.network = network;
+		if (!Objects.equals(networks[slot], network)) {
+			networks[slot] = network;
+			markChanged.run();
+		}
 		return true;
 	}
 
@@ -62,7 +76,7 @@ final class ComputerLogistics {
 		this.operator = operator;
 	}
 
-	long count(List<String> filters) {
+	long count(int slot, List<String> filters) {
 		Set<Item> items = new HashSet<>();
 		Set<TagKey<Item>> tags = new HashSet<>();
 		for (String filter : filters) {
@@ -78,7 +92,7 @@ final class ComputerLogistics {
 		}
 		if (items.isEmpty() && tags.isEmpty())
 			return 0;
-		var stock = summary().getItemMap();
+		var stock = summary(slot).getItemMap();
 		if (tags.isEmpty())
 			return items.stream().flatMap(item -> stock.getOrDefault(item, List.of()).stream())
 				.mapToLong(ComputerLogistics::count).sum();
@@ -87,18 +101,19 @@ final class ComputerLogistics {
 			.mapToLong(ComputerLogistics::count).sum();
 	}
 
-	long total() {
-		return summary().getItemMap().values().stream().flatMap(List::stream)
+	long total(int slot) {
+		return summary(slot).getItemMap().values().stream().flatMap(List::stream)
 			.mapToLong(ComputerLogistics::count).sum();
 	}
 
-	int types() {
-		return (int) summary().getItemMap().values().stream()
+	int types(int slot) {
+		return (int) summary(slot).getItemMap().values().stream()
 			.filter(entries -> entries.stream().anyMatch(entry -> entry.count > 0)).count();
 	}
 
-	boolean order(String address, List<OrderEntry> items, long now, Runnable markChanged) {
-		if (address.isBlank() || now < nextOrderTick || !mayUseNetwork())
+	boolean order(int slot, String address, List<OrderEntry> items, long now, Runnable markChanged) {
+		UUID network = networks[slot];
+		if (address.isBlank() || now < nextOrderTick || !mayUseNetwork(network))
 			return false;
 		List<BigItemStack> stacks = orderItems(items);
 		if (stacks.isEmpty())
@@ -124,13 +139,18 @@ final class ComputerLogistics {
 		return requests.values().stream().allMatch(PackagingRequest::isEmpty);
 	}
 
-	private InventorySummary summary() {
-		return mayUseNetwork() ? LogisticsManager.getSummaryOfNetwork(network, true) : InventorySummary.EMPTY;
+	private InventorySummary summary(int slot) {
+		UUID network = networks[slot];
+		return mayUseNetwork(network) ? LogisticsManager.getSummaryOfNetwork(network, true) : InventorySummary.EMPTY;
 	}
 
-	private boolean mayUseNetwork() {
+	private boolean mayUseNetwork(@Nullable UUID network) {
 		LogisticsNetwork linked = network == null ? null : Create.LOGISTICS.logisticsNetworks.get(network);
-		return linked != null && (!linked.locked || linked.owner == null || linked.owner.equals(operator));
+		return linked != null && mayInteract(linked);
+	}
+
+	private boolean mayInteract(LogisticsNetwork linked) {
+		return !linked.locked || linked.owner == null || linked.owner.equals(operator);
 	}
 
 	private static long count(BigItemStack entry) {
@@ -162,8 +182,9 @@ final class ComputerLogistics {
 
 	CompoundTag save() {
 		CompoundTag tag = new CompoundTag();
-		if (network != null)
-			tag.putUUID("Network", network);
+		for (int slot = 0; slot < networks.length; slot++)
+			if (networks[slot] != null)
+				tag.putUUID("Network" + (slot + 1), networks[slot]);
 		if (operator != null)
 			tag.putUUID("Operator", operator);
 		tag.putLong("NextOrderTick", nextOrderTick);
@@ -171,7 +192,12 @@ final class ComputerLogistics {
 	}
 
 	void load(CompoundTag tag) {
-		network = tag.hasUUID("Network") ? tag.getUUID("Network") : null;
+		for (int slot = 0; slot < networks.length; slot++) {
+			String key = "Network" + (slot + 1);
+			networks[slot] = tag.hasUUID(key) ? tag.getUUID(key) : null;
+		}
+		if (networks[0] == null && tag.hasUUID("Network"))
+			networks[0] = tag.getUUID("Network");
 		operator = tag.hasUUID("Operator") ? tag.getUUID("Operator") : null;
 		nextOrderTick = tag.getLong("NextOrderTick");
 	}

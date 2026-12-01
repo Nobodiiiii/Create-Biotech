@@ -9,14 +9,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+import com.google.common.collect.Maps;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.MatrixUtil;
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableBlockEntity;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalTablePlane;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalSubject;
-import com.simibubi.create.foundation.mixin.accessor.LevelRendererAccessor;
-
+import dev.engine_room.flywheel.lib.util.ShadersModHelper;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
@@ -73,7 +78,9 @@ public class SurgicalTableRenderer implements BlockEntityRenderer<SurgicalTableB
 			return;
 		boolean projectSourceGeometry = projectsSourceGeometry(table);
 		Vec3 camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
-		Frustum frustum = currentFrustum();
+		boolean shadowPass = ShadersModHelper.isRenderingShadowPass();
+		// A subject outside the player's view can still cast a shadow onto the visible table.
+		Frustum frustum = shadowPass ? null : Minecraft.getInstance().levelRenderer.getFrustum();
 		List<RenderCandidate> visible = new java.util.ArrayList<>();
 		for (SurgicalSubject subject : subjects) {
 			AABB bounds = subjectRenderBounds(table, subject);
@@ -103,7 +110,7 @@ public class SurgicalTableRenderer implements BlockEntityRenderer<SurgicalTableB
 		}
 		preparation.sort(Comparator.comparingDouble(RenderCandidate::distanceToCameraSqr));
 		for (RenderCandidate candidate : preparation) {
-			if (!prepareSubjectGeometry(table, candidate.subject, poseStack, camera))
+			if (!prepareSubjectGeometry(table, candidate.subject))
 				break;
 		}
 		SurgicalTableClientHandler.prepareGroundingGroups(table);
@@ -116,7 +123,7 @@ public class SurgicalTableRenderer implements BlockEntityRenderer<SurgicalTableB
 			SurgicalSubject subject = candidate.subject;
 			if (readyIds.contains(subject.id())
 				&& !SurgicalTableClientHandler.suppressForPlacementHandoff(table, subject))
-				renderSubject(table, subject, poseStack, buffer, packedLight, projectSourceGeometry, camera);
+				renderSubject(table, subject, poseStack, buffer, packedLight, projectSourceGeometry, shadowPass);
 		}
 	}
 
@@ -125,8 +132,7 @@ public class SurgicalTableRenderer implements BlockEntityRenderer<SurgicalTableB
 	}
 
 	/** Returns false only when this frame's main-thread cold-build budget is exhausted. */
-	private static boolean prepareSubjectGeometry(SurgicalTableBlockEntity table, SurgicalSubject subject,
-		PoseStack poseStack, Vec3 camera) {
+	private static boolean prepareSubjectGeometry(SurgicalTableBlockEntity table, SurgicalSubject subject) {
 		// Called unconditionally, exactly as before: needsGeometryUpdate() is what drives refresh(),
 		// which polls pending async topology and reports this subject's render bounds. Gating it behind
 		// plan state could shrink the table's accumulated bounds until the block entity culled itself
@@ -149,13 +155,10 @@ public class SurgicalTableRenderer implements BlockEntityRenderer<SurgicalTableB
 			return true;
 		if (!SurgicalPreparationBudget.begin(false)) return false;
 		try {
-
-			// BlockEntityRenderDispatcher has already established the table's world/camera transform on
-			// this stack. Geometry and grounding operate in that coordinate space, so retain the exact
-			// renderer base pose just as the former one-pass capture did.
-			poseStack.pushPose();
-			poseStack.translate(subject.originOffsetX(), 0.0d, subject.originOffsetZ());
-			SurgicalTablePoseResolver.resolve(subject.layPose()).apply(poseStack);
+			// Grounding, picking and culling share world-space corners across all render passes.
+			// Keep the pose table-local and add the integer world origin after the float transform.
+			PoseStack subjectPose = new PoseStack();
+			applySubjectPose(subjectPose, subject);
 			// A subject whose stored count contradicts the model cannot be rendered from its stored
 			// present-set at all, and asking for that set would clip the observation down to an arbitrary
 			// prefix of the replacement model's components. Observe the whole model instead, so the
@@ -164,8 +167,7 @@ public class SurgicalTableRenderer implements BlockEntityRenderer<SurgicalTableB
 			BitSet present = storedCount > 0
 				? SurgicalTableClientHandler.presentCubesFor(table, subject, storedCount) : EMPTY_CUBES;
 			SurgicalModelRenderContext.Snapshot snapshot = SurgicalSourceModelRenderer.captureGeometryDeferred(preview,
-				storedCount, present, poseStack, 0.0f, 0.0f, camera);
-			poseStack.popPose();
+				storedCount, present, subjectPose, 0.0f, 0.0f, Vec3.atLowerCornerOf(table.getBlockPos()));
 			if (snapshot != null)
 				SurgicalTableClientHandler.updateGeometry(table, subject, snapshot);
 			return true;
@@ -191,26 +193,43 @@ public class SurgicalTableRenderer implements BlockEntityRenderer<SurgicalTableB
 
 	private static void renderSubject(SurgicalTableBlockEntity table, SurgicalSubject subject,
 		PoseStack poseStack, MultiBufferSource buffer, int packedLight, boolean projectSourceGeometry,
-		Vec3 camera) {
+		boolean shadowPass) {
 		MimicProfile profile = subject.profile();
 		LivingEntity preview = SurgicalSourceModelRenderer.preview(profile);
 		if (preview == null)
 			return;
 
-		poseStack.pushPose();
-		poseStack.translate(subject.originOffsetX(), 0.0d, subject.originOffsetZ());
-		SurgicalTablePoseResolver.resolve(subject.layPose()).apply(poseStack);
 		int storedCount = subject.cubeCount();
 		BitSet present = storedCount > 0
 			? SurgicalTableClientHandler.presentCubesFor(table, subject, storedCount) : EMPTY_CUBES;
 		Map<Integer, Vec3> offsets = SurgicalTableClientHandler.offsetsFor(table, subject);
 		Map<Integer, SurgicalCubeRotation> rotations = SurgicalTableClientHandler.rotationsFor(table, subject);
-		// The immutable captured source plan is cached by MimicProfile. Lay pose, grounded Y,
-		// cuts and component offsets remain dynamic table-space state and are applied here
-		// exactly once, matching the pre-mesh-cache coordinate semantics.
-		SurgicalSourceModelRenderer.render(preview, storedCount, present, offsets, rotations, poseStack, buffer,
-			packedLight, 0.0f, 0.0f, false, camera, projectSourceGeometry, 1.0f, null, false);
+		// The plan applies edits after the subject pose. Express table-space directions in the
+		// incoming pass axes before adding the subject's own translation and lay rotation.
+		Matrix4f tablePose = poseStack.last().pose();
+		if (!MatrixUtil.isPureTranslation(tablePose)) {
+			if (!offsets.isEmpty())
+				offsets = Maps.transformValues(offsets,
+					offset -> new Vec3(tablePose.transformDirection(offset.toVector3f())));
+			if (!rotations.isEmpty()) {
+				Quaternionf axes = tablePose.getUnnormalizedRotation(new Quaternionf()).normalize();
+				rotations = Maps.transformValues(rotations, rotation -> {
+					Vector3f axis = axes.transform((float) rotation.x(), (float) rotation.y(),
+						(float) rotation.z(), new Vector3f());
+					return new SurgicalCubeRotation(axis.x, axis.y, axis.z, rotation.w());
+				});
+			}
+		}
+		poseStack.pushPose();
+		applySubjectPose(poseStack, subject);
+		SurgicalSourceModelRenderer.renderOnTable(preview, storedCount, present, offsets, rotations,
+			poseStack, buffer, packedLight, projectSourceGeometry, shadowPass);
 		poseStack.popPose();
+	}
+
+	private static void applySubjectPose(PoseStack poseStack, SurgicalSubject subject) {
+		poseStack.translate(subject.originOffsetX(), 0.0d, subject.originOffsetZ());
+		SurgicalTablePoseResolver.apply(poseStack, subject.layPose());
 	}
 
 	private static AABB subjectRenderBounds(SurgicalTableBlockEntity table, SurgicalSubject subject) {
@@ -244,13 +263,6 @@ public class SurgicalTableRenderer implements BlockEntityRenderer<SurgicalTableB
 		double y = Math.max(bounds.minY, Math.min(point.y, bounds.maxY));
 		double z = Math.max(bounds.minZ, Math.min(point.z, bounds.maxZ));
 		return point.distanceToSqr(x, y, z);
-	}
-
-	private static Frustum currentFrustum() {
-		if (!(Minecraft.getInstance().levelRenderer instanceof LevelRendererAccessor accessor))
-			return null;
-		Frustum captured = accessor.create$getCapturedFrustum();
-		return captured != null ? captured : accessor.create$getCullingFrustum();
 	}
 
 	private record RenderCandidate(SurgicalSubject subject, AABB bounds, double distanceToCameraSqr) {}

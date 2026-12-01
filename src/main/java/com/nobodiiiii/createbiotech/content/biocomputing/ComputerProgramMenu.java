@@ -1,6 +1,8 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -11,6 +13,8 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.P
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Snapshot;
 import com.nobodiiiii.createbiotech.network.CBPackets;
 import com.nobodiiiii.createbiotech.registry.CBMenuTypes;
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBlockItem;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -115,12 +119,30 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 			sendPrograms(programsOf(computer), EditResult.INCOMPLETE);
 			return;
 		}
+		if (!hasStockLinks(submitted)) {
+			sendPrograms(programsOf(computer), EditResult.STOCK_LINK_REQUIRED);
+			return;
+		}
 		if (action == Action.SAVE)
 			computer.saveProgram(submitted);
 		else
 			computer.run(submitted, player.getUUID());
 		sendPrograms(programsOf(computer), EditResult.ACCEPTED);
 		updateCooldown = 0;
+	}
+
+	private boolean hasStockLinks(ComputerProgram submitted) {
+		Set<UUID> needed = submitted.stockFrequencies();
+		if (needed.isEmpty())
+			return true;
+		// Samples already saved on this computer remain usable after the player puts the links away.
+		needed.removeAll(computer.program().stockFrequencies());
+		for (int i = 0; !needed.isEmpty() && i < Inventory.INVENTORY_SIZE; i++) {
+			ItemStack stack = getSlot(i).getItem();
+			if (AllBlocks.STOCK_LINK.isIn(stack))
+				needed.remove(LogisticallyLinkedBlockItem.networkFromStack(stack));
+		}
+		return needed.isEmpty();
 	}
 
 	private void sendPrograms(ProgramState state, EditResult result) {

@@ -14,6 +14,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.nobodiiiii.createbiotech.foundation.render.SlimeShellRenderType;
 import com.nobodiiiii.createbiotech.entity.PlayerMimicEntity;
 import com.nobodiiiii.createbiotech.entity.trait.BionicAnatomySnapshot;
 import com.nobodiiiii.createbiotech.entity.trait.BionicModelNode;
@@ -317,7 +318,8 @@ final class SurgicalRenderCapture {
 		}
 
 		private VertexConsumer record(RenderType renderType, boolean preserveSource) {
-			CaptureStream stream = new CaptureStream(streams.size(), renderType, preserveSource);
+			CaptureStream stream = new CaptureStream(streams.size(), SlimeShellRenderType.baseMaterial(renderType),
+				preserveSource);
 			streams.add(stream);
 			return stream.consumer;
 		}

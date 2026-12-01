@@ -1,10 +1,12 @@
 # Create: Biotech
 
-[English](README.md) · [中文](README.zh-CN.md) · [Player Intro](docs/INTRODUCTION.md) · [玩家介绍](docs/INTRODUCTION.zh-CN.md)
+[English](README.md) · [中文](README.zh-CN.md) · [Player Intro](INTRODUCTION.md) · [玩家介绍](INTRODUCTION.zh-CN.md) · [Documentation](docs/README.md)
 
 A Minecraft 1.21.1 NeoForge addon based on [Create](https://www.curseforge.com/minecraft/mc-mods/create), focused on bringing mobs and biological materials directly into Create's existing kinetic, logistics, processing, and contraption systems. It covers creature capture and packaging, bionic surgery with data-driven donor traits, Devourers, specialty belts, biological generators, cross-dimensional Shulker and Allay logistics, experience and enchanting machinery, Ghast Hot Air Balloons, and the plumbing needed to connect living creatures to basins, contraptions, funnels, stock networks, JEI, Jade, and KubeJS.
 
-This README is mainly for contributors and AI coding agents. If you want a player-facing overview first, read [docs/INTRODUCTION.md](docs/INTRODUCTION.md).
+Active development targets Minecraft 1.21.1 NeoForge; 1.20.1 has entered maintenance mode and will no longer receive backports of new features.
+
+This README is mainly for contributors and AI coding agents. If you want a player-facing overview first, read [INTRODUCTION.md](INTRODUCTION.md).
 
 ---
 
@@ -56,7 +58,7 @@ src/main/resources/
   create_biotech*.mixins.json
 
 src/main/templates/META-INF/neoforge.mods.toml   # mod metadata, templated from gradle.properties
-docs/                       # player guides, surgery/trait specs, extension docs, compat & release guides
+docs/                       # Current guides and audits
 ref/                        # versioned local reference sources (ref/1.21.1/Create, JustEnoughItems, etc.; indexed in ref/SOURCES.md)
 run/                        # dev runtime (worlds, configs, logs)
 tools/, test.py, publish.py # asset/maintenance scripts, quickPlay runner, dual-platform release uploader
@@ -87,10 +89,10 @@ Open [src/main/java/com/nobodiiiii/createbiotech/content/](src/main/java/com/nob
 
 ## Full gameplay
 
-For players, the complete system-by-system guide lives in [docs/INTRODUCTION.md](docs/INTRODUCTION.md) ([中文](docs/INTRODUCTION.zh-CN.md)). In short, gameplay progresses across six interconnected loops:
+For players, the complete system-by-system guide lives in [INTRODUCTION.md](INTRODUCTION.md) ([中文](INTRODUCTION.zh-CN.md)). In short, gameplay progresses across six interconnected loops:
 
 1. **Capture & living materials** — Capture wild mobs with Cardboard Boxes or tiered Capture Nets (or automate it with a Powered Capture Net over a Bio Packager wired into Create's stock network), process small slimes in Basins into Liquid Living Slime and Living Mechanisms, and craft Asurine/Graphite/Biotech casing materials.
-2. **Mimics, surgery & bionic creatures** — Cultivate donor or player mimics in a Petri Dish, dissect and recombine parts with joints on a Surgical Table using a Surgical Kit, inspect form-driven stats and donor traits in JEI and box tooltips, hunt or harvest Devourers for the Devour trait, or possess mimics with an Echo Shard. Detailed rules: [docs/surgery-and-bionic-creatures.md](docs/surgery-and-bionic-creatures.md), [docs/bionic-traits-reference.zh-CN.md](docs/bionic-traits-reference.zh-CN.md), [docs/bionic-gameplay-extension.zh-CN.md](docs/bionic-gameplay-extension.zh-CN.md), [docs/bionic-base-stats-extension.zh-CN.md](docs/bionic-base-stats-extension.zh-CN.md).
+2. **Mimics, surgery & bionic creatures** — Cultivate donor or player mimics in a Petri Dish, dissect and recombine parts with joints on a Surgical Table using a Surgical Kit, inspect form-driven stats and donor traits in JEI and box tooltips, hunt or harvest Devourers for the Devour trait, or possess mimics with an Echo Shard. [English player guide](docs/surgery-and-bionic-creatures.md) · [Chinese handbook](docs/surgery-and-bionic-creatures.zh-CN.md)
 3. **Bio power, heat & transmission** — Generate stress via Power Belts, Butter Cat Engines, or the salmon waterwheel; heat setups with Magma Cube Burners; route power and redstone with Slime Universal Joints, Slime Clutches, Bone Ratchets, and Schrodinger's Cat.
 4. **Specialty belts & bio logistics** — Move items along walls, ceilings, or smelting lines with Slime and Magma Cube Belts; route packages, items, and creatures via Shulker Packagers, Teleportation-Fluid-powered Shulker Teleport Stations, Allay Couriers, and Ender Wireless Terminals.
 5. **Factory processing, blasting & enchanting** — Compact sequenced assembly into a Spider Assembly Table, run bulk crushing and implosions in a Creeper Blast Chamber, and build a closed-loop experience and enchanting line with Experience Pumps, Budding Experience, Squid Printers, and Evoker Enchanting Chambers.

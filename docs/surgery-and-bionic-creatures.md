@@ -1,14 +1,12 @@
 # Surgical Table and Bionic Creature Player Guide
 
-[English](surgery-and-bionic-creatures.md) · [Chinese](surgery-and-bionic-creatures.zh-CN.md)
+[Chinese handbook](surgery-and-bionic-creatures.zh-CN.md)
 
-This feature is still in development. Surgical Table and bionic creature saves from published mod versions are supported by default and converted to the current format once on load; unpublished intermediate formats are not guaranteed to work. See the [save compatibility notes (Chinese)](surgical-save-compatibility.zh-CN.md) for the supported releases and conversion limits. The introductory Ponder scenes cover donor placement, cutting and reassembly, and joint installation; this guide provides the full gameplay rules.
+The Surgical Table Ponder covers donor placement, cutting and reassembly, joint installation, and inherited traits.
 
 You can use the Surgical Table to take Slime Mimic Creatures apart and reassemble them. Parts can be rearranged and mixed with parts from other creatures; once joints are fitted, the head, arms and legs can move. Pack the finished body into a box and release it to get the bionic creature "Slime?".
 
-How the result performs depends on which parts you keep, how you assemble them, and where the joints go. Some donors have properties of their own (unfinished).
-
-This system may conflict with client-side mods that modify entity models on their own.
+The finished creature's attributes, movements, and traits depend on its body parts, their placement, and the joints that connect them.
 
 ## Quick Start
 
@@ -61,15 +59,13 @@ Joints adjust their animation to the shape you actually built.
 
 ## How the Finished Stats Are Decided
 
-Base-stat formulas can be customized through data packs, KubeJS, or the Java addon API. Server configuration can change ceilings and anchors while recalibrating the built-in curves. See the [formula and calibration reference](bionic-base-stats-extension.zh-CN.md) for paths, parameters, and examples.
+Base-stat formulas can be customized through data packs, KubeJS, or the Java addon API. Server configuration can change ceilings and anchors while recalibrating the built-in curves. See the [formula and calibration reference](surgery-and-bionic-creatures.zh-CN.md#数值公式) for paths, parameters, and examples.
 
-Maximum health follows the final model's non-overlapping volume, with diminishing gains as the body grows. Movement and attacks follow the final shape and working joints; donor stats are not inherited.
+Maximum health follows the final model's non-overlapping volume, with diminishing gains as the body grows. Movement and attacks follow the finished shape, working joints, and inherited traits.
 
 The default health curve is anchored at 20 health for the standard zombie volume of `0.40625` and 100 health for the complete ravager reference volume of `5.184234619140625`, measured in cubic blocks. It has a minimum of 1 health and approaches a ceiling of 400 as volume increases.
 
 The collision core's horizontal position and width also follow the volume distribution after removing overlap. Duplicate or fully enclosed cubes do not add weight at their location. Arms are excluded from the core, height retains the complete span of non-arm cubes, and thin sheets retain a minimum thickness for collision weighting. Collision-core and health-volume measurements share cuboid preparation and reuse union samples when their selected cubes and thickness rules match.
-
-This part is still unfinished; suggestions are welcome in the comments on the mod and the videos.
 
 ### Reading the Stats
 
@@ -79,12 +75,12 @@ Movement speed is affected by whether the legs reach the ground, how long they a
 
 ### Melee Direction and Cadence
 
-A creature turns toward its target before choosing a ready arm. Each arm's attack sector is fixed by its mounted shoulder-to-elbow direction (or shoulder-to-hand direction without an elbow); target position never moves, rotates, or stretches it. Vertical span is at most 90°: a level upper arm covers 45° above and below, a vertically hanging arm covers the horizontal plane through straight down and cannot hit above that plane, and intermediate poses interpolate linearly. The result is intersected with actual reach and the mounted activity envelope, with horizontal coverage clamped to the body's forward 180°. Aim locks after preparation, allowing targets to evade outside the sector or out of reach. Bodies with no attacking arms, including wing-only bodies and missing arm geometry, use vanilla slime-style contact damage against their current valid target. Contact immediately attempts damage after vanilla melee-range and line-of-sight checks, without a wind-up, sector, or independent attack cooldown. The target's hurt immunity governs repeated damage, pursuit continues during contact, and targeting and ally rules still apply.
+A creature turns toward its target before choosing a ready arm. The mounted upper arm sets the direction of the attack sector. A level arm covers 45° above and below the shoulder, and a hanging arm covers the space from shoulder height down. Intermediate poses interpolate between those angles. Horizontal coverage stays within the forward half of the body. The swing starts within measured arm reach and checks contact at 1.2 times that reach. The direction locks at contact.
 
-Mounted posture specializes fixed coverage: hanging, level, and raised upper arms respectively use vertical sectors of 0° to 90°, −45° to 45°, and −90° to 0°, with continuous interpolation between those endpoints. Sideways upper arms own a fixed sector on their side, with horizontal interpolation between forward and side poses weighted by the upper arm's horizontal component. Consequently, tiny sideways lean on an almost vertical arm produces only a tiny bias instead of a full side-facing sector. Arm selection considers these differences, while attack intervals and recovery receive no posture modifier. Newly packed creatures save their mounted directions; older creatures without that data use the generic fixed forward sector.
+Bodies without an attacking arm use slime-style contact damage against their current target after vanilla range and line-of-sight checks. The target's hurt immunity sets the repeat rate.
 
-Rigid and articulated arms use the same total action duration, normally 20 ticks from wind-up through complete animation recovery. Rigid contact uses its independent short preparation position plus 2 ticks; articulated contact starts from the rounded impact keyframe of its empty-hand or weapon animation, then shifts 4 ticks earlier. Every contact window lasts 5 ticks and attempts damage at most once. Arms recover separately, while the whole body waits at least 12 ticks (0.6 seconds) between swings. Extra eligible arms shorten the global interval by at most 20%. Misses and blocked hits still consume recovery; switching targets does not reset it.
+Both arm types use up to 20 ticks for the full swing and a 5-tick contact window with one damage attempt. Arms recover separately. By default the body waits at least 12 ticks (0.6 seconds) between swings, and extra eligible arms shorten the interval by up to 20%. Each swing starts its cooldown as soon as it begins.
 
-Intelligence is classified as simple, normal or advanced; multiple recognized heads use their highest tier and no recognized head defaults to normal. Villagers (`AbstractVillager`), piglins (`AbstractPiglin`), raiders (`Raider`) and their modded subclasses are detected as advanced; all others default to normal. Simple intelligence is assigned only by data packs. Vanilla normal/simple overrides remain in `bionic_head/intelligence/defaults.json`, including normal ravagers and allays. Disposition and intelligence appear first as head traits and require at least half of the donor's original head volume to be retained and installed as a head. Simple creatures use only the arm with the highest single-arm DPS after applying its held weapon's damage attributes, excluding weapon attack speed, enchantments and effects. Both this estimate and actual attack intervals follow the arm and coordination parameters. Ties keep the first arm in right-slot then left-slot order. They wait when that arm is recovering or cannot hit, and other arms provide no coordination speedup. Normal creatures retain posture, weapon and rotation-based arm selection and stop moving during attacks. Advanced creatures use the same arm selection but continue pursuing throughout attacks; contact direction still locks. Every tier uses a 1.0 recovery factor, a 10-degree-per-tick body turn and a 12-degree-per-tick preparation aim correction, so one standard zombie arm always attacks every 20 ticks.
+Intelligence uses the highest tier among qualifying heads and defaults to simple when none qualify. By default, a head needs half of the donor's original head volume to contribute. Villager, piglin, and raider families default to advanced, with other recognized donors defaulting to normal. Data packs can set any tier by entity type. Simple creatures use the arm with the highest single-arm DPS, including its held weapon's damage modifier. Normal and advanced creatures choose by arm posture, weapon, availability, and rotation. Normal creatures stop to swing, and advanced creatures swing while pursuing.
 
-The server controls contact and recovery. Articulated attacks derive their server damage-window position from the authored animation keyframe and apply the configured timing offset, while rigid attacks retain an independent position. The visible hand path never changes attack reach.
+See the Chinese handbook for [combat ranges and timing](surgery-and-bionic-creatures.zh-CN.md#近战) and the [trait catalogue](surgery-and-bionic-creatures.zh-CN.md#特性总表).

@@ -49,6 +49,6 @@ python publish.py --dry-run --skip-build --non-interactive --only-modrinth
 
 三个入口的 `dry_run` 默认均为 `false`，手动运行会先构建、检查两份分发并保存 `create-biotech-release-jars` 工件，再真实上传到所选平台。仅需验证时勾选 `dry_run`，跳过上传任务。上传任务读取环境 `release-1.21.1` 中对应的 `CURSEFORGE_TOKEN` 或 `MODRINTH_TOKEN`，构建任务不接收令牌。上传下载已经检查过的工件，不重新构建；脚本上传前再次检查目标文件。
 
-`version_type=auto` 根据 `mod_version` 中的 `alpha`/`beta` 判断，否则使用 release；也可明确选择类型。更新日志取对应版本的 `CHANGELOG.md`，不存在时沿用脚本的 Git 提交说明回退，仍为空则终止。上传请求有超时，不自动重试创建版本；平台未确认返回有效文件 ID 时任务失败，重试前应检查平台是否已经接收文件。
+`version_type=auto` 根据 `mod_version` 中的 `alpha`/`beta` 判断，否则使用 release。也可明确选择类型。脚本从根目录的发布日志提取对应版本的说明，缺少该版本时读取 Git 提交说明，仍为空则终止。上传请求有超时，不自动重试创建版本。平台未确认返回有效文件 ID 时任务失败，重试前应检查平台是否已经接收文件。[发布日志](../CHANGELOG.md)
 
 本地脚本也支持 `--version-type beta`、`--non-interactive` 和平台选择；真实上传使用环境变量，或本地可选的 `.env`，同名环境变量优先。

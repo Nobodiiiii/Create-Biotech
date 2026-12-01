@@ -1,10 +1,10 @@
 # 仿生模块数据化审计（2026-11-14）
 
-审计基线：`1.21.1` 分支当前工作区，包含已有未提交改动；Minecraft 1.21.1、NeoForge 21.1.234、Create 6.0.10-281。此次新增本报告，没有修改实现或已有文档，没有创建测试文件或启动客户端。
+审计基线为 2026-11-14 的 `1.21.1` 工作区，包含当时未提交的改动。环境为 Minecraft 1.21.1、NeoForge 21.1.234、Create 6.0.10-281。下文的数量、问题和验证结果均对应此次基线。最新静态盘点见[仓库审计](audit.zh-CN.md)。
 
 ## 结论
 
-1. **现有方案的基础架构较完整，适合继续扩展。** 特性使用完整资源 ID；绑定、修改器、部位、解剖模板、供体事实、装配判定、展示、同步和缓存更新已有明确链路。新增特性可以通过通用组件、玩法规则和 Java/KubeJS 扩展执行行为。
+1. **特性扩展使用统一的数据加载和装配判定链路。** 特性使用完整资源 ID；绑定、修改器、部位、解剖模板、供体事实、装配判定、展示、同步和缓存更新已有明确链路。新增特性可以通过通用组件、玩法规则和 Java/KubeJS 扩展执行行为。
 2. **66/66 项内置特性已进入统一的供体与装配判定流程，也都存在对应 JSON。** 本轮未发现某项内置特性完全缺少数据入口，或仅有展示而没有运行时消费路径。
 3. **不能据此认定内置玩法已经全部由数据驱动。** 内置资源中 `behaviors` 为 0/66，`gameplay` 为 0/66；全部仍依赖按内置 ID 调度的原生 Java 实现。现有组件和玩法接口提供了扩展入口，但尚未成为内置内容本身的统一实现方式。
 4. **可配置范围不完全一致，并有配置被静默忽略的情况。** 潜影弹冷却覆盖、结构修改器无声失效、原生攻击未知变体空执行，见下文。部分规则在显式供体配置之后仍被 Java 强制限制。
@@ -45,7 +45,7 @@
 - 64 项内置资源属于配置覆盖，而非完整定义。即使有 JSON，其默认范围、继承类型、条件身份和载体角色仍取自 `BionicTrait.java`。
 - 专用效果集中在 `SlimeBionicEntity`、`BionicDefenses`、`BionicProduction`、`BionicSpecialAttacks` 等类。给内置特性增加 `behaviors` 会追加执行，移除 `behaviors` 不会关闭它的原生实现；没有统一的原生行为替换开关。
 - 器官条件已有通用 `gameplay.anatomy`，但默认剪毛、挤奶、胸腔、壳体等仍按固定条件或内置 ID 分派。挤奶产品仍由牛、哞菇、山羊专用逻辑产生。
-- 捕猎、威慑、呼救有通用关系规则，但默认关系表和特殊时机仍在 Java 中。保留原生 AI 适配是合理的；关系内容和参数可以进一步迁入数据。
+- 捕猎、威慑、呼救有通用关系规则，但默认关系表和特殊时机仍在 Java 中。内置关系和参数的来源是 Java 默认值。
 - 部分参数只有非负数检查，再在 getter 中按键名截断，而没有逐参数的类型、单位和范围契约。错误配置有时拒绝、有时警告后回退、有时静默忽略，作者难以预判结果。
 
 ## 具体问题与复现条件
@@ -57,8 +57,6 @@
 位置：[BionicSpecialAttacks.finish](../src/main/java/com/nobodiiiii/createbiotech/entity/trait/BionicSpecialAttacks.java#L216)。
 
 先读取 `cooldown_ticks`，随后对 `shulker_bullet` 无条件改写成 `nextInt(10) * 10`。例如把 `head_projectile` 的 `minecraft:shulker_bullet.parameters.cooldown_ticks` 设为 200，完成攻击后仍使用 0–90 tick 随机冷却。当前默认配置的 0 也不是实际固定冷却。
-
-建议：保留原版随机冷却作为明确的数据策略，例如配置最小值、最大值及步长；显式固定冷却不应再被覆盖。
 
 ### P2：64 项内置配置的结构修改器可能被接受但不生效
 
@@ -77,8 +75,6 @@
 
 目前可以用完整 schema 定义覆盖内置 ID，按文档保留值类型并填写所需结构字段；因此这不是结构完全不能配置，而是“局部修改”的行为不一致且没有诊断。
 
-建议：先把 Java 默认值展开成完整定义，再统一应用修改器；过渡期至少拒绝或警告这类未被消费的字段。
-
 ### P2：原生攻击的新变体缺少实现时静默空执行
 
 位置：[choices](../src/main/java/com/nobodiiiii/createbiotech/entity/trait/BionicSpecialAttacks.java#L140)、[Choice.kind](../src/main/java/com/nobodiiiii/createbiotech/entity/trait/BionicSpecialAttacks.java#L46)、[fireNative](../src/main/java/com/nobodiiiii/createbiotech/entity/trait/BionicSpecialAttacks.java#L246)。
@@ -87,15 +83,11 @@
 
 `kind()` 只取变体 ID 的 path，因而 `example:snowball` 反而会套用原生雪球实现。这里尚未形成清晰的“完整变体 ID → 已注册执行器”契约。
 
-建议：重载时检查每个可执行攻击变体必须拥有显式实现或匹配已知的完整原生 ID；未知实现应报错，避免合法目录产生空动作。
-
 ### 配置边界：显式供体值不是最后一道规则
 
 位置：[BionicTraitDonors](../src/main/java/com/nobodiiiii/createbiotech/entity/trait/BionicTraitDonors.java#L161)。
 
 `values`、标签与检测器执行完毕后，Java 仍会移除幼年疣猪兽/僵尸疣猪兽的 `launch_strike`，以及全部幼体的 `milkable/wool_shearing/egg_laying/scute_shedding`。数据包无法仅通过显式 `true` 覆盖这些限制。
-
-这可以是有意的默认规则，但应单独声明其优先级；若目标是可完全调整供体资格，应把年龄前提移到可配置供体条件中。
 
 ### 数据化缺口：多个重要行为参数没有配置入口
 
@@ -108,8 +100,6 @@
 | 被动再生 / 日晒 / 缺水 | 再生每 10 tick、固定燃烧时长、干燥计时和伤害规则 | [SlimeBionicEntity](../src/main/java/com/nobodiiiii/createbiotech/entity/SlimeBionicEntity.java#L1642) |
 | 生产 / 自爆 | 剪毛每器官 1–3、刷取耐久 16、再生依赖吃草、自爆距离与效果云 | [BionicProduction](../src/main/java/com/nobodiiiii/createbiotech/entity/trait/BionicProduction.java) |
 | 原生特殊攻击 | 女巫药水选择、尖牙数量/布局、风弹弹速与难度散布等 | [BionicSpecialAttacks](../src/main/java/com/nobodiiiii/createbiotech/entity/trait/BionicSpecialAttacks.java#L246) |
-
-不建议把所有导航和物理算法都转成 JSON；优先迁出内容表、概率、范围、伤害、时序和物种选择，执行算法保留在有明确契约的 Java 类型中。
 
 ## 66 项内置特性逐项核对
 
@@ -183,14 +173,6 @@
 | wool_shearing | BionicProduction | 产物可替换；默认产量、吃草再生、幼体限制原生 |
 | egg_laying | BionicProduction | 周期和产物可配；默认器官计数与幼体限制原生 |
 | scute_shedding | BionicProduction | 周期、产物、交互可配；默认刷子耐久与幼体限制原生 |
-
-## 建议的实施顺序
-
-1. **先解决配置可靠性。** 修正潜影弹冷却覆盖；对原生攻击变体验证完整实现；检测结构修改器中未被读取的字段。给已公开参数建立逐项类型和范围定义，不以键名猜测范围。
-2. **把内置默认定义统一成完整 schema。** 先将剩余 64 项元数据迁入资源，再统一处理定义和修改器，保留 Java 常量作为 ID 句柄。这样修改内置和自定义特性可以遵守相同契约。
-3. **选取能复用现有组件的内置效果迁移。** 优先免疫效果、命中效果、普通属性/减伤和再生；迁移时取消对应原生分支，防止原生与组件重复执行。数值属性迁移需保留当前体积、基础公式和属性更新语义。
-4. **迁出玩法内容，保留专用执行器。** 默认关系表、生产物、器官组合、装备规则及攻击实现选择进入数据；导航、几何、物理钩子和原版 AI 适配保留 Java。年龄限制、随机冷却等应成为显式规则。
-5. **统一扩展作者的反馈。** 明确拒绝未知结构和无实现攻击；报告最终生效的参数、选择的执行器及残留原生限制；同步更新当前扩展文档。
 
 ## 验证记录与限制
 

@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.simibubi.create.api.behaviour.display.DisplaySource;
 import com.simibubi.create.api.behaviour.display.DisplayTarget;
 import com.simibubi.create.content.redstone.displayLink.DisplayLinkContext;
 import com.simibubi.create.content.redstone.displayLink.source.SingleLineDisplaySource;
@@ -24,6 +25,9 @@ public final class ComputerDisplayTarget extends DisplayTarget {
 		ComputerBlockEntity computer = resolveComputer(context.level(), context.getTargetPos());
 		if (computer == null || line < 0 || line >= ComputerIO.INPUT_SLOTS)
 			return;
+		// The selected port receives the whole message, even when another link reserves the next legacy slot.
+		// Create sends DisplaySource.EMPTY (one blank component) when a source has no rows.
+		computer.receiveInputPort(line, ComputerInputPort.receive(context.getSourcePos(), text == DisplaySource.EMPTY ? List.of() : text));
 		boolean singleLine = context.blockEntity().activeSource instanceof SingleLineDisplaySource;
 		for (int i = 0; line + i < ComputerIO.INPUT_SLOTS; i++) {
 			if (i == 0)

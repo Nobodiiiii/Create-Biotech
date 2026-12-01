@@ -1,8 +1,6 @@
 # 01. 机械动力附属加工机械调研（1.21.1）
 
-本文只记录从 `ref/` 本地参考源码直接核对得到的事实，用于支撑
-[02-processing-compat-plan.zh-CN.md](02-processing-compat-plan.zh-CN.md) 中的方案。
-未核对的推测会显式标注为“待验证”。
+本文保留 2026-08-23 对 `ref/` 本地参考源码的核对结果。附属版本和仓库现状均以当日基线为准，待验证项来自静态接口对照。
 
 调研日期：2026-08-23。本仓库基线：Minecraft 1.21.1 / NeoForge 21.1.234 / Create 6.0.10-281
 （见 [gradle.properties](../../gradle.properties)）。
@@ -11,7 +9,7 @@
 
 ## 1. 调研范围与参考基准
 
-| 附属 | modid | 本地参考路径 | 分支 | 解析到的提交 | 源码声明版本 | 已发布最新版（Modrinth） | 版本吻合度 |
+| 附属 | modid | 本地参考路径 | 分支 | 解析到的提交 | 源码声明版本 | 调研时的发布版（Modrinth） | 版本吻合度 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 冶金学 Create: Metallurgy | `createmetallurgy` | `ref/1.21.1/Create-Metallurgy` | `mc1.21.1/dev` | `89a6993968a18503ff74256db0ecedb76dac64e9` | `1.0.4` | `1.0.3-1.21.1`（2026-05-22） | 开发分支快照，比已发布版新，非发布版精确对应 |
 | CCA Create Crafts & Additions | `createaddition` | `ref/1.21.1/createaddition` | `1.21.1` | `ca6785afb2cbff814f5eb5a0e55f3d55b1d56ff9` | `1.7.0` | `neoforge-1.21.1-1.7.0`（2026-08-16） | 分支头与最新发布同日，基本吻合 |
@@ -296,7 +294,7 @@ VI 的 `VintageRecipes.shouldIgnoreInAutomation`
   jeed、mekanism、tconstruct、thermal，共 28 个文件，全部带 `neoforge:mod_loaded`
 - 不适用时用 `.json.disabled` 后缀把文件“注释掉”而非删除
 - 面向 Create 本体的配方直接写进 `data/create/recipe/`（`crushing` 4 个、`rolling` 2 个），
-  即**占用别家命名空间**。这条不建议本仓库效仿，容易与其他模组的同名文件互相覆盖
+  即**占用别家命名空间**。其他模组的同名文件也可能覆盖该资源
 - `gradle.properties` 里有 `mekanism_enable`、`ie_enabled`、`cc_tweaked_enable`、
   `sable_companion_enable`、`aeronautics_enable` 等编译期开关，`compat/` Java 包下有
   `computercraft`、`forge`、`jei`、`sable`、`simulated` 五个子包——CCA 把兼容当作一等公民
@@ -412,6 +410,8 @@ Twilight Forest、Create Big Cannons。
 ---
 
 ## 8. 与 Create: Biotech 现状的交叉点
+
+以下条目描述调研时的仓库状态与静态兼容证据。
 
 ### 8.1 已经具备、无需新增代码的能力
 

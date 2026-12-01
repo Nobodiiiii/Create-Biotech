@@ -2,31 +2,85 @@ package com.nobodiiiii.createbiotech.content.biocomputing;
 
 import static com.nobodiiiii.createbiotech.content.biocomputing.ComputerLibrary.*;
 
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
 /** The standalone computer's startup script and its inline value blocks. */
-public record ComputerProgram(List<Block> commands) {
+public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition> declarationPositions,
+	List<DetachedStack> detachedStacks) {
 
-	static final int FORMAT_VERSION = 4;
+	static final int FORMAT_VERSION = 6;
+	static final int SINGLE_NETWORK_VERSION = 4;
 	public static final int MAX_BLOCKS = 128;
 	public static final int MAX_DEPTH = 10;
 	public static final int MAX_LITERAL_LENGTH = 48;
 	public static final int MAX_COLLECTION_ROWS = 8;
-	private static final String EXAMPLE_ITEM = "minecraft:iron_ingot";
 	private static final String DEFAULT_NUMBER = "0";
 	public static final ComputerProgram EMPTY = new ComputerProgram(List.of());
 
+	public record CanvasPosition(int x, int y) {}
+
+	public record DetachedStack(CanvasPosition position, List<Block> commands) {
+		public DetachedStack {
+			Objects.requireNonNull(position);
+			commands = List.copyOf(commands);
+			if (commands.isEmpty())
+				throw new IllegalArgumentException("A detached stack requires a command");
+			for (Block block : commands) {
+				requireCommand(block);
+				if (block.op().isDeclaration())
+					throw new IllegalArgumentException("Declarations have their own script roots");
+			}
+		}
+	}
+
+	public ComputerProgram(List<Block> commands) {
+		this(commands, Map.of());
+	}
+
+	public ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition> declarationPositions) {
+		this(commands, declarationPositions, List.of());
+	}
+
 	public ComputerProgram {
 		commands = List.copyOf(commands);
+		declarationPositions = Map.copyOf(declarationPositions);
+		detachedStacks = List.copyOf(detachedStacks);
+		for (int index : declarationPositions.keySet())
+			if (index < 0 || index >= commands.size() || !commands.get(index).op().isDeclaration())
+				throw new IllegalArgumentException("Only root declarations have canvas positions");
 		int remaining = MAX_BLOCKS;
 		for (Block command : commands) {
 			requireCommand(command);
 			remaining = count(command, 1, remaining);
+		}
+		for (DetachedStack stack : detachedStacks)
+			for (Block command : stack.commands())
+				remaining = count(command, 1, remaining);
+	}
+
+	Set<UUID> stockFrequencies() {
+		Set<UUID> frequencies = new HashSet<>();
+		collectStockFrequencies(commands, frequencies);
+		for (DetachedStack stack : detachedStacks)
+			collectStockFrequencies(stack.commands(), frequencies);
+		return frequencies;
+	}
+
+	private static void collectStockFrequencies(List<Block> commands, Set<UUID> frequencies) {
+		for (Block block : commands) {
+			if (block.op() == Op.SET_STOCK_FREQUENCY && block.inputs().get(1) instanceof Literal link && !link.text().isEmpty())
+				frequencies.add(UUID.fromString(link.text()));
+			for (List<Block> body : block.bodies())
+				collectStockFrequencies(body, frequencies);
 		}
 	}
 
@@ -36,39 +90,50 @@ public record ComputerProgram(List<Block> commands) {
 
 	@Nullable
 	public Op firstUnavailable(ComputerLibrary library) {
+		Block block = firstUnavailableBlock(library);
+		return block == null ? null : block.op();
+	}
+
+	@Nullable
+	public Block firstUnavailableBlock(ComputerLibrary library) {
 		return library == ALL ? null : firstUnavailable(commands, library);
 	}
 
 	@Nullable
-	private static Op firstUnavailable(List<Block> stack, ComputerLibrary library) {
+	private static Block firstUnavailable(List<Block> stack, ComputerLibrary library) {
 		for (Block block : stack) {
-			Op unavailable = block.firstUnavailable(library);
+			Block unavailable = block.firstUnavailable(library);
 			if (unavailable != null)
 				return unavailable;
 		}
 		return null;
 	}
 
-	/** Assigns deterministic pre-order indices to every command block (matching ScratchCanvas layout traversal). */
-	public Map<Block, Integer> indexCommands() {
+	/** Assigns pre-order indices in saved program order for execution and editor diagnostics. */
+	public Map<Block, Integer> indexBlocks() {
 		Map<Block, Integer> indices = new IdentityHashMap<>();
-		indexCommands(commands, indices, new int[1]);
+		int next = 0;
+		for (Block command : commands)
+			next = indexBlock(command, indices, next);
 		return indices;
 	}
 
-	private static void indexCommands(List<Block> stack, Map<Block, Integer> indices, int[] next) {
-		for (Block command : stack) {
-			indices.put(command, next[0]++);
-			for (List<Block> body : command.bodies())
-				indexCommands(body, indices, next);
-		}
+	private static int indexBlock(Block block, Map<Block, Integer> indices, int next) {
+		indices.put(block, next++);
+		for (Input input : block.inputs())
+			if (input instanceof Block reporter)
+				next = indexBlock(reporter, indices, next);
+		for (List<Block> body : block.bodies())
+			for (Block command : body)
+				next = indexBlock(command, indices, next);
+		return next;
 	}
 
 	private static int count(Block block, int depth, int remaining) {
 		if (depth > MAX_DEPTH || remaining <= 0)
 			throw new IllegalArgumentException("Computer program exceeds its block or nesting limit");
 		if (depth > 1 && block.op().isDeclaration())
-			throw new IllegalArgumentException("Procedure and event declarations belong at the top level");
+			throw new IllegalArgumentException("Declarations belong at the top level");
 		remaining--;
 		for (Input input : block.inputs()) {
 			if (input instanceof Block reporter)
@@ -101,7 +166,7 @@ public record ComputerProgram(List<Block> commands) {
 		}
 
 		String evaluatedText() {
-			// A blank numeric preset stays distinguishable from an explicitly entered zero.
+			// Older programs stored the numeric zero preset as an empty string.
 			return type == DataType.NUMBER && text.isEmpty() ? DEFAULT_NUMBER : text;
 		}
 	}
@@ -115,7 +180,12 @@ public record ComputerProgram(List<Block> commands) {
 				throw new IllegalArgumentException("Incorrect inputs or bodies for " + op);
 			inputs = List.copyOf(inputs);
 			for (int i = 0; i < inputs.size(); i++) {
-				if (inputs.get(i) instanceof Block reporter) {
+				Input input = inputs.get(i);
+				boolean stockLinkSlot = op.slot(i).socket() == Socket.STOCK_LINK;
+				boolean sampledLink = input instanceof Literal literal && literal.type() == DataType.STOCK_LINK;
+				if (input != EmptyInput.INSTANCE && stockLinkSlot != sampledLink)
+					throw new IllegalArgumentException("A stock frequency requires a sampled Stock Link");
+				if (input instanceof Block reporter) {
 					if (op.slot(i).isFixedName())
 						throw new IllegalArgumentException("A variable name requires a literal");
 					if (reporter.op().shape() == Shape.COMMAND)
@@ -127,25 +197,30 @@ public record ComputerProgram(List<Block> commands) {
 		}
 
 		private boolean hasEmptyInputs() {
-			for (Input input : inputs)
+			for (int i = 0; i < inputs.size(); i++) {
+				Input input = inputs.get(i);
 				if (input == EmptyInput.INSTANCE || (input instanceof Block reporter && reporter.hasEmptyInputs()))
 					return true;
+				if (input instanceof Literal literal && (op.slot(i).socket() == Socket.CHANNEL_LABEL || literal.type() == DataType.CHANNEL_NAME)
+					&& literal.text().isBlank())
+					return true;
+			}
 			return bodies.stream().flatMap(List::stream).anyMatch(Block::hasEmptyInputs);
 		}
 
 		@Nullable
-		private Op firstUnavailable(ComputerLibrary library) {
+		private Block firstUnavailable(ComputerLibrary library) {
 			if (!library.allows(op))
-				return op;
+				return this;
 			for (Input input : inputs) {
 				if (input instanceof Block reporter) {
-					Op unavailable = reporter.firstUnavailable(library);
+					Block unavailable = reporter.firstUnavailable(library);
 					if (unavailable != null)
 						return unavailable;
 				}
 			}
 			for (List<Block> body : bodies) {
-				Op unavailable = ComputerProgram.firstUnavailable(body, library);
+				Block unavailable = ComputerProgram.firstUnavailable(body, library);
 				if (unavailable != null)
 					return unavailable;
 			}
@@ -153,12 +228,12 @@ public record ComputerProgram(List<Block> commands) {
 		}
 	}
 
-	public enum Category { EVENTS, CONTROL, OPERATORS, VARIABLES, SENSING, OUTPUT, DATA }
+	public enum Category { FLOW, DATA, OPERATORS, TEXT, COLLECTIONS, REDSTONE, DISPLAY, LOGISTICS }
 
 	public enum Shape { COMMAND, REPORTER, BOOLEAN }
 
 	public enum DataType {
-		NUMBER(""), TEXT(""), BOOLEAN("false"), ITEM(EXAMPLE_ITEM);
+		NUMBER(DEFAULT_NUMBER), TEXT(""), BOOLEAN("false"), ITEM(""), STOCK_LINK(""), CHANNEL_NAME("");
 
 		private final String initial;
 		private final String key;
@@ -179,7 +254,16 @@ public record ComputerProgram(List<Block> commands) {
 			return switch (this) {
 				case NUMBER -> text.isEmpty() || isNumber(text);
 				case BOOLEAN -> text.equals("true") || text.equals("false");
-				case TEXT, ITEM -> true;
+				case TEXT, ITEM, CHANNEL_NAME -> true;
+				case STOCK_LINK -> {
+					if (text.isEmpty())
+						yield true; // An untuned Stock Link clears the slot.
+					try {
+						yield UUID.fromString(text).toString().equals(text);
+					} catch (IllegalArgumentException invalid) {
+						yield false;
+					}
+				}
 			};
 		}
 
@@ -197,140 +281,149 @@ public record ComputerProgram(List<Block> commands) {
 
 	/** Supplies editor defaults and hints for a value slot. */
 	public enum Socket {
-		VALUE, CONDITION, VARIABLE_NAME, FIXED_NAME, CHANNEL, SLOT, FREQUENCY, LIST, MAP, LIST_REFERENCE, MAP_REFERENCE, LIST_TARGET, MAP_TARGET;
+		VALUE, CONDITION, VARIABLE_NAME, FIXED_NAME, CHANNEL, CHANNEL_LABEL, SLOT, STOCK_LINK, LIST, MAP, LIST_REFERENCE, MAP_REFERENCE, LIST_TARGET, MAP_TARGET;
 
 		@Nullable
 		public Op defaultStructure() {
 			return switch (this) {
 				case LIST -> Op.LIST;
 				case MAP -> Op.MAP;
-				case VARIABLE_NAME, SLOT, FREQUENCY, LIST_REFERENCE, MAP_REFERENCE, LIST_TARGET, MAP_TARGET -> Op.VARIABLE;
+				case SLOT, LIST_REFERENCE, MAP_REFERENCE, LIST_TARGET, MAP_TARGET -> Op.VARIABLE;
 				default -> null;
 			};
 		}
 	}
 
-	public record Slot(Socket socket, String initial, DataType dataType) {
+	public record Slot(Socket socket, @Nullable String initial, DataType dataType) {
 		public boolean isFixedName() {
 			return socket == Socket.FIXED_NAME;
 		}
 	}
 
 	public enum Op {
-		DEFINE_PROCEDURE(Category.EVENTS, 1, value("procedure")),
-		CALL_PROCEDURE(Category.EVENTS, 0, value("procedure")),
-		WHEN_SIGNAL_CHANGED(TIMING, Category.EVENTS, 1, frequency()),
-		WHEN_INPUT_CHANGED(TIMING, Category.EVENTS, 1, slot()),
-		ON_BROADCAST(TIMING, Category.EVENTS, 1, value("message")),
-		BROADCAST(TIMING, Category.EVENTS, 0, value("message")),
+		DEFINE_PROCEDURE(Category.FLOW, 1, empty()),
+		CALL_PROCEDURE(Category.FLOW, 0, empty()),
+		ON_BROADCAST(TIMING, Category.FLOW, 1, empty()),
+		BROADCAST(TIMING, Category.FLOW, 0, empty()),
+		IF(Category.FLOW, 1, condition()),
+		IF_ELSE(Category.FLOW, 2, condition()),
+		REPEAT(TIMING, Category.FLOW, 1, value("10"), value("1")),
+		FOREVER(Category.FLOW, 1, value("1")),
+		REPEAT_UNTIL(TIMING, Category.FLOW, 1, condition(), value("1")),
+		STOP(Category.FLOW, 0),
+		WAIT(Category.FLOW, 0, value("1")),
+		WAIT_TICKS(Category.FLOW, 0, value("1")),
+		RANDOM_WAIT(RANDOMNESS, Category.FLOW, 0, value("1"), value("5")),
+		WAIT_UNTIL(TIMING, Category.FLOW, 0, condition()),
+		WAIT_STABLE(TIMING, Category.FLOW, 0, condition(), value("1")),
+		COOLDOWN(TIMING, Category.FLOW, 1, value("1")),
+		TIMER(TIMING, Category.FLOW, Shape.REPORTER),
+		RESET_TIMER(TIMING, Category.FLOW, 0),
 
-		WAIT(Category.CONTROL, 0, value("1")),
-		WAIT_TICKS(Category.CONTROL, 0, value("1")),
-		WAIT_UNTIL(TIMING, Category.CONTROL, 0, condition()),
-		WAIT_STABLE(TIMING, Category.CONTROL, 0, condition(), value("1")),
-		COOLDOWN(TIMING, Category.CONTROL, 1, value("1")),
-		REPEAT(TIMING, Category.CONTROL, 1, value("10"), value("1")),
-		FOREVER(Category.CONTROL, 1, value("1")),
-		REPEAT_UNTIL(TIMING, Category.CONTROL, 1, condition(), value("1")),
-		IF(Category.CONTROL, 1, condition()),
-		IF_ELSE(Category.CONTROL, 2, condition()),
-		STOP(Category.CONTROL, 0),
-		RANDOM_WAIT(RANDOMNESS, Category.CONTROL, 0, value("1"), value("5")),
+		DEFINE_VARIABLE(Category.DATA, 0, fixedName(), value("0")),
+		VARIABLE(Category.DATA, Shape.REPORTER, fixedName()),
+		SET(Category.DATA, 0, variable(), value("0")),
+		CHANGE(Category.DATA, 0, variable(), value("1")),
+		TOGGLE(SIGNAL, Category.DATA, 0, variable()),
+		LATCH(SIGNAL, Category.DATA, 0, variable(), condition()),
+		TO_TEXT(Category.DATA, Shape.REPORTER, empty()),
+		TO_NUMBER(Category.DATA, Shape.REPORTER, value("0")),
+		TO_BOOLEAN(Category.DATA, Shape.BOOLEAN, condition()),
+		TO_ITEM(Category.DATA, Shape.REPORTER, empty()),
+		TO_LIST(Category.DATA, Shape.REPORTER, empty()),
+		TO_MAP(Category.DATA, Shape.REPORTER, empty()),
 
 		ADD(Category.OPERATORS, Shape.REPORTER, value("0"), value("0")),
 		SUBTRACT(Category.OPERATORS, Shape.REPORTER, value("0"), value("0")),
-		EQUALS(Category.OPERATORS, Shape.BOOLEAN, value("0"), value("0")),
-		TEXT_EQUALS(Category.OPERATORS, Shape.BOOLEAN, value(""), value("")),
-		LESS(Category.OPERATORS, Shape.BOOLEAN, value("0"), value("1")),
-		GREATER(Category.OPERATORS, Shape.BOOLEAN, value("1"), value("0")),
-		NOT(Category.OPERATORS, Shape.BOOLEAN, condition()),
 		MULTIPLY(MATH, Category.OPERATORS, Shape.REPORTER, value("0"), value("1")),
 		DIVIDE(MATH, Category.OPERATORS, Shape.REPORTER, value("0"), value("1")),
-		MOD(MATH, Category.OPERATORS, Shape.REPORTER, value("10"), value("3")),
+		MOD(MATH, Category.OPERATORS, Shape.REPORTER, empty(DataType.NUMBER), empty(DataType.NUMBER)),
 		ROUND(MATH, Category.OPERATORS, Shape.REPORTER, value("0")),
 		FLOOR(MATH, Category.OPERATORS, Shape.REPORTER, value("0")),
 		CEIL(MATH, Category.OPERATORS, Shape.REPORTER, value("0")),
 		ABS(MATH, Category.OPERATORS, Shape.REPORTER, value("0")),
-		MAP_RANGE(MATH, Category.OPERATORS, Shape.REPORTER, value("0"), value("0"), value("100"), value("0"), value("15")),
-		CLAMP(MATH, Category.OPERATORS, Shape.REPORTER, value("0"), value("0"), value("15")),
 		MIN(MATH, Category.OPERATORS, Shape.REPORTER, value("0"), value("1")),
 		MAX(MATH, Category.OPERATORS, Shape.REPORTER, value("0"), value("1")),
-		POWER(MATH, Category.OPERATORS, Shape.REPORTER, value("2"), value("2")),
-		SQRT(MATH, Category.OPERATORS, Shape.REPORTER, value("4")),
+		CLAMP(MATH, Category.OPERATORS, Shape.REPORTER, value("0"), value("0"), value("15")),
+		MAP_RANGE(MATH, Category.OPERATORS, Shape.REPORTER, value("0"), value("0"), value("100"), value("0"), value("15")),
+		POWER(MATH, Category.OPERATORS, Shape.REPORTER, empty(DataType.NUMBER), empty(DataType.NUMBER)),
+		SQRT(MATH, Category.OPERATORS, Shape.REPORTER, empty(DataType.NUMBER)),
 		SIN(MATH, Category.OPERATORS, Shape.REPORTER, value("0")),
 		COS(MATH, Category.OPERATORS, Shape.REPORTER, value("0")),
 		TAN(MATH, Category.OPERATORS, Shape.REPORTER, value("0")),
-		RANDOM(RANDOMNESS, Category.OPERATORS, Shape.REPORTER, value("1"), value("10")),
-		CHANCE(RANDOMNESS, Category.OPERATORS, Shape.BOOLEAN, value("50")),
-		PICK_TEXT(RANDOMNESS, Category.OPERATORS, Shape.REPORTER, value("a,b,c"), value(",")),
-		PICK_LIST(RANDOMNESS, Category.OPERATORS, Shape.REPORTER, value("example")),
-		SEED_RANDOM(RANDOMNESS, Category.OPERATORS, 0, value("0")),
+
+		EQUALS(Category.OPERATORS, Shape.BOOLEAN, value("0"), value("0")),
+		LESS(Category.OPERATORS, Shape.BOOLEAN, value("0"), value("1")),
+		GREATER(Category.OPERATORS, Shape.BOOLEAN, value("1"), value("0")),
 		AND(SIGNAL, Category.OPERATORS, Shape.BOOLEAN, condition(), condition()),
 		OR(SIGNAL, Category.OPERATORS, Shape.BOOLEAN, condition(), condition()),
+		NOT(Category.OPERATORS, Shape.BOOLEAN, condition()),
 		XOR(SIGNAL, Category.OPERATORS, Shape.BOOLEAN, condition(), condition()),
-		PACK_BITS(SIGNAL, Category.OPERATORS, Shape.REPORTER, condition(), condition(), condition(), condition()),
-		UNPACK_BIT(SIGNAL, Category.OPERATORS, Shape.BOOLEAN, value("0"), value("1")),
-		JOIN(TEXT, Category.OPERATORS, Shape.REPORTER, value(""), value("")),
-		LENGTH(TEXT, Category.OPERATORS, Shape.REPORTER, value("")),
-		CONTAINS(TEXT, Category.OPERATORS, Shape.BOOLEAN, value(""), value("")),
-		PARSE_NUMBER(TEXT, Category.OPERATORS, Shape.REPORTER, value("0")),
-		SUBSTRING(TEXT, Category.OPERATORS, Shape.REPORTER, value(""), value("1"), value("3")),
-		REPLACE_TEXT(TEXT, Category.OPERATORS, Shape.REPORTER, value("abc"), value("a"), value("")),
-		FORMAT_NUMBER(TEXT, Category.OPERATORS, Shape.REPORTER, value("0"), value("2")),
-		PROGRESS_BAR(TEXT, Category.OPERATORS, Shape.REPORTER, value("0"), value("100"), value("10")),
 
-		SET(Category.VARIABLES, 0, variable(), value("0")),
-		CHANGE(Category.VARIABLES, 0, variable(), value("1")),
-		VARIABLE(Category.VARIABLES, Shape.REPORTER, new Slot(Socket.FIXED_NAME, "", DataType.TEXT)),
-		TOGGLE(SIGNAL, Category.VARIABLES, 0, variable()),
-		LATCH(SIGNAL, Category.VARIABLES, 0, variable(), condition()),
-		SPLIT_TEXT(TEXT, Category.VARIABLES, 0, value("a,b,c"), value(","), listTarget()),
-		LIST_ADD(TEXT, Category.VARIABLES, 0, listTarget(), value("")),
-		LIST_REMOVE(TEXT, Category.VARIABLES, 0, listTarget(), value("1")),
-		LIST_GET(TEXT, Category.VARIABLES, Shape.REPORTER, listReference(), value("1")),
-		LIST_SET(TEXT, Category.VARIABLES, 0, listTarget(), value("1"), value("")),
-		LIST_LENGTH(TEXT, Category.VARIABLES, Shape.REPORTER, listReference()),
-		LIST_JOIN(TEXT, Category.VARIABLES, Shape.REPORTER, listReference(), value(",")),
-		MAP_SET(TEXT, Category.VARIABLES, 0, mapTarget(), value("key"), value("")),
-		MAP_REMOVE(TEXT, Category.VARIABLES, 0, mapTarget(), value("key")),
-		MAP_GET(TEXT, Category.VARIABLES, Shape.REPORTER, mapReference(), value("key")),
-		MAP_HAS(TEXT, Category.VARIABLES, Shape.BOOLEAN, mapReference(), value("key")),
-		MAP_LENGTH(TEXT, Category.VARIABLES, Shape.REPORTER, mapReference()),
+		RANDOM(RANDOMNESS, Category.OPERATORS, Shape.REPORTER, value("1"), value("10")),
+		CHANCE(RANDOMNESS, Category.OPERATORS, Shape.BOOLEAN, value("50")),
+		PICK_TEXT(RANDOMNESS, Category.OPERATORS, Shape.REPORTER, empty(), value(",")),
+		PICK_LIST(RANDOMNESS, Category.OPERATORS, Shape.REPORTER, empty()),
+		SEED_RANDOM(RANDOMNESS, Category.OPERATORS, 0, value("0")),
 
-		HAS_REDSTONE(Category.SENSING, Shape.BOOLEAN, frequency()),
-		READ_INPUT(Category.SENSING, Shape.REPORTER, slot()),
-		READ_REDSTONE(SIGNAL, Category.SENSING, Shape.REPORTER, frequency()),
-		RISING_EDGE(SIGNAL, Category.SENSING, Shape.BOOLEAN, frequency()),
-		FALLING_EDGE(SIGNAL, Category.SENSING, Shape.BOOLEAN, frequency()),
-		TIMER(TIMING, Category.SENSING, Shape.REPORTER),
-		STOCK_COUNT(LOGISTICS, Category.SENSING, Shape.REPORTER, collection(Socket.LIST)),
-		HAS_STOCK(LOGISTICS, Category.SENSING, Shape.BOOLEAN, collection(Socket.LIST), value("1")),
-		STOCK_TOTAL(LOGISTICS, Category.SENSING, Shape.REPORTER),
-		STOCK_TYPES(LOGISTICS, Category.SENSING, Shape.REPORTER),
-		LAST_ORDER(LOGISTICS, Category.SENSING, Shape.BOOLEAN),
+		JOIN(TEXT, Category.TEXT, Shape.REPORTER, empty(), empty()),
+		LENGTH(TEXT, Category.TEXT, Shape.REPORTER, empty()),
+		TEXT_EQUALS(Category.TEXT, Shape.BOOLEAN, empty(), empty()),
+		CONTAINS(TEXT, Category.TEXT, Shape.BOOLEAN, empty(), empty()),
+		SUBSTRING(TEXT, Category.TEXT, Shape.REPORTER, empty(), value("1"), value("3")),
+		REPLACE_TEXT(TEXT, Category.TEXT, Shape.REPORTER, empty(), empty(), empty()),
+		SPLIT_TEXT(TEXT, Category.TEXT, 0, empty(), value(","), listTarget()),
+		PARSE_NUMBER(TEXT, Category.TEXT, Shape.REPORTER, value("0")),
+		FORMAT_NUMBER(TEXT, Category.TEXT, Shape.REPORTER, value("0"), value("2")),
+		PROGRESS_BAR(TEXT, Category.TEXT, Shape.REPORTER, value("0"), value("100"), value("10")),
 
-		BIND_FREQUENCY(Category.OUTPUT, 0, channel(), collection(Socket.LIST)),
-		SEND_REDSTONE(Category.OUTPUT, 0, frequency(), condition()),
-		DISPLAY(Category.OUTPUT, 0, value("")),
-		DISPLAY_LINES(Category.OUTPUT, 0, value("")),
-		DISPLAY_ITEM_LIST(Category.OUTPUT, 0, collection(Socket.MAP)),
-		CLEAR_OUTPUT(Category.OUTPUT, 0),
-		UPDATE_DISPLAY(Category.OUTPUT, 0),
-		SET_REDSTONE(SIGNAL, Category.OUTPUT, 0, frequency(), value("15")),
-		TUNE_FREQUENCY(SIGNAL, Category.OUTPUT, 0, channel(), collection(Socket.LIST)),
-		PULSE_REDSTONE(SIGNAL, Category.OUTPUT, 0, frequency(), value("15"), value("10")),
-		SET_LINE(TEXT, Category.OUTPUT, 0, slot(), value("")),
-		RESET_TIMER(TIMING, Category.OUTPUT, 0),
-		ORDER_ITEM(LOGISTICS, Category.OUTPUT, 0, item(), value("1"), value("Workshop")),
-		ORDER_BATCH(LOGISTICS, Category.OUTPUT, 0, collection(Socket.MAP), value("Workshop")),
-		LIST(Category.DATA, Shape.REPORTER, item()),
-		MAP(Category.DATA, Shape.REPORTER, item(), value("1")),
-		TO_TEXT(Category.DATA, Shape.REPORTER, value("")),
-		TO_NUMBER(Category.DATA, Shape.REPORTER, value("0")),
-		TO_BOOLEAN(Category.DATA, Shape.BOOLEAN, condition()),
-		TO_ITEM(Category.DATA, Shape.REPORTER, value(EXAMPLE_ITEM)),
-		TO_LIST(Category.DATA, Shape.REPORTER, value("")),
-		TO_MAP(Category.DATA, Shape.REPORTER, value(""));
+		LIST(Category.COLLECTIONS, Shape.REPORTER, empty()),
+		LIST_GET(TEXT, Category.COLLECTIONS, Shape.REPORTER, listReference(), value("1")),
+		LIST_ADD(TEXT, Category.COLLECTIONS, 0, listTarget(), empty()),
+		LIST_SET(TEXT, Category.COLLECTIONS, 0, listTarget(), value("1"), empty()),
+		LIST_REMOVE(TEXT, Category.COLLECTIONS, 0, listTarget(), value("1")),
+		LIST_LENGTH(TEXT, Category.COLLECTIONS, Shape.REPORTER, listReference()),
+		LIST_JOIN(TEXT, Category.COLLECTIONS, Shape.REPORTER, listReference(), value(",")),
+
+		MAP(Category.COLLECTIONS, Shape.REPORTER, empty(), empty()),
+		MAP_GET(TEXT, Category.COLLECTIONS, Shape.REPORTER, mapReference(), empty()),
+		MAP_SET(TEXT, Category.COLLECTIONS, 0, mapTarget(), empty(), empty()),
+		MAP_REMOVE(TEXT, Category.COLLECTIONS, 0, mapTarget(), empty()),
+		MAP_HAS(TEXT, Category.COLLECTIONS, Shape.BOOLEAN, mapReference(), empty()),
+		MAP_LENGTH(TEXT, Category.COLLECTIONS, Shape.REPORTER, mapReference()),
+
+		WHEN_SIGNAL_CHANGED(TIMING, Category.REDSTONE, 1, channel()),
+		HAS_REDSTONE(Category.REDSTONE, Shape.BOOLEAN, channel()),
+		READ_REDSTONE(SIGNAL, Category.REDSTONE, Shape.REPORTER, channel()),
+		RISING_EDGE(SIGNAL, Category.REDSTONE, Shape.BOOLEAN, channel()),
+		FALLING_EDGE(SIGNAL, Category.REDSTONE, Shape.BOOLEAN, channel()),
+		SEND_REDSTONE(Category.REDSTONE, 0, channel(), condition()),
+		SET_REDSTONE(SIGNAL, Category.REDSTONE, 0, channel(), value("15")),
+		PULSE_REDSTONE(SIGNAL, Category.REDSTONE, 0, channel(), value("15"), value("10")),
+		PACK_BITS(SIGNAL, Category.REDSTONE, Shape.REPORTER, condition(), condition(), condition(), condition()),
+		UNPACK_BIT(SIGNAL, Category.REDSTONE, Shape.BOOLEAN, value("0"), value("1")),
+		BIND_FREQUENCY(Category.REDSTONE, 0, channelLabel(), collection(Socket.LIST)),
+		TUNE_FREQUENCY(SIGNAL, Category.REDSTONE, 0, channelLabel(), collection(Socket.LIST)),
+
+		WHEN_INPUT_CHANGED(TIMING, Category.DISPLAY, 1, slot()),
+		READ_INPUT(Category.DISPLAY, Shape.REPORTER, slot()),
+		WHEN_INPUT_PORT_CHANGED(TIMING, Category.DISPLAY, 1, value("1")),
+		READ_INPUT_PORT(Category.DISPLAY, Shape.REPORTER, value("1")),
+		DISPLAY(Category.DISPLAY, 0, empty()),
+		DISPLAY_LINES(Category.DISPLAY, 0, empty()),
+		DISPLAY_ITEM_LIST(Category.DISPLAY, 0, collection(Socket.MAP)),
+		SET_LINE(TEXT, Category.DISPLAY, 0, slot(), empty()),
+		CLEAR_OUTPUT(Category.DISPLAY, 0),
+		UPDATE_DISPLAY(Category.DISPLAY, 0),
+
+		SET_STOCK_FREQUENCY(LOGISTICS, Category.LOGISTICS, 0, channelLabel(), new Slot(Socket.STOCK_LINK, null, DataType.STOCK_LINK)),
+		STOCK_COUNT(LOGISTICS, Category.LOGISTICS, Shape.REPORTER, collection(Socket.LIST), channel()),
+		HAS_STOCK(LOGISTICS, Category.LOGISTICS, Shape.BOOLEAN, collection(Socket.LIST), value("1"), channel()),
+		STOCK_TOTAL(LOGISTICS, Category.LOGISTICS, Shape.REPORTER, channel()),
+		STOCK_TYPES(LOGISTICS, Category.LOGISTICS, Shape.REPORTER, channel()),
+		ORDER_ITEM(LOGISTICS, Category.LOGISTICS, 0, item(), value("1"), empty(), channel()),
+		ORDER_BATCH(LOGISTICS, Category.LOGISTICS, 0, collection(Socket.MAP), empty(), channel()),
+		LAST_ORDER(LOGISTICS, Category.LOGISTICS, Shape.BOOLEAN);
 
 		private static final Map<String, Op> BY_KEY = buildKeyMap();
 
@@ -377,12 +470,19 @@ public record ComputerProgram(List<Block> commands) {
 			return this == LIST || this == MAP;
 		}
 
-		public boolean isLegacyFrequencyBinding() {
+		public boolean isFrequencyBinding() {
 			return this == BIND_FREQUENCY || this == TUNE_FREQUENCY;
 		}
 
+		boolean hasStockNetworkNumber() {
+			return switch (this) {
+				case STOCK_COUNT, HAS_STOCK, STOCK_TOTAL, STOCK_TYPES, ORDER_ITEM, ORDER_BATCH -> true;
+				default -> false;
+			};
+		}
+
 		public boolean hasFrequencyInput() {
-			return !slots.isEmpty() && slots.getFirst().socket() == Socket.FREQUENCY;
+			return isFrequencyBinding() || category == Category.REDSTONE && !slots.isEmpty() && slots.getFirst().socket() == Socket.CHANNEL;
 		}
 
 		public Slot slot(int index) {
@@ -399,7 +499,7 @@ public record ComputerProgram(List<Block> commands) {
 
 		public boolean isDeclaration() {
 			return switch (this) {
-				case DEFINE_PROCEDURE, WHEN_SIGNAL_CHANGED, WHEN_INPUT_CHANGED, ON_BROADCAST -> true;
+				case DEFINE_VARIABLE, DEFINE_PROCEDURE, WHEN_SIGNAL_CHANGED, WHEN_INPUT_CHANGED, WHEN_INPUT_PORT_CHANGED, ON_BROADCAST -> true;
 				default -> false;
 			};
 		}
@@ -417,21 +517,22 @@ public record ComputerProgram(List<Block> commands) {
 		}
 
 		private static Slot value(String initial) {
-		DataType type = DataType.isNumber(initial) ? DataType.NUMBER : DataType.TEXT;
-		String defaultText = DEFAULT_NUMBER.equals(initial) ? DataType.NUMBER.initial() : initial;
-		return new Slot(Socket.VALUE, defaultText, type);
+			return new Slot(Socket.VALUE, initial, DataType.isNumber(initial) ? DataType.NUMBER : DataType.TEXT);
 		}
-		private static Slot item() { return new Slot(Socket.VALUE, EXAMPLE_ITEM, DataType.ITEM); }
-		private static Slot condition() { return new Slot(Socket.CONDITION, "false", DataType.BOOLEAN); }
+		private static Slot empty() { return empty(DataType.TEXT); }
+		private static Slot empty(DataType type) { return new Slot(Socket.VALUE, null, type); }
+		private static Slot item() { return empty(DataType.ITEM); }
+		private static Slot condition() { return new Slot(Socket.CONDITION, null, DataType.BOOLEAN); }
 		private static Slot variable() { return variableName(Socket.VARIABLE_NAME); }
-		private static Slot channel() { return new Slot(Socket.CHANNEL, "1", DataType.NUMBER); }
+		private static Slot fixedName() { return variableName(Socket.FIXED_NAME); }
+		private static Slot channel() { return new Slot(Socket.CHANNEL, null, DataType.CHANNEL_NAME); }
+		private static Slot channelLabel() { return new Slot(Socket.CHANNEL_LABEL, null, DataType.TEXT); }
 		private static Slot slot() { return variableName(Socket.SLOT); }
-		private static Slot frequency() { return variableName(Socket.FREQUENCY); }
-		private static Slot collection(Socket socket) { return new Slot(socket, "", DataType.TEXT); }
+		private static Slot collection(Socket socket) { return new Slot(socket, null, DataType.TEXT); }
 		private static Slot listReference() { return variableName(Socket.LIST_REFERENCE); }
 		private static Slot listTarget() { return variableName(Socket.LIST_TARGET); }
 		private static Slot mapReference() { return variableName(Socket.MAP_REFERENCE); }
 		private static Slot mapTarget() { return variableName(Socket.MAP_TARGET); }
-		private static Slot variableName(Socket socket) { return new Slot(socket, "", DataType.TEXT); }
+		private static Slot variableName(Socket socket) { return new Slot(socket, null, DataType.TEXT); }
 	}
 }

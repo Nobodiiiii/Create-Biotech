@@ -46,7 +46,7 @@ final class ComputerText {
 		Component display = switch (scalar.type()) {
 			case ITEM -> ComputerItemReference.displayName(scalar.text());
 			case BOOLEAN -> Component.translatable("create_biotech.biocomputing.scratch.boolean." + scalar.text());
-			case NUMBER, TEXT -> null;
+			case NUMBER, TEXT, STOCK_LINK, CHANNEL_NAME -> null;
 		};
 		append(scalar.text(), display);
 	}

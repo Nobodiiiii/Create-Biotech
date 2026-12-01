@@ -1,10 +1,12 @@
 # Create: Biotech
 
-[English](README.md) · [中文](README.zh-CN.md) · [玩家介绍](docs/INTRODUCTION.zh-CN.md) · [Player Intro](docs/INTRODUCTION.md)
+[English](README.md) · [中文](README.zh-CN.md) · [玩家介绍](INTRODUCTION.zh-CN.md) · [Player Intro](INTRODUCTION.md) · [文档索引](docs/README.md)
 
 一个基于 [Create](https://www.curseforge.com/minecraft/mc-mods/create) 的 Minecraft 1.21.1 NeoForge 附属模组，核心方向是把生物和生物材料直接接进 Create 现有的动能、物流、加工和动态结构系统。仓库涵盖生物捕捉与打包、数据驱动的手术台与仿生特性、吞噬者、特殊传送带、生物动力与热源、跨维度潜影/悦灵物流、经验与附魔流水线、恶魂热气球，以及将活体生物接入工作盆、动态结构、漏斗、仓储网络、JEI、Jade 与 KubeJS 的整套实现。
 
-本 README 主要面向贡献者和 AI 编码代理。想先了解玩法的话，请看 [docs/INTRODUCTION.zh-CN.md](docs/INTRODUCTION.zh-CN.md)。
+本项目目前主开发 1.21.1 NeoForge，1.20.1 已进入维护阶段，不再移植新功能。
+
+本 README 主要面向贡献者和 AI 编码代理。想先了解玩法的话，请看 [INTRODUCTION.zh-CN.md](INTRODUCTION.zh-CN.md)。
 
 ---
 
@@ -56,7 +58,7 @@ src/main/resources/
   create_biotech*.mixins.json
 
 src/main/templates/META-INF/neoforge.mods.toml   # 模组元数据，按 gradle.properties 模板化
-docs/                       # 玩家介绍、手术台与特性规格、扩展文档、附属兼容与发布说明
+docs/                       # 现行说明与审计
 ref/                        # 按版本整理的本地参考源码（ref/1.21.1/Create、JustEnoughItems 等，索引见 ref/SOURCES.md）
 run/                        # 开发期运行时（存档、配置、日志）
 tools/, test.py, publish.py # 资源与维护脚本、quickPlay 启动脚本、双站发布校验上传脚本

@@ -1,10 +1,14 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedStack;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.EmptyInput;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Input;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Literal;
@@ -18,6 +22,9 @@ final class ComputerProgramWire {
 	private static final int BLOCK_INPUT = 0;
 	private static final int EMPTY_INPUT = 1;
 	private static final int LITERAL_INPUT = 2;
+	// Legacy programs start directly with a nonnegative command count.
+	private static final int WITH_POSITIONS = -1;
+	private static final int WITH_DETACHED_STACKS = -2;
 	private static final int MAX_OP_KEY_LENGTH = 32;
 	private static final int MAX_TYPE_KEY_LENGTH = 16;
 
@@ -25,14 +32,53 @@ final class ComputerProgramWire {
 
 	static ComputerProgram read(FriendlyByteBuf buffer) {
 		try {
-			return new ComputerProgram(new Reader(buffer).commands(1));
+			Reader reader = new Reader(buffer);
+			int header = buffer.readVarInt();
+			if (header != WITH_POSITIONS && header != WITH_DETACHED_STACKS)
+				return new ComputerProgram(reader.commands(1, header));
+			List<Block> commands = reader.commands(1);
+			Map<Integer, CanvasPosition> positions = new HashMap<>();
+			for (int i = 0; i < commands.size(); i++)
+				if (commands.get(i).op().isDeclaration() && buffer.readBoolean())
+					positions.put(i, new CanvasPosition(buffer.readInt(), buffer.readInt()));
+			if (header == WITH_POSITIONS)
+				return new ComputerProgram(commands, positions);
+			int count = readCount(buffer, reader.remaining);
+			List<DetachedStack> stacks = new ArrayList<>(count);
+			for (int i = 0; i < count; i++)
+				stacks.add(new DetachedStack(new CanvasPosition(buffer.readInt(), buffer.readInt()), reader.commands(1)));
+			return new ComputerProgram(commands, positions, stacks);
 		} catch (IllegalArgumentException invalid) {
 			throw new DecoderException("Invalid computer program", invalid);
 		}
 	}
 
 	static void write(FriendlyByteBuf buffer, ComputerProgram program) {
+		boolean detached = !program.detachedStacks().isEmpty();
+		boolean positioned = detached || !program.declarationPositions().isEmpty();
+		if (positioned)
+			buffer.writeVarInt(detached ? WITH_DETACHED_STACKS : WITH_POSITIONS);
 		writeCommands(buffer, program.commands());
+		if (positioned) {
+			for (int i = 0; i < program.commands().size(); i++) {
+				if (!program.commands().get(i).op().isDeclaration())
+					continue;
+				CanvasPosition pos = program.declarationPositions().get(i);
+				buffer.writeBoolean(pos != null);
+				if (pos != null) {
+					buffer.writeInt(pos.x());
+					buffer.writeInt(pos.y());
+				}
+			}
+		}
+		if (detached) {
+			buffer.writeVarInt(program.detachedStacks().size());
+			for (DetachedStack stack : program.detachedStacks()) {
+				buffer.writeInt(stack.position().x());
+				buffer.writeInt(stack.position().y());
+				writeCommands(buffer, stack.commands());
+			}
+		}
 	}
 
 	private static void writeCommands(FriendlyByteBuf buffer, List<Block> commands) {
@@ -80,7 +126,12 @@ final class ComputerProgramWire {
 		}
 
 		private List<Block> commands(int depth) {
-			int size = readCount(buffer, remaining);
+			return commands(depth, buffer.readVarInt());
+		}
+
+		private List<Block> commands(int depth, int size) {
+			if (size < 0 || size > remaining)
+				throw new DecoderException("Invalid computer command count");
 			List<Block> commands = new ArrayList<>(size);
 			for (int i = 0; i < size; i++)
 				commands.add(block(depth));

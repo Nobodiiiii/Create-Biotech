@@ -28,18 +28,18 @@ import net.minecraft.world.level.Level;
 final class ComputerWireless {
 	private static final FrequencyPair EMPTY_PAIR = new FrequencyPair("", "");
 	private final ComputerBlockEntity computer;
-	private final Radio[] legacyRadios = new Radio[Channel.VALUES.length];
+	private final Radio[] channelRadios = new Radio[Channel.VALUES.length];
 	private final Map<Couple<Frequency>, Radio> transmitters = new LinkedHashMap<>();
 
 	ComputerWireless(ComputerBlockEntity computer) {
 		this.computer = computer;
 		for (Channel channel : Channel.VALUES)
-			legacyRadios[channel.ordinal()] = new Radio();
+			channelRadios[channel.ordinal()] = new Radio();
 	}
 
 	int read(RedstoneFrequency address) {
 		if (address instanceof Channel channel)
-			return legacyRadios[channel.ordinal()].input;
+			return channelRadios[channel.ordinal()].input;
 		Couple<Frequency> key = networkKey((FrequencyPair) address);
 		if (key == null)
 			return 0;
@@ -54,7 +54,7 @@ final class ComputerWireless {
 	WriteResult write(RedstoneFrequency address, int power, int pulseTicks, long now) {
 		long until = power == 0 || pulseTicks == 0 ? 0 : now + pulseTicks;
 		if (address instanceof Channel channel) {
-			Radio radio = legacyRadios[channel.ordinal()];
+			Radio radio = channelRadios[channel.ordinal()];
 			if (radio.key == null)
 				return WriteResult.UNCHANGED;
 			if (radio.output == 0 && power > 0 && atTransmitterLimit())
@@ -87,14 +87,14 @@ final class ComputerWireless {
 
 	private boolean atTransmitterLimit() {
 		int count = transmitters.size();
-		for (Radio radio : legacyRadios)
+		for (Radio radio : channelRadios)
 			if (radio.output > 0)
 				count++;
 		return count >= ComputerIO.MAX_WIRELESS_TRANSMITTERS;
 	}
 
 	boolean tune(Channel channel, FrequencyPair requested) {
-		Radio radio = legacyRadios[channel.ordinal()];
+		Radio radio = channelRadios[channel.ordinal()];
 		FrequencyPair pair = new FrequencyPair(requested.first().strip(), requested.second().strip());
 		if (pair.equals(radio.frequency))
 			return false;
@@ -112,10 +112,10 @@ final class ComputerWireless {
 
 	boolean tickInputs(ServerLevel level, long now) {
 		boolean changed = false;
-		for (Radio radio : legacyRadios)
+		for (Radio radio : channelRadios)
 			changed |= radio.expirePulse(level, now);
 		changed |= transmitters.values().removeIf(radio -> radio.expirePulse(level, now));
-		for (Radio radio : legacyRadios)
+		for (Radio radio : channelRadios)
 			changed |= radio.updateInput(level);
 		for (Radio radio : transmitters.values())
 			changed |= radio.updateInput(level);
@@ -124,7 +124,7 @@ final class ComputerWireless {
 
 	boolean resetOutputs() {
 		boolean changed = false;
-		for (Radio radio : legacyRadios)
+		for (Radio radio : channelRadios)
 			changed |= radio.setOutput(0, 0);
 		for (Radio radio : transmitters.values())
 			changed |= radio.setOutput(0, 0);
@@ -135,7 +135,7 @@ final class ComputerWireless {
 
 	void flushOutputs() {
 		if (computer.getLevel() instanceof ServerLevel level) {
-			for (Radio radio : legacyRadios)
+			for (Radio radio : channelRadios)
 				radio.publish(level);
 			for (Radio radio : transmitters.values())
 				radio.publish(level);
@@ -144,18 +144,30 @@ final class ComputerWireless {
 
 	void disconnect() {
 		if (computer.getLevel() instanceof ServerLevel level) {
-			for (Radio radio : legacyRadios)
+			for (Radio radio : channelRadios)
 				radio.disconnect(level);
 			for (Radio radio : transmitters.values())
 				radio.disconnect(level);
 		}
 	}
 
+	boolean matches(int slot, FrequencyPair frequency) {
+		return frequency.equals(channelRadios[slot].frequency);
+	}
+
+	int boundSlots() {
+		int mask = 0;
+		for (int i = 0; i < channelRadios.length; i++)
+			if (channelRadios[i].key != null)
+				mask |= 1 << i;
+		return mask;
+	}
+
 	List<ComputerRuntime.ChannelState> snapshot() {
-		List<ComputerRuntime.ChannelState> states = new ArrayList<>(legacyRadios.length + transmitters.size());
-		for (Radio radio : legacyRadios)
-			if (radio.key != null)
-				states.add(radio.state());
+		List<ComputerRuntime.ChannelState> states = new ArrayList<>(channelRadios.length + transmitters.size());
+		// Keep empty numbered slots in order. Older direct-frequency transmitters follow them.
+		for (Radio radio : channelRadios)
+			states.add(radio.state());
 		for (Radio radio : transmitters.values())
 			states.add(radio.state());
 		return states;
@@ -163,7 +175,7 @@ final class ComputerWireless {
 
 	ListTag save() {
 		ListTag list = new ListTag();
-		for (Radio radio : legacyRadios)
+		for (Radio radio : channelRadios)
 			list.add(radio.save());
 		return list;
 	}
@@ -180,7 +192,7 @@ final class ComputerWireless {
 		disconnect();
 		transmitters.clear();
 		for (Channel channel : Channel.VALUES) {
-			Radio radio = legacyRadios[channel.ordinal()];
+			Radio radio = channelRadios[channel.ordinal()];
 			radio.frequency = EMPTY_PAIR;
 			radio.key = null;
 			radio.input = 0;

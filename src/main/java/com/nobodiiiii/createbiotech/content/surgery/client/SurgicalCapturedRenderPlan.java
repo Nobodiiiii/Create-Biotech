@@ -32,7 +32,9 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.entity.trait.BionicAnatomySnapshot;
 import com.nobodiiiii.createbiotech.entity.trait.BionicModelNode;
+import com.nobodiiiii.createbiotech.foundation.render.SlimeShellRenderType;
 
+import dev.engine_room.flywheel.lib.util.ShadersModHelper;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.model.geom.ModelPart;
@@ -62,12 +64,9 @@ import net.minecraft.world.phys.Vec3;
  * individual model bridge.</p>
  */
 public final class SurgicalCapturedRenderPlan {
-	private static final ResourceLocation SLIME_TEXTURE =
-		ResourceLocation.withDefaultNamespace("textures/entity/slime/slime.png");
 	private static final ResourceLocation SHEEP_WOOL_TEXTURE =
 		ResourceLocation.withDefaultNamespace("textures/entity/sheep/sheep_fur.png");
-	private static final RenderType INNER_RENDER_TYPE = RenderType.entityCutoutNoCull(SLIME_TEXTURE);
-	private static final RenderType OUTER_RENDER_TYPE = RenderType.entityTranslucent(SLIME_TEXTURE);
+	private static final RenderType INNER_RENDER_TYPE = RenderType.entityCutoutNoCull(SlimeShellRenderType.TEXTURE);
 	static final Set<ResourceLocation> SADDLE_TEXTURES = Set.of(
 		ResourceLocation.withDefaultNamespace("textures/entity/pig/pig_saddle.png"),
 		ResourceLocation.withDefaultNamespace("textures/entity/strider/strider_saddle.png"));
@@ -76,16 +75,8 @@ public final class SurgicalCapturedRenderPlan {
 	// value directly would otherwise make every recorded vertex permanently glow.
 	static final int CAPTURE_LIGHT = LightTexture.pack(7, 11);
 	private static final float SLIME_CENTER_Y = 20.0f / 16.0f;
-	/** Total render-only size removed from each local axis of the translucent slime shell. */
-	private static final float OUTER_SHELL_SHRINK_CLOSE = 0.0005f;
-	private static final float OUTER_SHELL_SHRINK_MID = 0.002f;
-	private static final float OUTER_SHELL_SHRINK_FAR = 0.01f;
-	private static final float OUTER_SHELL_MID_DISTANCE = 6.0f;
-	private static final float OUTER_SHELL_MID_DISTANCE_SQR =
-		OUTER_SHELL_MID_DISTANCE * OUTER_SHELL_MID_DISTANCE;
-	private static final float OUTER_SHELL_FAR_DISTANCE = 16.0f;
-	private static final float OUTER_SHELL_FAR_DISTANCE_SQR =
-		OUTER_SHELL_FAR_DISTANCE * OUTER_SHELL_FAR_DISTANCE;
+	/** Total shell shrink along a model axis, capped at 1/16 of a model pixel. */
+	private static final float MAX_SHELL_SHRINK = 1.0f / 256.0f;
 	static final float THIN_EDGE = 0.05f / 16.0f;
 	static final float OVERLAY_EXPANSION_MAX = 1.1f / 16.0f;
 	static final float OVERLAY_CENTER_EPSILON = 0.1f / 16.0f;
@@ -478,58 +469,17 @@ public final class SurgicalCapturedRenderPlan {
 		Map<Integer, SurgicalCubeRotation> cubeRotations,
 		boolean collectGeometry, @Nullable Vec3 cameraPosition, boolean renderSourceGeometry) {
 		return render(poseStack, buffer, packedLight, expectedCubeCount, presentCubes, cubeOffsets,
-			cubeRotations, collectGeometry, cameraPosition, renderSourceGeometry, true, null);
+			cubeRotations, collectGeometry, cameraPosition, renderSourceGeometry, null);
 	}
 
 	SurgicalModelRenderContext.Snapshot render(PoseStack poseStack, MultiBufferSource buffer,
 		int packedLight, int expectedCubeCount, BitSet presentCubes, Map<Integer, Vec3> cubeOffsets,
 		Map<Integer, SurgicalCubeRotation> cubeRotations, boolean collectGeometry,
 		@Nullable Vec3 cameraPosition, boolean renderSourceGeometry, @Nullable Boolean hurtOverlay) {
-		return render(poseStack, buffer, packedLight, expectedCubeCount, presentCubes, cubeOffsets,
-			cubeRotations, collectGeometry, cameraPosition, renderSourceGeometry, true, hurtOverlay);
-	}
-
-	private SurgicalModelRenderContext.Snapshot render(PoseStack poseStack, MultiBufferSource buffer,
-		int packedLight, int expectedCubeCount, BitSet presentCubes, Map<Integer, Vec3> cubeOffsets,
-		Map<Integer, SurgicalCubeRotation> cubeRotations, boolean collectGeometry,
-		@Nullable Vec3 cameraPosition, boolean renderSourceGeometry, boolean renderExtras,
-		@Nullable Boolean hurtOverlay) {
-		if (renderSourceGeometry) {
-			for (Component component : appearanceComponents)
-				if (isPresent(component.id, expectedCubeCount, presentCubes))
-					component.renderSource(poseStack, buffer, packedLight, cubeOffsets.get(component.id),
-						cubeRotations.get(component.id), true, hurtOverlay);
-		} else {
-			float outerShellShrink = outerShellShrink(poseStack.last().pose());
-			for (Component component : appearanceComponents) {
-				if (!isPresent(component.id, expectedCubeCount, presentCubes))
-					continue;
-				if (component.preserveSource)
-					component.renderSource(poseStack, buffer, packedLight, cubeOffsets.get(component.id),
-						cubeRotations.get(component.id), false, hurtOverlay);
-				else
-					component.renderSlime(poseStack, buffer, packedLight, cubeOffsets.get(component.id),
-						cubeRotations.get(component.id), false, outerShellShrink, hurtOverlay);
-			}
-			for (Component component : appearanceComponents)
-				if (!component.preserveSource && isPresent(component.id, expectedCubeCount, presentCubes))
-					component.renderSlime(poseStack, buffer, packedLight, cubeOffsets.get(component.id),
-						cubeRotations.get(component.id), true, outerShellShrink, hurtOverlay);
-			// Villager professions, emissive eyes and similar layers intentionally redraw the
-			// same model cube with another material. Keep those pixels attached to the one
-			// surgical component instead of admitting duplicate topology or discarding them.
-			for (Component component : appearanceComponents)
-				if (!component.preserveSource && isPresent(component.id, expectedCubeCount, presentCubes))
-					component.renderSurfaceOverlays(poseStack, buffer, packedLight,
-						cubeOffsets.get(component.id), cubeRotations.get(component.id), hurtOverlay);
-		}
-
-		// Lines, text, beams and genuinely non-cuboid meshes are visual effects rather than
-		// surgical topology. Preserve them exactly and keep them out of cube numbering.
-		if (renderExtras)
-			for (SourceBatch extra : extras)
-				extra.render(poseStack, buffer, packedLight, null, null);
-
+		// A rest-pose measurement can run during a shadow pass and still needs the full silhouette.
+		boolean shadowPass = !collectGeometry && ShadersModHelper.isRenderingShadowPass();
+		draw(poseStack, buffer, packedLight, expectedCubeCount, presentCubes, cubeOffsets, cubeRotations,
+			renderSourceGeometry, shadowPass, hurtOverlay);
 		if (!collectGeometry)
 			return new SurgicalModelRenderContext.Snapshot(components.size(), List.of());
 		if (traitAppearance) {
@@ -543,14 +493,63 @@ public final class SurgicalCapturedRenderPlan {
 		return snapshot(poseStack, expectedCubeCount, presentCubes, cubeOffsets, cubeRotations, cameraPosition);
 	}
 
+	void draw(PoseStack poseStack, MultiBufferSource buffer, int packedLight, int expectedCubeCount,
+		BitSet presentCubes, Map<Integer, Vec3> cubeOffsets, Map<Integer, SurgicalCubeRotation> cubeRotations,
+		boolean renderSourceGeometry, boolean shadowPass, @Nullable Boolean hurtOverlay) {
+		draw(poseStack, buffer, packedLight, expectedCubeCount, presentCubes, cubeOffsets, cubeRotations,
+			renderSourceGeometry, shadowPass, hurtOverlay, extras);
+	}
+
+	private void draw(PoseStack poseStack, MultiBufferSource buffer, int packedLight, int expectedCubeCount,
+		BitSet presentCubes, Map<Integer, Vec3> cubeOffsets, Map<Integer, SurgicalCubeRotation> cubeRotations,
+		boolean renderSourceGeometry, boolean shadowPass, @Nullable Boolean hurtOverlay, List<SourceBatch> extraBatches) {
+		if (renderSourceGeometry) {
+			for (Component component : appearanceComponents)
+				if (isPresent(component.id, expectedCubeCount, presentCubes))
+					component.renderSource(poseStack, buffer, packedLight, cubeOffsets.get(component.id),
+						cubeRotations.get(component.id), true, hurtOverlay);
+		} else {
+			for (Component component : appearanceComponents) {
+				if (!isPresent(component.id, expectedCubeCount, presentCubes))
+					continue;
+				if (component.preserveSource)
+					component.renderSource(poseStack, buffer, packedLight, cubeOffsets.get(component.id),
+						cubeRotations.get(component.id), false, hurtOverlay);
+				else
+					component.renderSlime(poseStack, buffer, packedLight, cubeOffsets.get(component.id),
+						cubeRotations.get(component.id), false, hurtOverlay);
+			}
+			// Villager professions, emissive eyes and similar layers intentionally redraw the
+			// same model cube with another material. Keep those pixels attached to the one
+			// surgical component instead of admitting duplicate topology or discarding them.
+			for (Component component : appearanceComponents)
+				if (!component.preserveSource && isPresent(component.id, expectedCubeCount, presentCubes))
+					component.renderSurfaceOverlays(poseStack, buffer, packedLight,
+						cubeOffsets.get(component.id), cubeRotations.get(component.id), hurtOverlay);
+		}
+
+		// Lines, text, beams and genuinely non-cuboid meshes are visual effects rather than
+		// surgical topology. Preserve them exactly and keep them out of cube numbering.
+		for (SourceBatch extra : extraBatches)
+			extra.render(poseStack, buffer, packedLight, null, null);
+
+		// Blend against the finished core and donor layers. Only the core casts a gel part's shadow.
+		if (!renderSourceGeometry && !shadowPass)
+			for (Component component : appearanceComponents)
+				if (!component.preserveSource && isPresent(component.id, expectedCubeCount, presentCubes))
+					component.renderSlime(poseStack, buffer, packedLight, cubeOffsets.get(component.id),
+						cubeRotations.get(component.id), true, hurtOverlay);
+	}
+
 	SurgicalModelRenderContext.Snapshot renderSingleCube(PoseStack poseStack, MultiBufferSource buffer,
 		int packedLight, int cube) {
 		if (cube < 0 || cube >= components.size())
 			return new SurgicalModelRenderContext.Snapshot(0, List.of());
 		BitSet present = new BitSet(components.size());
 		present.set(cube);
-		return render(poseStack, buffer, packedLight, components.size(), present, NO_OFFSETS,
-			NO_ROTATIONS, false, null, false, false, null);
+		draw(poseStack, buffer, packedLight, components.size(), present, NO_OFFSETS, NO_ROTATIONS,
+			false, ShadersModHelper.isRenderingShadowPass(), null, List.of());
+		return new SurgicalModelRenderContext.Snapshot(components.size(), List.of());
 	}
 
 	@Nullable
@@ -634,22 +633,12 @@ public final class SurgicalCapturedRenderPlan {
 	}
 
 	static RenderType translucentPreviewType(RenderType renderType) {
-		return SurgicalMaterialBinding.translucentPreviewType(renderType);
+		renderType = SlimeShellRenderType.baseMaterial(renderType);
+		return SlimeShellRenderType.isShell(renderType) ? renderType : SurgicalMaterialBinding.translucentPreviewType(renderType);
 	}
 
 	private static boolean isPresent(int cubeId, int expectedCubeCount, BitSet presentCubes) {
 		return expectedCubeCount <= 0 || presentCubes.get(cubeId);
-	}
-
-	private static float outerShellShrink(Matrix4f pose) {
-		float x = pose.m30();
-		float y = pose.m31();
-		float z = pose.m32();
-		float distanceSqr = x * x + y * y + z * z;
-		if (distanceSqr >= OUTER_SHELL_FAR_DISTANCE_SQR)
-			return OUTER_SHELL_SHRINK_FAR;
-		return distanceSqr >= OUTER_SHELL_MID_DISTANCE_SQR
-			? OUTER_SHELL_SHRINK_MID : OUTER_SHELL_SHRINK_CLOSE;
 	}
 
 	private static ModelPart innerCube() {
@@ -840,6 +829,7 @@ public final class SurgicalCapturedRenderPlan {
 		final Vector3f a;
 		final Vector3f b;
 		final Vector3f c;
+		private final float slimeDepthSign;
 		private final List<Vec3> modelCorners;
 		private final List<SurgicalModelRenderContext.FaceGrid> faceGrids;
 		final boolean head;
@@ -862,6 +852,9 @@ public final class SurgicalCapturedRenderPlan {
 			this.a = new Vector3f(a);
 			this.b = new Vector3f(b);
 			this.c = new Vector3f(c);
+			// The captured face order can give a left-handed basis. Keep the stored corners for
+			// picking, but give the centered slime mesh outward winding for shader face normals.
+			this.slimeDepthSign = a.cross(b, new Vector3f()).dot(c) < 0 ? -1.0f : 1.0f;
 			this.modelCorners = List.copyOf(modelCorners);
 			this.faceGrids = List.copyOf(faceGrids);
 			this.head = head;
@@ -880,6 +873,7 @@ public final class SurgicalCapturedRenderPlan {
 			this.a = appearance.a;
 			this.b = appearance.b;
 			this.c = appearance.c;
+			this.slimeDepthSign = appearance.slimeDepthSign;
 			this.modelCorners = appearance.modelCorners;
 			this.faceGrids = appearance.faceGrids;
 			this.head = appearance.head;
@@ -910,7 +904,7 @@ public final class SurgicalCapturedRenderPlan {
 
 		private void renderSlime(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
 			@Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation, boolean outer,
-			float outerShellShrink, @Nullable Boolean hurtOverlay) {
+			@Nullable Boolean hurtOverlay) {
 			PoseStack cubePose = new PoseStack();
 			Matrix4f basePose = new Matrix4f(poseStack.last().pose());
 			Vector3f center = center();
@@ -927,9 +921,9 @@ public final class SurgicalCapturedRenderPlan {
 			transformedPose.mul(basePose);
 			cubePose.mulPose(transformedPose);
 
-			float aScale = slimeAxisScale(a, outer, outerShellShrink);
-			float bScale = slimeAxisScale(b, outer, outerShellShrink);
-			float cScale = slimeAxisScale(c, outer, outerShellShrink);
+			float aScale = slimeAxisScale(a, outer);
+			float bScale = slimeAxisScale(b, outer);
+			float cScale = slimeDepthSign * slimeAxisScale(c, outer);
 			Matrix4f transform = new Matrix4f().identity();
 			transform.m00(aScale * a.x).m01(aScale * a.y).m02(aScale * a.z);
 			transform.m10(bScale * b.x).m11(bScale * b.y).m12(bScale * b.z);
@@ -942,23 +936,22 @@ public final class SurgicalCapturedRenderPlan {
 				? OverlayTexture.NO_OVERLAY
 				: packed(batches.getFirst().vertices.getFirst().overlayU(),
 					overlayV(batches.getFirst().vertices.getFirst(), hurtOverlay));
-			VertexConsumer consumer = buffer.getBuffer(outer ? OUTER_RENDER_TYPE : INNER_RENDER_TYPE);
+			VertexConsumer consumer = outer ? SlimeShellRenderType.buffer(buffer)
+				: buffer.getBuffer(INNER_RENDER_TYPE);
 			(outer ? outerCube() : innerCube()).render(cubePose, consumer, packedLight, overlay, 0xFFFFFFFF);
 		}
 
 		/**
-		 * The baked outer slime cube spans half a model unit, so a multiplier of two fits it
-		 * exactly to the captured component. Pulling each local axis in by a fixed world-space
-		 * amount keeps adjacent components visually joined without changing their topology.
+		 * The baked shell spans half a unit. Inset it in model space so neighboring parts have
+		 * separate faces at every camera distance. Thin shells must still enclose the 3/4-size core.
 		 */
-		private static float slimeAxisScale(Vector3f axis, boolean outer, float outerShellShrink) {
+		private static float slimeAxisScale(Vector3f axis, boolean outer) {
 			if (!outer)
 				return 2.0f;
 			float length = axis.length();
 			if (length <= POSITION_EPSILON)
 				return 2.0f;
-			float renderedLength = Math.max(length - outerShellShrink, POSITION_EPSILON);
-			return 2.0f * renderedLength / length;
+			return 2.0f * (1.0f - Math.min(MAX_SHELL_SHRINK / length, 1.0f / 16.0f));
 		}
 
 		private SurgicalModelRenderContext.CubeGeometry geometry(PoseStack poseStack, @Nullable Vec3 offset,
@@ -1032,7 +1025,7 @@ public final class SurgicalCapturedRenderPlan {
 		private void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, @Nullable Vec3 offset,
 			@Nullable SurgicalCubeRotation rotation, Vector3f center, RenderType effectiveRenderType,
 			@Nullable Boolean hurtOverlay) {
-			VertexConsumer consumer = buffer.getBuffer(effectiveRenderType);
+			VertexConsumer consumer = SlimeShellRenderType.buffer(buffer, effectiveRenderType);
 			Matrix4f pose = poseStack.last().pose();
 			Matrix3f normal = poseStack.last().normal();
 			float offsetX = offset == null ? 0.0f : (float) offset.x;

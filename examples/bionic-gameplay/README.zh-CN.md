@@ -1,6 +1,6 @@
 # 仿生玩法扩展示例
 
-将 `datapack/` 放入世界的 `datapacks/` 并执行 `/reload`。需要网络协议 44 的新版 Create Biotech。
+将 `datapack/` 放入世界的 `datapacks/` 并执行 `/reload`。联机时客户端与服务端使用同一模组版本。
 
 这个数据包会实际改变玩法，所有条目都可独立删除：
 
@@ -15,4 +15,4 @@
 
 移除资源并 `/reload` 会撤销定义和规则。已有掉落保留，货箱容量缩小时溢出物品会掉落。
 
-完整字段、Java API、事件时机与验证边界见 [玩法扩展说明](../../docs/bionic-gameplay-extension.zh-CN.md)。
+[玩法配置](../../docs/surgery-and-bionic-creatures.zh-CN.md#玩法扩展) · [Java 与 KubeJS 接口](../../docs/surgery-and-bionic-creatures.zh-CN.md#扩展接口)

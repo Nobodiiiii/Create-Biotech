@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 import org.jetbrains.annotations.Nullable;
@@ -16,6 +17,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerItemReference;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLibrary;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Category;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Input;
@@ -29,11 +31,15 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.E
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.ProgramState;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.ProgramUpdate;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.ChannelState;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Diagnostic;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.InputPortInfo;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Snapshot;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Status;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.DragBounds;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Drop;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.InlineInput;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Insertion;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.ListControl;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.NameControl;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Placed;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Preview;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Rect;
@@ -41,16 +47,16 @@ import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.Dat
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.Element;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.InputPoint;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.Location;
-import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.LoosePoint;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.StackPoint;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.Tile;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchPanelArt.PanelButton;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchPanelArt.Symbol;
 import com.nobodiiiii.createbiotech.foundation.gui.CanvasViewport;
 import com.nobodiiiii.createbiotech.network.CBPackets;
-import com.nobodiiiii.createbiotech.registry.CBBlocks;
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBlockItem;
 
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.renderer.Rect2i;
@@ -86,18 +92,17 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	private final ScratchDraft draft;
 	private final CanvasViewport viewport = new CanvasViewport();
-	private final ItemStack computerItem;
-	private Category category = Category.CONTROL;
+	private Category category = Category.FLOW;
 	private ComputerLibrary library;
-	private List<PaletteEntry> paletteEntries = List.of();
+	private List<PaletteRow> paletteRows = List.of();
 	private int paletteContentHeight;
 	private ComputerLibrary validatedLibrary;
 	private long validatedRevision = -1;
 	private Op unavailable;
+	private int unavailableIndex = -1;
 	private ScratchCanvas canvas;
 	private float panelScale = 1;
 	private Rect paletteArea, workspaceArea, canvasArea, consoleArea, consoleBody, toolbarArea;
-	private Rect libraryArea;
 	private final PanelButton[] tabs = new PanelButton[CATEGORIES.size()];
 	private final PanelButton[] consoleTabs = new PanelButton[ConsoleMode.values().length];
 	private PanelButton run, save, stop, reload;
@@ -106,8 +111,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private Drag drag;
 	private InventoryPick inventoryPick;
 	private int panButton = -1;
-	private EditBox input;
-	private Placed editingSpot;
+	private InlineInput input;
+	private ScratchNameDropdown nameDropdown;
 	private ComputerProgram executionProgram;
 	private long executionCheckRevision = -1;
 	private boolean matchesExecution;
@@ -125,11 +130,11 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		draft = new ScratchDraft(programs.saved());
 		draftBaseRevision = programs.revision();
 		library = programs.library();
-		computerItem = new ItemStack((library == ComputerLibrary.ALL ? CBBlocks.CREATIVE_COMPUTER : CBBlocks.COMPUTER).get());
 	}
 
 	@Override
 	protected void init() {
+		nameDropdown = null;
 		if (input != null)
 			finishInput();
 		int rightMargin = MARGIN;
@@ -221,15 +226,13 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		consoleArea = new Rect(workspaceX, bottom - consoleHeight, right - workspaceX, consoleHeight);
 		consoleBody = new Rect(workspaceX + 3, consoleArea.y() + CONSOLE_BODY_OFFSET, consoleArea.width() - 6,
 			consoleHeight - CONSOLE_BODY_OFFSET - 3);
-		libraryArea = new Rect(left, bottom - CONSOLE_HEIGHT, SIDEBAR_WIDTH, CONSOLE_HEIGHT);
 		int workspaceBottom = consoleArea.y() - PANE_GAP;
 		workspaceArea = new Rect(workspaceX, bodyY, right - workspaceX, workspaceBottom - bodyY);
 		canvasArea = new Rect(workspaceX + 2, bodyY + 2 + WORKSPACE_HEADER_HEIGHT, workspaceArea.width() - 4,
 			workspaceArea.height() - WORKSPACE_HEADER_HEIGHT - 4);
 		int tabRows = (tabs.length + 1) / 2;
 		int paletteY = bodyY + tabRows * (CATEGORY_TAB_HEIGHT + 2) + 3;
-		int paletteBottom = libraryArea.y() - PANE_GAP;
-		paletteArea = new Rect(left + 2, paletteY + 2, SIDEBAR_WIDTH - 4, paletteBottom - paletteY - 4);
+		paletteArea = new Rect(left + 2, paletteY + 2, SIDEBAR_WIDTH - 4, bottom - paletteY - 4);
 		paletteScroll = Math.min(paletteScroll, paletteLimit());
 	}
 
@@ -255,8 +258,6 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			consoleTabs[i].setY(consoleArea.y() + 1);
 		}
 		reload.setY(consoleArea.y() + 1);
-		if (input != null)
-			input.setY(editBoxY(editingSpot.bounds()));
 	}
 
 	private static Component categoryName(Category option) {
@@ -268,45 +269,64 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	}
 
 	private void rebuildPalette() {
-		List<PaletteEntry> entries = new ArrayList<>();
+		List<PaletteRow> rows = new ArrayList<>();
 		int y = PALETTE_PADDING;
 		if (category == Category.DATA) {
 			for (DataType type : DataType.values()) {
-				PaletteEntry entry = paletteEntry(new Datum(type, type.initial()), text("data." + type.key()), type == DataType.BOOLEAN, y);
-				entries.add(entry);
+				if (type == DataType.STOCK_LINK || type == DataType.CHANNEL_NAME)
+					continue;
+				PaletteEntry entry = paletteEntry(new Datum(type, type.initial()), y);
+				rows.add(entry);
 				y += entry.height();
 			}
 		}
 		for (Op op : Op.values()) {
-			boolean inCategory = op.category() == category || (category == Category.DATA && op == Op.VARIABLE);
-			if (!inCategory || !library.allows(op) || op.isLegacyFrequencyBinding())
+			if (op.category() != category || op == Op.TUNE_FREQUENCY)
 				continue;
-			PaletteEntry entry = paletteEntry(Tile.create(op), text("palette." + op.key()), false, y);
-			entries.add(entry);
+			Component heading = sectionHeading(op);
+			if (heading != null) {
+				PaletteHeading section = new PaletteHeading(y, font.lineHeight + 4, heading);
+				rows.add(section);
+				y += section.height();
+			}
+			PaletteEntry entry = paletteEntry(Tile.create(op), y);
+			rows.add(entry);
 			y += entry.height();
 		}
-		paletteEntries = List.copyOf(entries);
+		paletteRows = List.copyOf(rows);
 		paletteContentHeight = y + PALETTE_PADDING;
 		paletteScroll = Math.min(paletteScroll, paletteLimit());
 	}
 
-	private PaletteEntry paletteEntry(Element element, Component name, boolean showName, int y) {
-		String displayLabel = element instanceof Datum datum && datum.type != DataType.BOOLEAN ? name.getString() : null;
-		Preview preview = canvas.preview(element, displayLabel);
+	@Nullable
+	private static Component sectionHeading(Op firstOp) {
+		return switch (firstOp) {
+			case ADD -> text("section.math");
+			case EQUALS -> text("section.logic");
+			case RANDOM -> text("section.random");
+			case LIST -> text("section.lists");
+			case MAP -> text("section.maps");
+			default -> null;
+		};
+	}
+
+	private PaletteEntry paletteEntry(Element element, int y) {
+		boolean enabled = !(element instanceof Tile tile) || library.allows(tile.op);
+		Preview preview = canvas.preview(element, !enabled);
 		int width = paletteArea.width() - PALETTE_PADDING - PALETTE_SCROLLBAR_GUTTER - 2;
 		float scale = Math.min(1, width / (float) preview.bounds().width());
 		int previewHeight = (int) Math.ceil(preview.bounds().height() * scale);
-		String caption = showName || font.lineHeight * scale < 6 ? name.getString() : "";
-		int contentHeight = previewHeight + (caption.isEmpty() ? 0 : font.lineHeight + 2);
-		int rowHeight = Math.max(24, contentHeight + 6);
-		return new PaletteEntry(element.snapshot(), preview, scale, y, rowHeight, previewHeight, contentHeight, name, caption);
+		return new PaletteEntry(element.snapshot(), preview, enabled, scale, y, Math.max(24, previewHeight + 6), previewHeight);
 	}
 
 	private Op unavailableBlock() {
 		if (validatedLibrary != library || validatedRevision != draft.revision()) {
 			validatedLibrary = library;
 			validatedRevision = draft.revision();
-			unavailable = draft.snapshot().firstUnavailable(library);
+			ComputerProgram program = draft.snapshot();
+			ComputerProgram.Block blocked = program.firstUnavailableBlock(library);
+			unavailable = blocked == null ? null : blocked.op();
+			unavailableIndex = blocked == null ? -1 : program.indexBlocks().get(blocked);
 		}
 		return unavailable;
 	}
@@ -315,7 +335,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		return text("library." + library.key());
 	}
 
-	private static Component libraryRequired(Op op) {
+	private static MutableComponent libraryRequired(Op op) {
 		return op == null ? text("status.library_locked")
 			: text("library_required", text("palette." + op.key()), libraryLabel(op.library()));
 	}
@@ -414,7 +434,6 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		super.containerTick();
 		if (library != menu.programState().library()) {
 			library = menu.programState().library();
-			paletteScroll = 0;
 			rebuildPalette();
 			if (drag != null && drag.source == null && drag.element instanceof Tile tile && !library.allows(tile.op))
 				drag = null;
@@ -439,6 +458,10 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			flashStatus(libraryRequired(unavailableBlock()), 0xffff8983);
 			return;
 		}
+		if (response.result() == EditResult.STOCK_LINK_REQUIRED) {
+			flashStatus(text("stock_link_required"), 0xffff8983);
+			return;
+		}
 		if (response.result() == EditResult.INCOMPLETE) {
 			flashStatus(text("fill_inputs"), 0xffffd17a);
 			return;
@@ -452,6 +475,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			if (draft.revision() == submittedDraftRevision) {
 				drag = null;
 				inventoryPick = null;
+				nameDropdown = null;
 				draft.replaceWith(saved);
 			}
 		}
@@ -465,6 +489,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	@Override
 	public void onClose() {
+		nameDropdown = null;
 		if (input != null)
 			finishInput();
 		drag = null;
@@ -484,7 +509,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		if (executionProgram != execution || executionCheckRevision != draft.revision()) {
 			executionProgram = execution;
 			executionCheckRevision = draft.revision();
-			matchesExecution = execution != null && draft.snapshot().equals(execution);
+			matchesExecution = execution != null && draft.snapshot().commands().equals(execution.commands());
 		}
 		return matchesExecution;
 	}
@@ -506,10 +531,18 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		graphics.pose().scale(panelScale, panelScale, 1);
 		graphics.pose().translate(-leftPos, -topPos, 0);
 		super.render(graphics, panelX, panelY, partialTick);
-		if (drag != null && (drag.source == null || drag.moved)) {
+		if (drag != null && drag.moved && drag.stackTarget() == null) {
 			graphics.pose().pushPose();
 			graphics.pose().translate(0, 0, 250);
-			drag.preview.render(graphics, panelX + 7, panelY + 7, 1);
+			float scale = (float) viewport.scale();
+			drag.preview.render(graphics, drag.left(drag.mouseX, scale), drag.top(drag.mouseY, scale), scale);
+			if (drag.target != null) {
+				// A large inline block can cover the entire target socket.
+				scissor(graphics, canvasArea);
+				applyCanvasTransform(graphics, scale);
+				drag.target.highlight(graphics);
+				graphics.disableScissor();
+			}
 			graphics.pose().popPose();
 		}
 		int index = inventoryIndexAt(panelX, panelY);
@@ -519,8 +552,16 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			graphics.renderItem(inventoryPick.stack(), panelX - 8, panelY - 8);
 			graphics.pose().popPose();
 		}
+		if (nameDropdown != null) {
+			graphics.pose().pushPose();
+			graphics.pose().translate(0, 0, 350);
+			String fullName = nameDropdown.render(graphics, font, panelX, panelY);
+			if (fullName != null)
+				setTooltipForNextRenderPass(Component.literal(fullName));
+			graphics.pose().popPose();
+		}
 		graphics.pose().popPose();
-		if (inventoryPick == null && index >= 0 && drag == null) {
+		if (inventoryPick == null && index >= 0 && drag == null && nameDropdown == null) {
 			ItemStack stack = menu.getSlot(index).getItem();
 			if (!stack.isEmpty())
 				graphics.renderTooltip(font, stack, mouseX, mouseY);
@@ -542,7 +583,6 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		drawPalette(graphics, mouseX, mouseY);
 		drawWorkspaceHeader(graphics);
 		drawCanvas(graphics, mouseX, mouseY);
-		drawLibrary(graphics, mouseX, mouseY);
 		drawConsole(graphics, mouseX, mouseY);
 	}
 
@@ -588,58 +628,24 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		graphics.drawString(font, count, countX, y, countColor, false);
 	}
 
-	private void drawLibrary(GuiGraphics graphics, int mouseX, int mouseY) {
-		Rect area = libraryArea;
-		int size = Math.min(36, area.height() - 6);
-		Rect slot = new Rect(area.x() + 4, area.y() + (area.height() - size) / 2, size, size);
-		scissor(graphics, slot.inflate(-1));
-		graphics.pose().pushPose();
-		graphics.pose().translate(slot.x() + 1, slot.y() + 1, 0);
-		float scale = (size - 2) / 16f;
-		graphics.pose().scale(scale, scale, 1);
-		graphics.renderItem(computerItem, 0, 0);
-		graphics.pose().popPose();
-		graphics.disableScissor();
-		int x = slot.right() + 7;
-		int y = area.y() + (area.height() - 2 * font.lineHeight - 4) / 2;
-		int available = area.right() - x - 5;
-		graphics.drawString(font, canvas.shorten(text("library_title").getString(), available), x, y, 0xffbbb3a1, false);
-		Component label = libraryLabel(library);
-		String shown = canvas.shorten(label.getString(), available);
-		graphics.drawString(font, shown, x, y + font.lineHeight + 4, 0xffebdeba, true);
-		if (!shown.equals(label.getString()) && area.contains(mouseX, mouseY))
-			setTooltipForNextRenderPass(label);
-	}
-
 	private void drawPalette(GuiGraphics graphics, int mouseX, int mouseY) {
 		if (paletteArea.height() == 0)
 			return;
 		scissor(graphics, paletteArea);
-		for (PaletteEntry entry : paletteEntries) {
-			Rect row = paletteRow(entry);
-			if (row.intersects(paletteArea)) {
-				boolean hovered = drag == null && row.contains(mouseX, mouseY) && paletteArea.contains(mouseX, mouseY);
-				if (hovered)
-					ScratchPanelArt.fill(graphics, row, 0xff4b3c2d);
-				int y = row.y() + (row.height() - entry.contentHeight()) / 2;
-				entry.preview().render(graphics, row.x() + 1, y, entry.scale());
-				if (!entry.caption().isEmpty()) {
-					String label = canvas.shorten(entry.caption(), row.width() - 2);
-					graphics.drawString(font, label, row.x() + 1, y + entry.previewHeight() + 2, 0xffded0b9, false);
-				}
-				if (hovered) {
-					MutableComponent tooltip = entry.name().copy();
-					if (entry.template() instanceof Block block && block.op().category() != Category.DATA) {
-						Op op = block.op();
-						tooltip.append(" · ").append(libraryLabel(op.library()));
-						if (op.hasFrequencyInput())
-							tooltip.append("\n").append(text("frequency_help"));
-						if (op == Op.STOCK_COUNT || op == Op.HAS_STOCK)
-							tooltip.append("\n").append(text("stock_list_help"));
-						if (op == Op.ORDER_ITEM || op == Op.ORDER_BATCH)
-							tooltip.append("\n").append(text("order_help"));
-					}
-					setTooltipForNextRenderPass(tooltip);
+		for (PaletteRow item : paletteRows) {
+			Rect row = paletteRow(item);
+			if (!row.intersects(paletteArea))
+				continue;
+			switch (item) {
+				case PaletteHeading heading ->
+					graphics.drawString(font, heading.title(), row.x() + 1, row.y() + 2, ScratchPanelArt.LABEL_COLOR, false);
+				case PaletteEntry entry -> {
+					boolean hovered = drag == null && row.contains(mouseX, mouseY) && paletteArea.contains(mouseX, mouseY);
+					if (hovered && entry.enabled())
+						ScratchPanelArt.fill(graphics, row, 0xff4b3c2d);
+					entry.preview().render(graphics, entry.previewX(row), entry.previewY(row), entry.scale());
+					if (hovered && entry.template() instanceof Block block)
+						setTooltipForNextRenderPass(paletteTooltip(block.op(), entry.enabled()));
 				}
 			}
 		}
@@ -648,35 +654,59 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			paletteContentHeight - 4, paletteScroll);
 	}
 
+	private static Component paletteTooltip(Op op, boolean enabled) {
+		Component library = libraryLabel(op.library());
+		MutableComponent tooltip = enabled ? library.copy() : text("requires_library", library);
+		if (op.hasFrequencyInput())
+			tooltip.append("\n").append(text("frequency_help"));
+		if (op == Op.SET_STOCK_FREQUENCY)
+			tooltip.append("\n").append(text("stock_frequency_help"));
+		if (op == Op.STOCK_COUNT || op == Op.HAS_STOCK)
+			tooltip.append("\n").append(text("stock_list_help"));
+		if (op == Op.READ_INPUT_PORT || op == Op.WHEN_INPUT_PORT_CHANGED)
+			tooltip.append("\n").append(text("input_port_help"));
+		if (op == Op.ORDER_ITEM || op == Op.ORDER_BATCH)
+			tooltip.append("\n").append(text("order_help"));
+		return tooltip;
+	}
+
+	private void applyCanvasTransform(GuiGraphics graphics, float scale) {
+		graphics.pose().translate(canvasArea.x() + viewport.screenX(0), canvasArea.y() + viewport.screenY(0), 0);
+		graphics.pose().scale(scale, scale, 1);
+	}
+
 	private void drawCanvas(GuiGraphics graphics, int mouseX, int mouseY) {
+		if (drag != null && drag.moved)
+			updateDrag(drag.mouseX, drag.mouseY);
 		Snapshot snapshot = menu.snapshot();
 		boolean sameProgram = draftMatchesExecution();
 		int activeBlock = sameProgram && snapshot.status() == Status.RUNNING ? snapshot.activeBlockIndex() : -1;
-		int problemBlock = sameProgram && snapshot.diagnostic() != null ? snapshot.diagnostic().blockIndex() : -1;
-		ScratchCanvas.Layout layout = canvas.layout(draft, activeBlock, problemBlock);
+		int problemBlock = sameProgram ? snapshot.problemBlockIndex() : -1;
+		if (unavailableBlock() != null)
+			problemBlock = unavailableIndex;
+		ScratchCanvas.Layout layout = canvas.layout(draft, activeBlock, problemBlock, drag == null ? null : drag.insertion(), input);
+		if (drag != null && drag.moved)
+			drag.layout = layout;
 		scissor(graphics, canvasArea);
 		graphics.pose().pushPose();
-		graphics.pose().translate(canvasArea.x() + viewport.screenX(0), canvasArea.y() + viewport.screenY(0), 0);
 		float scale = (float) viewport.scale();
-		graphics.pose().scale(scale, scale, 1);
+		applyCanvasTransform(graphics, scale);
 		int visibleLeft = (int) Math.floor(worldX(canvasArea.x()));
 		int visibleTop = (int) Math.floor(worldY(canvasArea.y()));
 		layout.render(graphics, new Rect(visibleLeft, visibleTop, (int) Math.ceil(canvasArea.width() / scale) + 2,
 			(int) Math.ceil(canvasArea.height() / scale) + 2));
-		Drop target = dropAt(layout, mouseX, mouseY);
-		if (target != null)
-			target.highlight(graphics);
 		if (inventoryPick != null) {
 			for (Placed spot : layout.items()) {
 				Rect bounds = spot.bounds();
 				graphics.renderOutline(bounds.x(), bounds.y(), bounds.width(), bounds.height(), 0xffdfc895);
 			}
-			for (Drop name : layout.nameFields())
-				name.highlight(graphics);
+			for (Drop slot : layout.itemInputs())
+				if (slot.shape() != ScratchValueShape.STOCK_LINK || AllBlocks.STOCK_LINK.isIn(inventoryPick.stack()))
+					slot.highlight(graphics);
 		}
 		graphics.pose().popPose();
 		graphics.disableScissor();
-		if (drag == null && inventoryPick == null && panButton == -1 && canvasArea.contains(mouseX, mouseY)) {
+		if (drag == null && inventoryPick == null && nameDropdown == null && input == null && panButton == -1 && canvasArea.contains(mouseX, mouseY)) {
 			Placed itemSpot = itemSpotAt(layout, mouseX, mouseY);
 			if (itemSpot != null) {
 				Component help = text("item_input_help");
@@ -689,19 +719,29 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 						tooltip.append("\n").append(item);
 					setTooltipForNextRenderPass(tooltip.append("\n").append(help));
 				}
-			} else if (input == null) {
+			} else {
 				double x = worldX(mouseX);
 				double y = worldY(mouseY);
 				Placed placed = layout.blockAt(x, y);
 				ListControl control = layout.listControlAt(placed, x, y);
+				NameControl name = layout.nameControlAt(placed, x, y);
 				Drop empty = layout.emptyAt(placed, x, y);
-				if (control != null) {
+				if (name != null) {
+					setTooltipForNextRenderPass(Component.literal(ScratchCanvas.choiceCaption(name.point().field())));
+				} else if (control != null) {
 					setTooltipForNextRenderPass(text(control.row() < 0 ? "add_list_entry" : "remove_list_entry"));
+				} else if (empty != null && empty.shape() == ScratchValueShape.STOCK_LINK) {
+					setTooltipForNextRenderPass(text("stock_frequency_help"));
 				} else if (empty != null) {
 					setTooltipForNextRenderPass(text(empty.nameSlot() == null ? "empty_input" : "fixed_name_help"));
 				} else if (placed != null && placed.element() instanceof Datum datum) {
-					setTooltipForNextRenderPass(text("data." + datum.type.key()).append("\n").append(text("edit_data_help")));
-				} else if (placed != null && placed.element().isData()) {
+					if (datum.type == DataType.STOCK_LINK) {
+						MutableComponent label = datum.text.isEmpty() ? text("stock_clear") : Component.literal(datum.text);
+						setTooltipForNextRenderPass(label.append("\n").append(text("stock_frequency_help")));
+					} else {
+						setTooltipForNextRenderPass(text("data." + datum.type.key()).append("\n").append(text("edit_data_help")));
+					}
+				} else if (placed != null && placed.element().isValue()) {
 					MutableComponent help = text("drag_data_help");
 					if (placed.location() instanceof InputPoint point) {
 						Socket socket = point.field().slot.socket();
@@ -732,11 +772,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			statusMessage = libraryRequired(unavailableBlock());
 			statusColor = 0xffff8983;
 		} else if (snapshot.diagnostic() != null) {
-			Diagnostic diagnostic = snapshot.diagnostic();
-			statusMessage = text("problem." + diagnostic.problem().name().toLowerCase(Locale.ROOT));
-			if (diagnostic.blockIndex() >= 0)
-				statusMessage = text("problem_at", diagnostic.blockIndex() + 1, statusMessage);
-			statusMessage = text("status." + snapshot.status().name().toLowerCase(Locale.ROOT)).append(" · ").append(statusMessage);
+			statusMessage = text("status." + snapshot.status().name().toLowerCase(Locale.ROOT)).append(" · ").append(snapshot.diagnostic().message());
 			statusColor = 0xffff8983;
 		} else {
 			Status status = snapshot.status();
@@ -848,13 +884,29 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private List<Component> formatIoLines(Snapshot snapshot) {
 		List<Component> lines = new ArrayList<>(2 + snapshot.channels().size() + ComputerIO.INPUT_SLOTS);
 		lines.add(text("io.library", libraryLabel(library)));
-		if (snapshot.channels().isEmpty())
+		for (int i = 0; i < snapshot.channels().size(); i++) {
+			ChannelState state = snapshot.channels().get(i);
+			if (i >= ComputerIO.Channel.VALUES.length)
+				lines.add(text("io.channel", frequencyName(state.first()), frequencyName(state.second()), state.input(), state.output()));
+			else if (!snapshot.wirelessNames().get(i).isEmpty())
+				lines.add(text("io.numbered_channel", snapshot.wirelessNames().get(i), frequencyName(state.first()), frequencyName(state.second()), state.input(), state.output()));
+		}
+		if (snapshot.wirelessNames().stream().allMatch(String::isEmpty))
 			lines.add(text("io.channel_unbound"));
-		for (ChannelState state : snapshot.channels())
-			lines.add(text("io.channel", frequencyName(state.first()), frequencyName(state.second()), state.input(), state.output()));
-		if (library.includesLogistics() || snapshot.stockLinkBound())
-			lines.add(text(snapshot.stockLinkBound() ? "io.stock_bound" : "io.stock_unbound"));
+		if (library.includesLogistics() || snapshot.boundStockSlots() != 0) {
+			if (snapshot.boundStockSlots() == 0)
+				lines.add(text("io.stock_unbound"));
+			for (int slot = 0; slot < ComputerIO.STOCK_NETWORK_SLOTS; slot++) {
+				boolean bound = (snapshot.boundStockSlots() & (1 << slot)) != 0;
+				if (bound)
+					lines.add(text("io.stock_bound", snapshot.stockNames().get(slot)));
+			}
+		}
 		List<String> slots = snapshot.inputSlots();
+		if (snapshot.inputPorts().isEmpty())
+			lines.add(text("io.no_input_ports"));
+		for (InputPortInfo port : snapshot.inputPorts())
+			lines.add(text("io.input_port", port.number(), port.source().toShortString(), port.lineCount()));
 		for (int i = 0; i < ComputerIO.INPUT_SLOTS; i++) {
 			lines.add(text("io.input_slot", i + 1, emptyPlaceholder(slots.get(i))));
 		}
@@ -875,6 +927,11 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		mouseX = panelCoordinate(mouseX, leftPos);
 		mouseY = panelCoordinate(mouseY, topPos);
+		if (nameDropdown != null) {
+			int index = button == GLFW.GLFW_MOUSE_BUTTON_LEFT ? nameDropdown.indexAt(mouseX, mouseY) : -1;
+			finishNameSelection(index);
+			return true;
+		}
 		if (drag != null || inventoryPick != null || panButton != -1)
 			return true;
 		if (mouseX < leftPos || mouseX >= leftPos + imageWidth || mouseY < topPos || mouseY >= topPos + imageHeight)
@@ -886,20 +943,30 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				inventoryPick = new InventoryPick(inventoryIndex, stack.copyWithCount(1));
 			return true;
 		}
+		ScratchCanvas.Layout layout = null;
 		if (input != null) {
-			if (input.isMouseOver(mouseX, mouseY))
-				return super.mouseClicked(mouseX, mouseY, button);
-			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && (editingSpot.item() != null || editingSpot.nameSlot() != null)
+			if (isOverInput(mouseX, mouseY)) {
+				if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT)
+					input.onClick(Math.max(input.getX(), worldX(mouseX)), worldY(mouseY));
+				return true;
+			}
+			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && (input.spot.item() != null || input.spot.nameSlot() != null)
 				&& consoleTabs[ConsoleMode.INVENTORY.ordinal()].isMouseOver(mouseX, mouseY)) {
 				selectConsole(ConsoleMode.INVENTORY);
 				return true;
 			}
+			// Committing can replace a typed item ID with a shorter display name. Hit-test the row as it was clicked.
+			if (canvasArea.contains(mouseX, mouseY))
+				layout = canvas.layout(draft, input);
 			finishInput();
 		}
 		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && paletteArea.contains(mouseX, mouseY)) {
-			for (PaletteEntry entry : paletteEntries) {
-				if (paletteRow(entry).contains(mouseX, mouseY)) {
-					drag = new Drag(ScratchDraft.element(entry.template()), null, entry.preview(), mouseX, mouseY);
+			for (PaletteRow item : paletteRows) {
+				if (!(item instanceof PaletteEntry entry) || !entry.enabled())
+					continue;
+				Rect row = paletteRow(entry);
+				if (row.contains(mouseX, mouseY)) {
+					drag = entry.beginDrag(row, mouseX, mouseY);
 					break;
 				}
 			}
@@ -911,37 +978,52 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			panButton = button;
 			return true;
 		}
-		ScratchCanvas.Layout layout = canvas.layout(draft);
+		if (layout == null)
+			layout = canvas.layout(draft, null);
 		double x = worldX(mouseX);
 		double y = worldY(mouseY);
 		Placed picked = layout.blockAt(x, y);
+		NameControl name = layout.nameControlAt(picked, x, y);
+		if (name != null) {
+			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+				Rect anchor = visibleScreenArea(name.bounds());
+				if (anchor != null)
+					nameDropdown = new ScratchNameDropdown(name, draft.choices(name.point(), menu.snapshot()), anchor, consoleArea.bottom());
+			} else if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && name.point().field().value != null) {
+				draft.remove(name.point());
+			}
+			return true;
+		}
 		ListControl control = layout.listControlAt(picked, x, y);
 		if (control != null) {
 			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT)
-				draft.editCollection(control.tile(), control.row(), control.depth());
+				draft.editCollection(control.tile(), control.row());
 			return true;
 		}
 		Drop empty = layout.emptyAt(picked, x, y);
 		if (empty != null) {
-			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && empty.location() instanceof InputPoint point) {
-				Datum datum = new Datum(DataType.TEXT, "");
-				edit(new Placed(empty.area(), datum, point, false), datum);
+			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && empty.shape() != ScratchValueShape.STOCK_LINK && empty.location() instanceof InputPoint point) {
+				DataType type = switch (empty.shape()) {
+					case NUMBER -> DataType.NUMBER;
+					case BOOLEAN -> DataType.BOOLEAN;
+					case ITEM -> DataType.ITEM;
+					default -> DataType.TEXT;
+				};
+				Datum datum = new Datum(type, "");
+				edit(new Placed(empty.area(), datum, point, empty.includeItemColor()), datum);
 			}
 			return true;
 		}
 		if (picked != null) {
 			if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
 				draft.remove(picked.location());
-			else if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT)
-				beginDrag(picked.element(), picked, mouseX, mouseY);
+			else if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && !(picked.element() instanceof Datum datum && datum.type == DataType.STOCK_LINK))
+				drag = new Drag(picked.element(), picked, canvas.preview(picked), mouseX, mouseY,
+					x - picked.bounds().x(), y - picked.bounds().y());
 		} else if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
 			panButton = button;
 		}
 		return true;
-	}
-
-	private void beginDrag(Element element, Placed source, double x, double y) {
-		drag = new Drag(element, source, canvas.preview(element), x, y);
 	}
 
 	@Override
@@ -955,7 +1037,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			return true;
 		}
 		if (drag != null)
-			drag.track(mouseX, mouseY);
+			updateDrag(mouseX, mouseY);
 		return drag != null || inventoryPick != null || super.mouseDragged(mouseX, mouseY, button, dx, dy);
 	}
 
@@ -967,21 +1049,20 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			InventoryPick pick = inventoryPick;
 			inventoryPick = null;
 			Placed spot = null;
-			InputPoint name = null;
-			if (editingSpot != null && (inventoryIndexAt(mouseX, mouseY) == pick.index() || input.isMouseOver(mouseX, mouseY))) {
-				if (editingSpot.item() != null)
-					spot = editingSpot;
-				else
-					name = editingSpot.nameSlot();
+			Drop slot = null;
+			if (input != null && (inventoryIndexAt(mouseX, mouseY) == pick.index() || isOverInput(mouseX, mouseY))) {
+				if (input.spot.item() != null || input.spot.nameSlot() != null)
+					spot = input.spot;
 			} else if (canvasArea.contains(mouseX, mouseY)) {
-				ScratchCanvas.Layout layout = canvas.layout(draft);
-				Drop target = layout.nameAt(worldX(mouseX), worldY(mouseY));
-				if (target != null)
-					name = target.nameSlot();
-				else
+				ScratchCanvas.Layout layout = canvas.layout(draft, input);
+				slot = layout.itemInputAt(worldX(mouseX), worldY(mouseY));
+				if (slot == null)
 					spot = itemSpotAt(layout, mouseX, mouseY);
 			}
-			setItem(spot, name, pick.stack());
+			if (slot != null && slot.shape() == ScratchValueShape.STOCK_LINK)
+				setStockLink(slot.itemSlot(), pick.stack());
+			else
+				setItem(spot, slot, pick.stack());
 			return true;
 		}
 		if (panButton == button) {
@@ -991,22 +1072,27 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		if (drag == null || button != GLFW.GLFW_MOUSE_BUTTON_LEFT)
 			return super.mouseReleased(mouseX, mouseY, button);
 		Drag released = drag;
-		released.track(mouseX, mouseY);
+		updateDrag(mouseX, mouseY);
 		if (released.moved) {
-			ScratchCanvas.Layout layout = canvas.layout(draft);
-			Drop target = dropAt(layout, mouseX, mouseY);
+			Drop target = released.target;
 			if (target != null) {
 				draft.drop(released.element, released.from(), target.location());
-			} else if (released.element.isData()) {
-				if (paletteArea.contains(mouseX, mouseY) && released.source != null) {
-					draft.remove(released.from());
-				} else if (canvasArea.contains(mouseX, mouseY)) {
-					double x = worldX(mouseX);
-					double y = worldY(mouseY);
-					Placed hit = layout.blockAt(x, y);
-					if (hit == null || (released.from() instanceof LoosePoint && hit.element() == released.element))
-						draft.placeLoose(released.element, released.from(), (int) Math.floor(x), (int) Math.floor(y));
+			} else if (canvasArea.contains(mouseX, mouseY)) {
+				double x = worldX(mouseX);
+				double y = worldY(mouseY);
+				int left = (int) Math.round(released.left(x, 1));
+				int top = (int) Math.round(released.top(y, 1));
+				if (released.element instanceof Tile tile && !tile.isValue()) {
+					CanvasPosition position = new CanvasPosition(left, top);
+					if (tile.op.isDeclaration())
+						draft.placeDeclaration(tile, position, released.layout.declarationPositions);
+					else
+						draft.placeFlow(tile, released.from(), position);
+				} else if (released.layout.blockAt(x, y) == null) {
+					draft.placeLoose(released.element, released.from(), left, top);
 				}
+			} else if (released.element.isValue() && paletteArea.contains(mouseX, mouseY) && released.source != null) {
+				draft.remove(released.from());
 			}
 		} else if (released.source != null && released.element instanceof Datum datum) {
 			edit(released.source, datum);
@@ -1020,6 +1106,10 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		mouseX = panelCoordinate(mouseX, leftPos);
 		mouseY = panelCoordinate(mouseY, topPos);
 		int direction = (int) Math.signum(vertical);
+		if (nameDropdown != null) {
+			nameDropdown.scroll(-direction);
+			return true;
+		}
 		if (direction == 0)
 			return super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
 		if (inventoryPick != null || (consoleMode == ConsoleMode.INVENTORY && consoleArea.contains(mouseX, mouseY)))
@@ -1035,11 +1125,15 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			consoleScroll = Math.clamp(consoleScroll + delta, 0, Math.max(0, consoleLines().size() - visibleLines()));
 		} else {
 			viewport.zoomAt(mouseX - canvasArea.x(), mouseY - canvasArea.y(), direction);
+			if (drag != null) {
+				drag.targetX = Double.NaN;
+				updateDrag(mouseX, mouseY);
+			}
 		}
 		return true;
 	}
 
-	private Rect paletteRow(PaletteEntry entry) {
+	private Rect paletteRow(PaletteRow entry) {
 		return new Rect(paletteArea.x() + PALETTE_PADDING, paletteArea.y() + entry.y() - paletteScroll,
 			paletteArea.width() - PALETTE_PADDING - PALETTE_SCROLLBAR_GUTTER, entry.height());
 	}
@@ -1048,14 +1142,45 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private double worldX(double x) { return viewport.worldX(x - canvasArea.x()); }
 	private double worldY(double y) { return viewport.worldY(y - canvasArea.y()); }
 
-	private Drop dropAt(ScratchCanvas.Layout layout, double x, double y) {
-		return drag == null || !drag.moved || !canvasArea.contains(x, y) ? null
-			: layout.dropAt(draft, drag.element, drag.from(), worldX(x), worldY(y));
+	private void updateDrag(double mouseX, double mouseY) {
+		drag.track(mouseX, mouseY);
+		if (!drag.moved)
+			return;
+		boolean freeFlow = drag.element instanceof Tile tile && !tile.isValue() && !tile.op.isDeclaration() && hasShiftDown();
+		if (!canvasArea.contains(mouseX, mouseY) || freeFlow) {
+			drag.target = null;
+			drag.layout = null;
+			drag.targetX = Double.NaN;
+			return;
+		}
+		double x = worldX(mouseX), y = worldY(mouseY);
+		if (x == drag.targetX && y == drag.targetY)
+			return;
+		drag.targetX = x;
+		drag.targetY = y;
+		if (drag.layout == null)
+			drag.layout = canvas.layout(draft, -1, -1, drag.insertion(), null);
+		StackPoint previous = drag.stackTarget();
+		double left = drag.left(x, 1), top = drag.top(y, 1);
+		if (drag.element.isValue()) {
+			Rect size = drag.preview.bounds();
+			DragBounds visible = new DragBounds(Math.max(left, worldX(canvasArea.x())), Math.max(top, worldY(canvasArea.y())),
+				Math.min(left + size.width(), worldX(canvasArea.right())), Math.min(top + size.height(), worldY(canvasArea.bottom())));
+			drag.target = drag.layout.inputDropAt(draft, drag.element, drag.from(), x, y, visible);
+		} else {
+			drag.target = drag.layout.stackDropAt(draft, drag.element, drag.from(), left + ScratchCanvas.COMMAND_CONNECTOR_X, top);
+		}
+		if (previous != drag.stackTarget())
+			drag.layout = null;
 	}
 
 	private Placed itemSpotAt(ScratchCanvas.Layout layout, double x, double y) {
-		Placed spot = input != null && input.isMouseOver(x, y) ? editingSpot : layout.blockAt(worldX(x), worldY(y));
+		Placed spot = isOverInput(x, y) ? input.spot : layout.blockAt(worldX(x), worldY(y));
 		return spot != null && spot.item() != null ? spot : null;
+	}
+
+	private boolean isOverInput(double x, double y) {
+		return input != null && canvasArea.contains(x, y) && input.bounds().contains(worldX(x), worldY(y));
 	}
 
 	public List<ItemDropTarget> itemDropTargets() {
@@ -1064,22 +1189,20 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			return new ItemDropTarget(new Rect2i(area.x(), area.y(), area.width(), area.height()), stack -> {
 				// JEI keeps the original targets for the duration of a drag.
 				if (screenBounds(target.area()).equals(area) && visibleItemTargets().contains(target))
-					setItem(target.spot(), target.name(), stack);
+					setItem(target.spot(), target.slot(), stack);
 			});
 		}).toList();
 	}
 
 	private List<ItemTarget> visibleItemTargets() {
-		if (canvas == null || drag != null || inventoryPick != null || panButton != -1)
+		if (canvas == null || drag != null || inventoryPick != null || nameDropdown != null || panButton != -1)
 			return List.of();
 		List<ItemTarget> targets = new ArrayList<>();
-		Rect editArea = input == null ? null : new Rect(input.getX(), input.getY(), input.getWidth(), input.getHeight());
-		InputPoint editingName = editingSpot == null ? null : editingSpot.nameSlot();
-		if (editArea != null && editingSpot.item() != null)
+		ScratchCanvas.Layout layout = canvas.layout(draft, input);
+		Rect editArea = input == null ? null : visibleScreenArea(input.bounds());
+		Placed editingSpot = input == null ? null : input.spot;
+		if (editArea != null && (editingSpot.item() != null || editingSpot.nameSlot() != null))
 			targets.add(new ItemTarget(editArea, editingSpot, null));
-		else if (editArea != null && editingName != null)
-			targets.add(new ItemTarget(editArea, null, editingName));
-		ScratchCanvas.Layout layout = canvas.layout(draft);
 		for (Placed spot : layout.items()) {
 			if (editingSpot != null && spot.element() == editingSpot.element())
 				continue;
@@ -1087,12 +1210,14 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			if (area != null && (editArea == null || !editArea.intersects(area)))
 				targets.add(new ItemTarget(area, spot, null));
 		}
-		for (Drop name : layout.nameFields()) {
-			if (name.location().equals(editingName))
+		for (Drop slot : layout.itemInputs()) {
+			if (slot.shape() == ScratchValueShape.STOCK_LINK)
 				continue;
-			Rect area = visibleScreenArea(name.area());
+			if (editingSpot != null && slot.location().equals(editingSpot.location()))
+				continue;
+			Rect area = visibleScreenArea(slot.area());
 			if (area != null && (editArea == null || !editArea.intersects(area)))
-				targets.add(new ItemTarget(area, null, name.nameSlot()));
+				targets.add(new ItemTarget(area, null, slot));
 		}
 		return targets;
 	}
@@ -1105,63 +1230,66 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		return right > x && bottom > y ? new Rect(x, y, right - x, bottom - y) : null;
 	}
 
-	private void setItem(@Nullable Placed spot, @Nullable InputPoint name, ItemStack stack) {
-		if (stack.isEmpty() || (spot == null && name == null))
+	private void setStockLink(InputPoint slot, ItemStack stack) {
+		if (!AllBlocks.STOCK_LINK.isIn(stack)) {
+			flashStatus(text("stock_frequency_help"), 0xffff8983);
 			return;
-		String value = ComputerItemReference.write(stack, spot != null && spot.includeItemColor());
+		}
+		UUID network = LogisticallyLinkedBlockItem.networkFromStack(stack);
+		Datum sample = new Datum(DataType.STOCK_LINK, network == null ? "" : network.toString());
+		if (input != null)
+			finishInput();
+		if (draft.canDrop(sample, null, slot))
+			draft.drop(sample, null, slot);
+	}
+
+	private void setItem(@Nullable Placed spot, @Nullable Drop slot, ItemStack stack) {
+		if (stack.isEmpty() || (spot == null && slot == null))
+			return;
+		String value = ComputerItemReference.write(stack, slot != null ? slot.includeItemColor() : spot.includeItemColor());
 		if (value.length() > DataType.ITEM.maxLength()) {
 			flashStatus(text("item_input_too_long"), 0xffff8983);
 			return;
 		}
-		if (name != null) {
+		InputPoint destination = slot != null ? slot.itemSlot() : spot.nameSlot();
+		if (destination != null) {
 			Datum item = new Datum(DataType.ITEM, value);
-			if (draft.canDrop(item, null, name)) {
-				if (input != null)
-					finishInput();
-				draft.drop(item, null, name);
-			}
-		} else if (editingSpot != null && editingSpot.element() == spot.element()) {
+			if (input != null)
+				finishInput();
+			if (draft.canDrop(item, null, destination))
+				draft.drop(item, null, destination);
+		} else if (input != null && input.spot.element() == spot.element()) {
 			input.setValue(value);
 			finishInput();
 		} else {
 			if (input != null)
 				finishInput();
-			draft.setData(spot.item(), value);
+			draft.setData(spot.location(), spot.item(), value);
 		}
 	}
 
 	private void edit(Placed spot, Datum datum) {
-		if (datum.type == DataType.BOOLEAN) {
-			draft.setData(datum, Boolean.toString(!Boolean.parseBoolean(datum.text)));
+		if (datum.type == DataType.BOOLEAN && !datum.text.isEmpty()) {
+			draft.setData(spot.location(), datum, Boolean.toString(!Boolean.parseBoolean(datum.text)));
 			return;
 		}
-		editingSpot = spot;
-
-		Rect bounds = spot.bounds();
-		int boxWidth = Math.min(canvasArea.width(), Math.max(74, (int) (bounds.width() * viewport.scale())));
-		int x = Math.clamp(canvasArea.x() + (int) viewport.screenX(bounds.x()), canvasArea.x(), canvasArea.right() - boxWidth);
-		input = new EditBox(font, x, editBoxY(bounds), boxWidth, 18, text("edit_literal"));
-		input.setMaxLength(datum.type.maxLength());
-		input.setValue(datum.text);
-		addRenderableWidget(input);
+		input = addWidget(new InlineInput(font, spot, datum));
 		setFocused(input);
-		input.setHighlightPos(0);
-	}
-
-	private int editBoxY(Rect bounds) {
-		return Math.clamp(canvasArea.y() + (int) viewport.screenY(bounds.y()), canvasArea.y(), Math.max(canvasArea.y(), canvasArea.bottom() - 18));
 	}
 
 	private void finishInput() {
+		Placed editingSpot = input.spot;
 		Datum datum = (Datum) editingSpot.element();
 		String value = input.getValue();
 		if (editingSpot.location() instanceof InputPoint point && point.field().value == null) {
-			if (!value.isEmpty())
-				draft.drop(new Datum(datum.type, value), null, point);
+			if (!value.isEmpty()) {
+				Datum entered = new Datum(datum.type.isValid(value) ? datum.type : DataType.TEXT, value);
+				if (draft.canDrop(entered, null, point))
+					draft.drop(entered, null, point);
+			}
 		} else {
-			draft.setData(datum, value);
+			draft.setData(editingSpot.location(), datum, value);
 		}
-		editingSpot = null;
 		setFocused(null);
 		removeWidget(input);
 		input = null;
@@ -1170,8 +1298,23 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	@Override
 	protected boolean hasClickedOutside(double x, double y, int left, int top, int button) { return false; }
 
+	private void finishNameSelection(int index) {
+		if (index >= 0)
+			draft.selectChoice(nameDropdown.control.point(), nameDropdown.names.get(index), menu.snapshot());
+		nameDropdown = null;
+	}
+
 	@Override
 	public boolean keyPressed(int key, int scanCode, int modifiers) {
+		if (nameDropdown != null) {
+			switch (key) {
+				case GLFW.GLFW_KEY_UP -> nameDropdown.moveSelection(-1);
+				case GLFW.GLFW_KEY_DOWN -> nameDropdown.moveSelection(1);
+				case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> finishNameSelection(nameDropdown.selected());
+				case GLFW.GLFW_KEY_ESCAPE -> nameDropdown = null;
+			}
+			return true;
+		}
 		if (inventoryPick != null) {
 			if (key == GLFW.GLFW_KEY_ESCAPE)
 				inventoryPick = null;
@@ -1208,28 +1351,61 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		return super.keyPressed(key, scanCode, modifiers);
 	}
 
-	private record PaletteEntry(Input template, Preview preview, float scale, int y, int height, int previewHeight,
-		int contentHeight, Component name, String caption) {}
+	private sealed interface PaletteRow permits PaletteHeading, PaletteEntry {
+		int y();
+		int height();
+	}
+
+	private record PaletteHeading(int y, int height, Component title) implements PaletteRow {}
+
+	private record PaletteEntry(Input template, Preview preview, boolean enabled, float scale, int y, int height,
+		int previewHeight) implements PaletteRow {
+		int previewX(Rect row) { return row.x() + 1; }
+		int previewY(Rect row) { return row.y() + (row.height() - previewHeight) / 2; }
+
+		Drag beginDrag(Rect row, double mouseX, double mouseY) {
+			double grabX = Math.clamp((mouseX - previewX(row)) / scale, 0, preview.bounds().width());
+			double grabY = Math.clamp((mouseY - previewY(row)) / scale, 0, preview.bounds().height());
+			return new Drag(ScratchDraft.element(template), null, preview, mouseX, mouseY, grabX, grabY);
+		}
+	}
 
 	private static final class Drag {
 		final Element element;
 		final Placed source;
 		final Preview preview;
 		final double startX, startY;
+		final double grabX, grabY;
+		double mouseX, mouseY;
 		boolean moved;
+		double targetX = Double.NaN, targetY = Double.NaN;
+		Drop target;
+		ScratchCanvas.Layout layout;
 
-		Drag(Element element, Placed source, Preview preview, double startX, double startY) {
+		Drag(Element element, Placed source, Preview preview, double startX, double startY, double grabX, double grabY) {
 			this.element = element;
 			this.source = source;
 			this.preview = preview;
 			this.startX = startX;
 			this.startY = startY;
+			this.grabX = grabX;
+			this.grabY = grabY;
 		}
 
+		double left(double mouseX, double scale) { return mouseX - grabX * scale; }
+		double top(double mouseY, double scale) { return mouseY - grabY * scale; }
 		Location from() { return source == null ? null : source.location(); }
-		void track(double x, double y) { moved |= Math.abs(x - startX) >= 4 || Math.abs(y - startY) >= 4; }
+		StackPoint stackTarget() { return target != null && target.location() instanceof StackPoint point ? point : null; }
+		Insertion insertion() {
+			return moved ? new Insertion(from(), preview, stackTarget()) : null;
+		}
+		void track(double x, double y) {
+			mouseX = x;
+			mouseY = y;
+			moved |= Math.abs(x - startX) >= 4 || Math.abs(y - startY) >= 4;
+		}
 	}
 	private record InventoryPick(int index, ItemStack stack) {}
-	private record ItemTarget(Rect area, @Nullable Placed spot, @Nullable InputPoint name) {}
+	private record ItemTarget(Rect area, @Nullable Placed spot, @Nullable Drop slot) {}
 	public record ItemDropTarget(Rect2i area, Consumer<ItemStack> accept) {}
 }

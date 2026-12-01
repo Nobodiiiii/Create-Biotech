@@ -9,6 +9,7 @@ import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.Channel;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.ChannelState;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Diagnostic;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.InputPortInfo;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Problem;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Snapshot;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Status;
@@ -22,7 +23,7 @@ import net.minecraft.world.entity.player.Player;
 
 public record ComputerProgramPacket(int menuId, Action action, long expectedRevision, Optional<ComputerProgram> program) {
 	public enum Action { SAVE, RUN, STOP }
-	public enum EditResult { SYNC, ACCEPTED, CONFLICT, REJECTED, LIBRARY_LOCKED, INCOMPLETE }
+	public enum EditResult { SYNC, ACCEPTED, CONFLICT, REJECTED, LIBRARY_LOCKED, INCOMPLETE, STOCK_LINK_REQUIRED }
 
 	public ComputerProgramPacket(RegistryFriendlyByteBuf buffer) {
 		this(
@@ -112,11 +113,21 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				buffer.writeByte(channel.input());
 				buffer.writeByte(channel.output());
 			}
-			buffer.writeBoolean(snapshot.stockLinkBound());
+			buffer.writeByte(snapshot.boundStockSlots());
+			for (String name : snapshot.wirelessNames())
+				buffer.writeUtf(name, ComputerRuntime.MAX_VALUE_LENGTH);
+			for (String name : snapshot.stockNames())
+				buffer.writeUtf(name, ComputerRuntime.MAX_VALUE_LENGTH);
 
 			List<String> inputSlots = snapshot.inputSlots();
 			for (int i = 0; i < ComputerIO.INPUT_SLOTS; i++)
 				buffer.writeUtf(inputSlots.get(i), ComputerRuntime.MAX_VALUE_LENGTH);
+			buffer.writeVarInt(snapshot.inputPorts().size());
+			for (InputPortInfo port : snapshot.inputPorts()) {
+				buffer.writeVarInt(port.number() - 1);
+				buffer.writeBlockPos(port.source());
+				buffer.writeVarInt(port.lineCount());
+			}
 		}
 
 		private static Snapshot readSnapshot(RegistryFriendlyByteBuf buffer) {
@@ -143,13 +154,24 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				channels.add(new ChannelState(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH),
 					buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH), Math.clamp(buffer.readByte(), 0, 15),
 					Math.clamp(buffer.readByte(), 0, 15)));
-			boolean stockLinkBound = buffer.readBoolean();
+			int boundStockSlots = buffer.readUnsignedByte();
+			List<String> wirelessNames = new ArrayList<>(Channel.VALUES.length);
+			for (int i = 0; i < Channel.VALUES.length; i++)
+				wirelessNames.add(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH));
+			List<String> stockNames = new ArrayList<>(ComputerIO.STOCK_NETWORK_SLOTS);
+			for (int i = 0; i < ComputerIO.STOCK_NETWORK_SLOTS; i++)
+				stockNames.add(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH));
 
 			List<String> inputSlots = new ArrayList<>(ComputerIO.INPUT_SLOTS);
 			for (int i = 0; i < ComputerIO.INPUT_SLOTS; i++)
 				inputSlots.add(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH));
 
-			return new Snapshot(status, activeBlockIndex, diagnostic, lines, variables, channels, inputSlots, stockLinkBound);
+			int portCount = ComputerProgramWire.readCount(buffer, ComputerIO.INPUT_SLOTS);
+			List<InputPortInfo> ports = new ArrayList<>(portCount);
+			for (int i = 0; i < portCount; i++)
+				ports.add(new InputPortInfo(1 + ComputerProgramWire.readCount(buffer, ComputerIO.INPUT_SLOTS - 1),
+					buffer.readBlockPos(), ComputerProgramWire.readCount(buffer, ComputerRuntime.MAX_ENTRIES)));
+			return new Snapshot(status, activeBlockIndex, diagnostic, lines, variables, channels, inputSlots, ports, boundStockSlots, wirelessNames, stockNames);
 		}
 
 		public void handle(Player player) {
