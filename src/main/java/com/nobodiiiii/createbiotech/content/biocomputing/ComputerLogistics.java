@@ -13,6 +13,7 @@ import java.util.function.IntPredicate;
 import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderEntry;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.logistics.BigItemStack;
 import com.simibubi.create.content.logistics.box.PackageItem;
@@ -102,6 +103,18 @@ final class ComputerLogistics {
 			.mapToLong(ComputerLogistics::count).sum();
 	}
 
+	@Nullable
+	Map<String, Long> details(int slot, List<String> items) {
+		if (!mayUseNetwork(networks[slot]))
+			return null;
+		var stock = LogisticsManager.getSummaryOfNetwork(networks[slot], true).getItemMap();
+		Map<String, Long> counts = new LinkedHashMap<>();
+		for (String id : items)
+			counts.computeIfAbsent(id, key -> stock.getOrDefault(item(key), List.of()).stream()
+				.mapToLong(ComputerLogistics::count).sum());
+		return counts;
+	}
+
 	long total(int slot) {
 		return summary(slot).getItemMap().values().stream().flatMap(List::stream)
 			.mapToLong(ComputerLogistics::count).sum();
@@ -112,21 +125,27 @@ final class ComputerLogistics {
 			.filter(entries -> entries.stream().anyMatch(entry -> entry.count > 0)).count();
 	}
 
-	boolean order(int slot, String address, List<OrderEntry> items, long now, Runnable markChanged) {
+	OrderResult order(int slot, String address, List<OrderEntry> items, long now, Runnable markChanged) {
 		UUID network = networks[slot];
-		if (address.isBlank() || now < nextOrderTick || !mayUseNetwork(network))
-			return false;
+		if (!mayUseNetwork(network))
+			return OrderResult.NETWORK_UNAVAILABLE;
+		if (now < nextOrderTick)
+			return OrderResult.COOLDOWN;
+		if (address.isBlank())
+			return OrderResult.INVALID_ORDER;
 		List<BigItemStack> stacks = orderItems(items);
 		if (stacks.isEmpty())
-			return false;
+			return OrderResult.INVALID_ORDER;
 
 		nextOrderTick = now + ORDER_COOLDOWN;
 		markChanged.run();
 		var requests = LogisticsManager.findPackagersForRequest(network, PackageOrderWithCrafts.simple(stacks), null, address);
 		int requested = stacks.stream().mapToInt(entry -> entry.count).sum();
 		int available = requests.values().stream().mapToInt(PackagingRequest::getCount).sum();
-		if (available != requested || requests.keySet().stream().anyMatch(packager -> packager.isTooBusyFor(RequestType.REDSTONE)))
-			return false;
+		if (available != requested)
+			return OrderResult.INSUFFICIENT_STOCK;
+		if (requests.keySet().stream().anyMatch(packager -> packager.isTooBusyFor(RequestType.REDSTONE)))
+			return OrderResult.PACKAGER_BUSY;
 		for (var requestsAtPackager : requests.asMap().values()) {
 			int packages = 0;
 			for (PackagingRequest request : requestsAtPackager) {
@@ -134,10 +153,13 @@ final class ComputerLogistics {
 				packages += Math.ceilDiv(request.getCount(), itemsPerPackage);
 			}
 			if (packages > MAX_PACKAGES_PER_PACKAGER)
-				return false;
+				return OrderResult.ORDER_TOO_LARGE;
 		}
 		LogisticsManager.performPackageRequests(requests);
-		return requests.values().stream().allMatch(PackagingRequest::isEmpty);
+		int remaining = requests.values().stream().mapToInt(PackagingRequest::getCount).sum();
+		if (remaining == 0)
+			return OrderResult.PACKED;
+		return remaining == requested ? OrderResult.NOT_PACKED : OrderResult.PARTIAL;
 	}
 
 	private InventorySummary summary(int slot) {

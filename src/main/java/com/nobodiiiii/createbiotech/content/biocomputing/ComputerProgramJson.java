@@ -202,18 +202,21 @@ public final class ComputerProgramJson {
 			int inputCount = inputArray == null ? 0 : inputArray.size();
 			if (!op.acceptsInputCount(inputCount))
 				throw new IllegalArgumentException("Mismatched input count");
+			remaining -= op.blockCost(inputCount) - 1;
+			if (remaining < 0)
+				throw new IllegalArgumentException("Too many conditional branches");
 			List<Input> inputs = new ArrayList<>(inputCount);
 			if (inputArray != null)
 				for (JsonElement element : inputArray)
 					inputs.add(input(element, depth + 1));
 
-			List<List<Block>> bodies = new ArrayList<>(op.bodyCount());
+			List<List<Block>> bodies = new ArrayList<>(op.bodyCount(inputCount));
 			JsonElement bodiesEl = obj.get("bodies");
-			if (op.bodyCount() == 0) {
+			if (op.bodyCount(inputCount) == 0) {
 				if (bodiesEl != null && (!bodiesEl.isJsonArray() || !bodiesEl.getAsJsonArray().isEmpty()))
 					throw new IllegalArgumentException("Unexpected bodies");
 			} else {
-				if (bodiesEl == null || !bodiesEl.isJsonArray() || bodiesEl.getAsJsonArray().size() != op.bodyCount())
+				if (bodiesEl == null || !bodiesEl.isJsonArray() || bodiesEl.getAsJsonArray().size() != op.bodyCount(inputCount))
 					throw new IllegalArgumentException("Mismatched body count");
 				for (JsonElement element : bodiesEl.getAsJsonArray()) {
 					if (!element.isJsonArray())

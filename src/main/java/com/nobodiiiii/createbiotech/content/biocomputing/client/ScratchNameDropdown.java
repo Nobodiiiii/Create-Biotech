@@ -1,12 +1,10 @@
 package com.nobodiiiii.createbiotech.content.biocomputing.client;
 
-import static com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.text;
-
 import java.util.List;
+import java.util.function.IntConsumer;
 
 import org.jetbrains.annotations.Nullable;
 
-import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.NameControl;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Rect;
 
 import net.minecraft.client.gui.Font;
@@ -15,24 +13,33 @@ import net.minecraft.client.gui.GuiGraphics;
 final class ScratchNameDropdown {
 	private static final int ROW_HEIGHT = 14;
 	private static final int MAX_ROWS = 8;
-	final NameControl control;
-	final List<String> names;
+	private final IntConsumer onSelect;
+	private final List<String> names;
 	private final String emptyLabel;
 	private final Rect bounds;
 	private final int rows;
 	private int first;
 	private int selected;
 
-	ScratchNameDropdown(NameControl control, List<String> names, Rect anchor, int bottom) {
-		this.control = control;
+	ScratchNameDropdown(List<String> names, int initial, String emptyLabel, Rect anchor, int bottom, IntConsumer onSelect) {
 		this.names = names;
-		emptyLabel = names.isEmpty() ? text("no_names." + control.point().choiceDeclaration().key()).getString() : "";
+		this.onSelect = onSelect;
+		this.emptyLabel = emptyLabel;
 		int wanted = Math.clamp(names.size(), 1, MAX_ROWS);
 		rows = Math.clamp((bottom - anchor.y() - 2) / ROW_HEIGHT, 1, wanted);
 		int height = rows * ROW_HEIGHT + 2;
 		bounds = new Rect(anchor.x(), anchor.y(), anchor.width(), height);
-		selected = Math.max(0, names.indexOf(control.point().field().selection()));
+		selected = Math.max(0, initial);
 		scroll(selected - rows + 1);
+	}
+
+	static int preferredHeight(int count) {
+		return Math.clamp(count, 1, MAX_ROWS) * ROW_HEIGHT + 2;
+	}
+
+	void select(int index) {
+		if (index >= 0 && index < names.size())
+			onSelect.accept(index);
 	}
 
 	int indexAt(double x, double y) {

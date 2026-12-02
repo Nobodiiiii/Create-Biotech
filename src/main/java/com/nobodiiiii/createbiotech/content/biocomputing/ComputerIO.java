@@ -1,6 +1,9 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
@@ -10,7 +13,7 @@ import net.minecraft.network.chat.Component;
 /** Connects the interpreter to Create's Redstone Links, Display Links and Stock Links. */
 public interface ComputerIO {
 	int STOCK_NETWORK_SLOTS = 4;
-	int INPUT_SLOTS = 8;
+	int INPUT_PORTS = 8;
 	int OUTPUT_LINES = 8;
 
 	int readRedstone(Channel channel);
@@ -18,8 +21,6 @@ public interface ComputerIO {
 	void writeRedstone(Channel channel, int power, int pulseTicks);
 
 	void tuneRedstone(Channel channel, FrequencyPair frequency);
-
-	String readInputSlot(int slotIndex);
 
 	ComputerValue.ListValue readInputPort(int portIndex);
 
@@ -38,13 +39,31 @@ public interface ComputerIO {
 
 	long stockCount(int slot, List<String> filters);
 
+	@Nullable
+	Map<String, Long> stockDetails(int slot, List<String> items);
+
 	long stockTotal(int slot);
 
 	int stockTypes(int slot);
 
 	boolean isItem(String reference, boolean allowColor);
 
-	boolean orderStock(int slot, String address, List<OrderEntry> items);
+	OrderResult orderStock(int slot, String address, List<OrderEntry> items);
+
+	enum OrderResult {
+		NONE, PACKED, PARTIAL, NOT_PACKED, COOLDOWN, INSUFFICIENT_STOCK, PACKAGER_BUSY, NETWORK_UNAVAILABLE, INVALID_ORDER, ORDER_TOO_LARGE;
+
+		private static final List<String> KEYS = Arrays.stream(values()).map(OrderResult::key).toList();
+		private final String key = name().toLowerCase(Locale.ROOT);
+
+		String key() { return key; }
+
+		public static List<String> keys() { return KEYS; }
+
+		public static Component displayName(String key) {
+			return Component.translatableWithFallback("create_biotech.biocomputing.scratch.order_result." + key, key);
+		}
+	}
 
 	boolean matchesStockFrequency(int slot, UUID frequency);
 

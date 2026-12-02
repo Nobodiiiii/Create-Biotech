@@ -85,7 +85,7 @@ final class ComputerProgramWire {
 	private static void writeBlock(FriendlyByteBuf buffer, Block block) {
 		Op op = block.op();
 		buffer.writeUtf(op.key(), MAX_OP_KEY_LENGTH);
-		if (op.isCollection())
+		if (op.hasVariableInputs())
 			buffer.writeVarInt(block.inputs().size());
 		for (Input input : block.inputs())
 			writeInput(buffer, input);
@@ -137,14 +137,17 @@ final class ComputerProgramWire {
 			Op op = Op.byKey(buffer.readUtf(MAX_OP_KEY_LENGTH));
 			if (op == null)
 				throw new DecoderException("Unknown computer operation");
-			int inputCount = op.isCollection() ? readCount(buffer, op.maxInputs()) : op.slots().size();
+			int inputCount = op.hasVariableInputs() ? readCount(buffer, op.maxInputs()) : op.slots().size();
 			if (!op.acceptsInputCount(inputCount))
 				throw new DecoderException("Mismatched computer inputs for " + op);
+			remaining -= op.blockCost(inputCount) - 1;
+			if (remaining < 0)
+				throw new DecoderException("Too many conditional branches");
 			List<Input> inputs = new ArrayList<>(inputCount);
 			for (int i = 0; i < inputCount; i++)
 				inputs.add(input(depth + 1));
-			List<List<Block>> bodies = new ArrayList<>(op.bodyCount());
-			for (int i = 0; i < op.bodyCount(); i++)
+			List<List<Block>> bodies = new ArrayList<>(op.bodyCount(inputCount));
+			for (int i = 0; i < op.bodyCount(inputCount); i++)
 				bodies.add(commands(depth + 1));
 			return new Block(op, inputs, bodies);
 		}

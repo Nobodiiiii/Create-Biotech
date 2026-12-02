@@ -68,7 +68,9 @@ public final class ScratchBlockArt {
 		BOOLEAN(144, 16),
 		ITEM(192, 16),
 		LIST(240, 20),
-		MAP(288, 20);
+		MAP(288, 20),
+		MODE_TEXT(336, 16),
+		ROW_BUTTON(384, 48, 3, 3, 1, 1, 0);
 
 		private final Axis x, y;
 		private final int tab;
@@ -161,10 +163,6 @@ public final class ScratchBlockArt {
 		return region.tab == 0 ? box : new Rect(box.x(), box.y(), box.width(), box.height() + region.tab);
 	}
 
-	static void drawValue(GuiGraphics graphics, Rect bounds, ScratchValueShape shape, int tint, int outline) {
-		drawTinted(graphics, bounds, shape.region, tint, outline);
-	}
-
 	static void drawOutline(GuiGraphics graphics, Rect bounds, Region region, int tint) {
 		drawTinted(graphics, bounds, region, 0, tint);
 	}
@@ -172,6 +170,7 @@ public final class ScratchBlockArt {
 	static void drawTinted(GuiGraphics graphics, Rect bounds, Region region, int tint, int outline) {
 		if (bounds.width() <= 0 || bounds.height() <= 0 || (tint == 0 && outline == 0))
 			return;
+		graphics.flush(); // Submit buffered labels before drawing the next sprite immediately.
 		Slice[] columns = region.x.slices(bounds.x(), bounds.width());
 		Slice[] rows = region.y.slices(bounds.y(), bounds.height());
 		Matrix4f pose = graphics.pose().last().pose();

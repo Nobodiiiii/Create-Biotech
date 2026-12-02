@@ -119,9 +119,6 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			for (String name : snapshot.stockNames())
 				buffer.writeUtf(name, ComputerRuntime.MAX_VALUE_LENGTH);
 
-			List<String> inputSlots = snapshot.inputSlots();
-			for (int i = 0; i < ComputerIO.INPUT_SLOTS; i++)
-				buffer.writeUtf(inputSlots.get(i), ComputerRuntime.MAX_VALUE_LENGTH);
 			buffer.writeVarInt(snapshot.inputPorts().size());
 			for (InputPortInfo port : snapshot.inputPorts()) {
 				buffer.writeVarInt(port.number() - 1);
@@ -162,16 +159,12 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			for (int i = 0; i < ComputerIO.STOCK_NETWORK_SLOTS; i++)
 				stockNames.add(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH));
 
-			List<String> inputSlots = new ArrayList<>(ComputerIO.INPUT_SLOTS);
-			for (int i = 0; i < ComputerIO.INPUT_SLOTS; i++)
-				inputSlots.add(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH));
-
-			int portCount = ComputerProgramWire.readCount(buffer, ComputerIO.INPUT_SLOTS);
+			int portCount = ComputerProgramWire.readCount(buffer, ComputerIO.INPUT_PORTS);
 			List<InputPortInfo> ports = new ArrayList<>(portCount);
 			for (int i = 0; i < portCount; i++)
-				ports.add(new InputPortInfo(1 + ComputerProgramWire.readCount(buffer, ComputerIO.INPUT_SLOTS - 1),
+				ports.add(new InputPortInfo(1 + ComputerProgramWire.readCount(buffer, ComputerIO.INPUT_PORTS - 1),
 					buffer.readBlockPos(), ComputerProgramWire.readCount(buffer, ComputerRuntime.MAX_ENTRIES)));
-			return new Snapshot(status, activeBlockIndex, diagnostic, lines, variables, channels, inputSlots, ports, boundStockSlots, wirelessNames, stockNames);
+			return new Snapshot(status, activeBlockIndex, diagnostic, lines, variables, channels, ports, boundStockSlots, wirelessNames, stockNames);
 		}
 
 		public void handle(Player player) {

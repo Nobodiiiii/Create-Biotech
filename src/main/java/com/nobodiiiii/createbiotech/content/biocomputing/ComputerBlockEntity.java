@@ -1,9 +1,9 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -41,7 +41,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private static final String KEY_PROGRAM = "Program";
 	private static final String KEY_AUTO_RUN = "AutoRun";
 	private static final String KEY_RUNNING_PROGRAM = "RunningProgram";
-	private static final String KEY_INPUT_SLOTS = "InputSlots";
 	private static final String KEY_INPUT_PORTS = "InputPorts";
 	private static final String KEY_OUTPUT_COMPONENTS = "OutputComponents";
 	private static final String KEY_OUTPUT_ERROR = "OutputError";
@@ -63,8 +62,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private ComputerLibrary villagerLibrary = ComputerLibrary.CORE;
 	@Nullable
 	private VillagerAppearance villagerAppearance;
-	private final String[] inputSlots = createEmptySlots();
-	private final List<ComputerInputPort> inputPorts = new ArrayList<>(Collections.nCopies(ComputerIO.INPUT_SLOTS, ComputerInputPort.EMPTY));
+	private final List<ComputerInputPort> inputPorts = new ArrayList<>(Collections.nCopies(ComputerIO.INPUT_PORTS, ComputerInputPort.EMPTY));
 	private final List<Component> outputLines = new ArrayList<>();
 	private boolean showingOutputError;
 	private boolean pendingAutoStart;
@@ -88,11 +86,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		public void tuneRedstone(Channel channel, FrequencyPair frequency) {
 			if (wireless.tune(channel, frequency))
 				markIoChanged();
-		}
-
-		@Override
-		public String readInputSlot(int slotIndex) {
-			return slotIndex >= 0 && slotIndex < inputSlots.length ? inputSlots[slotIndex] : "";
 		}
 
 		@Override
@@ -157,6 +150,11 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		}
 
 		@Override
+		public @Nullable Map<String, Long> stockDetails(int slot, List<String> items) {
+			return library().includesLogistics() ? logistics.details(slot, items) : null;
+		}
+
+		@Override
 		public long stockTotal(int slot) {
 			return library().includesLogistics() ? logistics.total(slot) : 0;
 		}
@@ -172,9 +170,10 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		}
 
 		@Override
-		public boolean orderStock(int slot, String address, List<OrderEntry> items) {
+		public OrderResult orderStock(int slot, String address, List<OrderEntry> items) {
 			return library().includesLogistics()
-				&& logistics.order(slot, address.strip(), items, currentGameTick(), ComputerBlockEntity.this::setChanged);
+				? logistics.order(slot, address.strip(), items, currentGameTick(), ComputerBlockEntity.this::setChanged)
+				: OrderResult.NETWORK_UNAVAILABLE;
 		}
 
 		@Override
@@ -202,12 +201,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		super(CBBlockEntityTypes.COMPUTER.get(), pos, state);
 	}
 
-	private static String[] createEmptySlots() {
-		String[] slots = new String[ComputerIO.INPUT_SLOTS];
-		Arrays.fill(slots, "");
-		return slots;
-	}
-
 	ComputerProgram program() { return program; }
 	long programRevision() { return programRevision; }
 	@Nullable ComputerProgram executionProgram() {
@@ -222,7 +215,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 			if (port.source() != null)
 				ports.add(new InputPortInfo(i + 1, port.source(), port.lines().entries().size()));
 		}
-		return runtime.snapshot(outputLines, wireless.snapshot(), Arrays.asList(inputSlots), ports, logistics.boundSlots());
+		return runtime.snapshot(outputLines, wireless.snapshot(), ports, logistics.boundSlots());
 	}
 
 	public List<Component> outputLinesSnapshot() {
@@ -300,16 +293,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		if (contentChanged)
 			runtime.inputPortChanged(portIndex);
 		markIoChanged();
-	}
-
-	public void setInputSlot(int slotIndex, String text) {
-		if (slotIndex < 0 || slotIndex >= inputSlots.length)
-			return;
-		String sanitized = ComputerRuntime.clampValue(sanitizeDisplayText(text));
-		if (!sanitized.equals(inputSlots[slotIndex])) {
-			inputSlots[slotIndex] = sanitized;
-			markIoChanged();
-		}
 	}
 
 	void saveProgram(ComputerProgram newProgram) {
@@ -431,12 +414,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		return level == null ? 0L : level.getGameTime();
 	}
 
-	private static String sanitizeDisplayText(String raw) {
-		if (raw == null)
-			return "";
-		return raw.replace('\r', ' ').replace('\n', ' ').strip();
-	}
-
 	private static Component readOutputComponent(String json, HolderLookup.Provider registries) {
 		try {
 			Component component = Component.Serializer.fromJson(json, registries);
@@ -479,10 +456,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		if (execution != null && !execution.commands().equals(program.commands()))
 			tag.put(KEY_RUNNING_PROGRAM, ComputerProgramNbt.write(execution));
 
-		ListTag inputList = new ListTag();
-		for (String slot : inputSlots)
-			inputList.add(StringTag.valueOf(slot));
-		tag.put(KEY_INPUT_SLOTS, inputList);
 		ListTag ports = new ListTag();
 		for (ComputerInputPort port : inputPorts)
 			ports.add(port.save());
@@ -522,15 +495,9 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		pendingAutoStart = restartProgram != null;
 		runtime.loadError(savedRunningProgram, tag.getCompound(KEY_DIAGNOSTIC));
 
-		Arrays.fill(inputSlots, "");
 		ListTag ports = tag.getList(KEY_INPUT_PORTS, Tag.TAG_COMPOUND);
 		for (int i = 0; i < inputPorts.size(); i++)
 			inputPorts.set(i, i < ports.size() ? ComputerInputPort.load(ports.getCompound(i)) : ComputerInputPort.EMPTY);
-		if (tag.contains(KEY_INPUT_SLOTS, Tag.TAG_LIST)) {
-			ListTag inputList = tag.getList(KEY_INPUT_SLOTS, Tag.TAG_STRING);
-			for (int i = 0; i < Math.min(inputList.size(), inputSlots.length); i++)
-				inputSlots[i] = ComputerRuntime.clampValue(sanitizeDisplayText(inputList.getString(i)));
-		}
 
 		outputLines.clear();
 		showingOutputError = tag.getBoolean(KEY_OUTPUT_ERROR);

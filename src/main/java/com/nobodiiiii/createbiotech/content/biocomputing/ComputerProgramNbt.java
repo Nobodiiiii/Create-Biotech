@@ -169,12 +169,15 @@ final class ComputerProgramNbt {
 			ListTag inputTags = tag.getList(KEY_INPUTS, Tag.TAG_COMPOUND);
 			if (!op.acceptsInputCount(inputTags.size()))
 				throw new IllegalArgumentException("Mismatched input count for " + op);
+			remaining -= op.blockCost(inputTags.size()) - 1;
+			if (remaining < 0)
+				throw new IllegalArgumentException("Too many conditional branches");
 			List<Input> inputs = new ArrayList<>(inputTags.size());
 			for (int i = 0; i < inputTags.size(); i++)
 				inputs.add(input(inputTags.getCompound(i), depth + 1));
 
 			ListTag bodyTags = tag.getList(KEY_BODIES, Tag.TAG_LIST);
-			if (bodyTags.size() != op.bodyCount())
+			if (bodyTags.size() != op.bodyCount(inputTags.size()))
 				throw new IllegalArgumentException("Mismatched body count for " + op);
 			List<List<Block>> bodies = new ArrayList<>(bodyTags.size());
 			for (int i = 0; i < bodyTags.size(); i++)

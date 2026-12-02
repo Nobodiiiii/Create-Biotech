@@ -13,6 +13,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
+import net.minecraft.world.item.ItemStack;
 
 final class ScratchPanelArt {
 	private static final ResourceLocation WIDGETS = CreateBiotech.asResource("textures/gui/biocomputing/editor_widgets.png");
@@ -107,33 +108,30 @@ final class ScratchPanelArt {
 		fill(graphics, bounds.inflate(-2), finish.face());
 	}
 
-	static void raisedButton(GuiGraphics graphics, Rect bounds, boolean disabled) {
-		bevel(graphics, bounds, disabled ? DISABLED : BUTTON);
-	}
-
 	static final class PanelButton extends Button {
 		@Nullable
 		private final Symbol symbol;
 		private final boolean iconOnly;
-		private final int mark;
+		private final ItemStack itemIcon;
+		@Nullable Component shortLabel;
 		Rect panelBounds;
 		private float drawScale = 1;
 		boolean selected;
 
 		PanelButton(int width, int height, Component label, Symbol symbol, boolean iconOnly, Runnable action) {
-			this(width, height, label, symbol, iconOnly, 0, action);
+			this(width, height, label, symbol, iconOnly, ItemStack.EMPTY, action);
 		}
 
-		PanelButton(int width, int height, Component label, int mark, Runnable action) {
-			this(width, height, label, null, false, mark, action);
+		PanelButton(int width, int height, Component label, ItemStack itemIcon, Runnable action) {
+			this(width, height, label, null, false, itemIcon, action);
 		}
 
-		private PanelButton(int width, int height, Component label, @Nullable Symbol symbol, boolean iconOnly, int mark, Runnable action) {
+		private PanelButton(int width, int height, Component label, @Nullable Symbol symbol, boolean iconOnly, ItemStack itemIcon, Runnable action) {
 			super(0, 0, width, height, label, ignored -> action.run(), DEFAULT_NARRATION);
 			this.panelBounds = new Rect(0, 0, width, height);
 			this.symbol = symbol;
 			this.iconOnly = iconOnly;
-			this.mark = mark;
+			this.itemIcon = itemIcon;
 		}
 
 		void setScreenBounds(Rect bounds, float scale) {
@@ -168,22 +166,27 @@ final class ScratchPanelArt {
 				graphics.renderOutline(area.x(), area.y(), area.width(), area.height(), 0xffe0cc9f);
 
 			Font font = Minecraft.getInstance().font;
-			boolean hasMark = mark != 0 && area.width() >= 28;
-			int iconSpace = symbol != null && !iconOnly ? SYMBOL_SIZE + 3 : 0;
-			int markSpace = hasMark ? 11 : 0;
-			int center = area.x() + (area.width() + markSpace) / 2;
-			String caption = iconOnly ? "" : ScratchCanvas.shorten(font, getMessage().getString(),
-				area.width() - 6 - markSpace - iconSpace);
-			int x = center - (font.width(caption) + (caption.isEmpty() ? 0 : iconSpace)) / 2;
+			String label = getMessage().getString();
+			boolean showSymbol = symbol != null && (iconOnly || font.width(label) + SYMBOL_SIZE + 3 <= area.width() - 6);
+			boolean hasItem = !itemIcon.isEmpty();
+			int iconSpace = hasItem ? SYMBOL_SIZE + 2 : showSymbol && !iconOnly ? SYMBOL_SIZE + 3 : 0;
+			int center = area.x() + area.width() / 2;
+			int captionWidth = area.width() - (hasItem ? 4 : 6) - iconSpace;
+			if (shortLabel != null && font.width(label) > captionWidth)
+				label = shortLabel.getString();
+			String caption = iconOnly ? "" : ScratchCanvas.shorten(font, label, captionWidth);
+			int contentWidth = font.width(caption) + (caption.isEmpty() ? 0 : iconSpace);
+			int x = area.x() + (area.width() - contentWidth) / 2;
 			int y = area.y() + (area.height() - font.lineHeight) / 2;
-			if (hasMark) {
-				int markY = area.y() + (area.height() - 5) / 2;
-				graphics.fill(area.x() + 5, markY, area.x() + 10, markY + 5, finish.edge());
-				graphics.fill(area.x() + 6, markY + 1, area.x() + 9, markY + 4, mark);
-			}
-			if (symbol != null) {
-				int iconX = caption.isEmpty() ? center - SYMBOL_SIZE / 2 : x;
-				int iconY = area.y() + (area.height() - SYMBOL_SIZE) / 2;
+			int iconX = caption.isEmpty() ? center - SYMBOL_SIZE / 2 : x;
+			int iconY = area.y() + (area.height() - SYMBOL_SIZE) / 2;
+			if (hasItem) {
+				graphics.pose().pushPose();
+				graphics.pose().translate(iconX, iconY, 0);
+				graphics.pose().scale(SYMBOL_SIZE / 16f, SYMBOL_SIZE / 16f, 1);
+				graphics.renderFakeItem(itemIcon, 0, 0);
+				graphics.pose().popPose();
+			} else if (showSymbol) {
 				symbol.draw(graphics, iconX + 1, iconY + 1, finish.shade());
 				symbol.draw(graphics, iconX, iconY, active ? symbol.color : 0xffb2afa6);
 			}

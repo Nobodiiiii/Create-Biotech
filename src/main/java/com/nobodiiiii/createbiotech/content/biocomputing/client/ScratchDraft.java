@@ -18,6 +18,7 @@ import java.util.stream.Stream;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
@@ -349,6 +350,8 @@ final class ScratchDraft {
 	}
 
 	List<String> choices(InputPoint point, Snapshot snapshot) {
+		if (point.field.isOrderResult())
+			return OrderResult.keys();
 		Op definition = point.choiceDeclaration();
 		List<String> declared = definedNames(definition);
 		if (!point.field.isChannel())
@@ -400,6 +403,36 @@ final class ScratchDraft {
 		for (LooseData data : looseData)
 			if (data.element instanceof Tile tile)
 				tile.replaceReference(before, replacement);
+	}
+
+	void changeMode(Tile tile, Op mode) {
+		if (tile.op == mode || !ScratchBlockModes.choices(tile.op).contains(mode))
+			return;
+		recordUndo();
+		tile.op = mode;
+		for (int i = 0; i < tile.fields.size(); i++)
+			tile.fields.set(i, new Field(mode.slot(i), tile.fields.get(i).value));
+		revision++;
+	}
+
+	boolean editElseIf(Tile tile, int row) {
+		if (tile.op != Op.IF_ELSE)
+			return false;
+		if (row < 0) {
+			if (blockCount() >= ComputerProgram.MAX_BLOCKS)
+				return false;
+			recordUndo();
+			tile.fields.add(new Field(tile.op.slot(0), null));
+			tile.bodies.add(tile.bodies.size() - 1, new ArrayList<>());
+		} else {
+			if (row == 0 || row >= tile.fields.size())
+				return false;
+			recordUndo();
+			tile.fields.remove(row);
+			tile.bodies.remove(row);
+		}
+		revision++;
+		return true;
 	}
 
 	void editCollection(Tile list, int row) {
@@ -556,7 +589,7 @@ final class ScratchDraft {
 	}
 
 	static final class Tile implements Element {
-		final Op op;
+		Op op;
 		@Nullable CanvasPosition position;
 		final List<Field> fields;
 		final List<List<Tile>> bodies = new ArrayList<>();
@@ -564,7 +597,7 @@ final class ScratchDraft {
 		private Tile(Op op, int inputCount) {
 			this.op = op;
 			fields = new ArrayList<>(inputCount);
-			for (int i = 0; i < op.bodyCount(); i++)
+			for (int i = 0; i < op.bodyCount(inputCount); i++)
 				bodies.add(new ArrayList<>());
 		}
 
@@ -627,7 +660,7 @@ final class ScratchDraft {
 		}
 
 		boolean showsDropdown(Field field) {
-			return field.isChannel() || field.usesVariableChoice()
+			return field.isOrderResult() || field.isChannel() || field.usesVariableChoice()
 				|| (!(field.value instanceof Tile) && referenceDefinition(field) != null);
 		}
 
@@ -653,7 +686,7 @@ final class ScratchDraft {
 		}
 
 		@Override public int depth() { return 1 + children().mapToInt(Element::depth).max().orElse(0); }
-		@Override public int count() { return 1 + children().mapToInt(Element::count).sum(); }
+		@Override public int count() { return op.blockCost(fields.size()) + children().mapToInt(Element::count).sum(); }
 		@Override public boolean isValue() { return op.shape() != Shape.COMMAND; }
 
 		private Stream<Element> children() {
@@ -675,13 +708,23 @@ final class ScratchDraft {
 			return new Field(slot, slot.initial() == null ? null : new Datum(slot.dataType(), slot.initial()));
 		}
 
+		Datum parseEntry(DataType editorType, String text) {
+			// Generic operands support both typed numbers and full-length text.
+			DataType preferred = editorType == DataType.TEXT && slot.socket() == Socket.VALUE ? slot.dataType() : editorType;
+			DataType type = text.length() <= preferred.maxLength() && preferred.isValid(text) ? preferred : DataType.TEXT;
+			return new Datum(type, text);
+		}
+
 		boolean isChannel() {
 			return slot.socket() == Socket.CHANNEL;
 		}
 
+		boolean isOrderResult() {
+			return slot.socket() == Socket.ORDER_RESULT;
+		}
+
 		boolean usesVariableChoice() {
-			return value instanceof Tile child && child.op == Op.VARIABLE
-				&& (slot.socket().defaultStructure() == Op.VARIABLE || slot.socket() == Socket.LIST || slot.socket() == Socket.MAP);
+			return value instanceof Tile child && child.op == Op.VARIABLE && slot.socket().defaultStructure() != null;
 		}
 
 		String selection() {
@@ -733,6 +776,8 @@ final class ScratchDraft {
 
 		@Override
 		public boolean accepts(Element element) {
+			if (field.isOrderResult())
+				return false;
 			if (element instanceof Datum datum && datum.type == DataType.CHANNEL_NAME)
 				return field.isChannel();
 			if (owner.referenceDefinition(field) != null)
