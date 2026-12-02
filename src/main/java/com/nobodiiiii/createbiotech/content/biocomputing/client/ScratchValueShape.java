@@ -38,12 +38,12 @@ enum ScratchValueShape {
 		Slot slot = op.slot(index);
 		return switch (slot.socket()) {
 			case SLOT -> NUMBER;
-			case CHANNEL, CHANNEL_LABEL -> TEXT;
+			case CHANNEL -> TEXT;
 			case STOCK_LINK -> STOCK_LINK;
 			case CONDITION -> op == Op.TO_BOOLEAN ? ANY : BOOLEAN;
 			case LIST, LIST_REFERENCE, LIST_TARGET -> LIST;
 			case MAP, MAP_REFERENCE, MAP_TARGET -> MAP;
-			case VARIABLE_NAME, FIXED_NAME -> ANY;
+			case VARIABLE_NAME, FIXED_NAME, CHANNEL_LABEL -> ANY;
 			case VALUE -> switch (op) {
 				case ADD, EQUALS, LESS, GREATER, JOIN, PARSE_NUMBER, PICK_LIST, DEFINE_VARIABLE, SET, LIST_ADD, MAP_SET, MAP_REMOVE, MAP_GET,
 					MAP_HAS, DISPLAY, DISPLAY_LINES, SET_LINE, LIST, MAP, TO_TEXT, TO_NUMBER, TO_ITEM, TO_LIST, TO_MAP -> ANY;

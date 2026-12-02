@@ -9,6 +9,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedStack;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedValue;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.EmptyInput;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Input;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Literal;
@@ -23,6 +24,7 @@ final class ComputerProgramNbt {
 	private static final String KEY_VERSION = "Version";
 	private static final String KEY_COMMANDS = "Commands";
 	private static final String KEY_DETACHED = "DetachedStacks";
+	private static final String KEY_DETACHED_VALUES = "DetachedValues";
 	private static final String KEY_X = "CanvasX";
 	private static final String KEY_Y = "CanvasY";
 	private static final String KEY_OP = "Op";
@@ -56,18 +58,26 @@ final class ComputerProgramNbt {
 			}
 			tag.put(KEY_DETACHED, detached);
 		}
+		if (!program.detachedValues().isEmpty()) {
+			ListTag values = new ListTag();
+			for (DetachedValue value : program.detachedValues()) {
+				CompoundTag entry = writeInput(value.value());
+				entry.putInt(KEY_X, value.position().x());
+				entry.putInt(KEY_Y, value.position().y());
+				values.add(entry);
+			}
+			tag.put(KEY_DETACHED_VALUES, values);
+		}
 		return tag;
 	}
 
 	static ComputerProgram read(CompoundTag tag) {
 		if (tag == null || !tag.contains(KEY_COMMANDS, Tag.TAG_LIST) || !tag.contains(KEY_VERSION, Tag.TAG_INT))
 			return ComputerProgram.EMPTY;
-		int version = tag.getInt(KEY_VERSION);
-		boolean singleNetwork = version == ComputerProgram.SINGLE_NETWORK_VERSION;
-		if (version < ComputerProgram.SINGLE_NETWORK_VERSION || version > ComputerProgram.FORMAT_VERSION)
+		if (tag.getInt(KEY_VERSION) != ComputerProgram.FORMAT_VERSION)
 			return ComputerProgram.EMPTY;
 		try {
-			Reader reader = new Reader(singleNetwork);
+			Reader reader = new Reader();
 			ListTag entries = tag.getList(KEY_COMMANDS, Tag.TAG_COMPOUND);
 			List<Block> commands = reader.commands(entries, 1);
 			Map<Integer, CanvasPosition> positions = new HashMap<>();
@@ -85,7 +95,15 @@ final class ComputerProgramNbt {
 				stacks.add(new DetachedStack(new CanvasPosition(entry.getInt(KEY_X), entry.getInt(KEY_Y)),
 					reader.commands(entry.getList(KEY_COMMANDS, Tag.TAG_COMPOUND), 1)));
 			}
-			return new ComputerProgram(commands, positions, stacks);
+			ListTag detachedValues = tag.getList(KEY_DETACHED_VALUES, Tag.TAG_COMPOUND);
+			if (detachedValues.size() > ComputerProgram.MAX_BLOCKS)
+				throw new IllegalArgumentException("Too many detached values");
+			List<DetachedValue> values = new ArrayList<>(detachedValues.size());
+			for (int i = 0; i < detachedValues.size(); i++) {
+				CompoundTag entry = detachedValues.getCompound(i);
+				values.add(new DetachedValue(new CanvasPosition(entry.getInt(KEY_X), entry.getInt(KEY_Y)), reader.input(entry, 1)));
+			}
+			return new ComputerProgram(commands, positions, stacks, values);
 		} catch (IllegalArgumentException ignored) {
 			return ComputerProgram.EMPTY;
 		}
@@ -103,18 +121,8 @@ final class ComputerProgramNbt {
 		tag.putString(KEY_OP, block.op().key());
 		if (!block.inputs().isEmpty()) {
 			ListTag inputs = new ListTag();
-			for (Input input : block.inputs()) {
-				CompoundTag entry = new CompoundTag();
-				switch (input) {
-					case Literal literal -> {
-						entry.putString(KEY_LITERAL, literal.text());
-						entry.putString(KEY_TYPE, literal.type().key());
-					}
-					case Block reporter -> entry.put(KEY_BLOCK, writeBlock(reporter));
-					case EmptyInput ignored -> entry.putBoolean(KEY_EMPTY, true);
-				}
-				inputs.add(entry);
-			}
+			for (Input input : block.inputs())
+				inputs.add(writeInput(input));
 			tag.put(KEY_INPUTS, inputs);
 		}
 		if (!block.bodies().isEmpty()) {
@@ -126,13 +134,21 @@ final class ComputerProgramNbt {
 		return tag;
 	}
 
-	private static final class Reader {
-		private final boolean singleNetwork;
-		private int remaining = ComputerProgram.MAX_BLOCKS;
-
-		private Reader(boolean singleNetwork) {
-			this.singleNetwork = singleNetwork;
+	private static CompoundTag writeInput(Input input) {
+		CompoundTag entry = new CompoundTag();
+		switch (input) {
+			case Literal literal -> {
+				entry.putString(KEY_LITERAL, literal.text());
+				entry.putString(KEY_TYPE, literal.type().key());
+			}
+			case Block reporter -> entry.put(KEY_BLOCK, writeBlock(reporter));
+			case EmptyInput ignored -> entry.putBoolean(KEY_EMPTY, true);
 		}
+		return entry;
+	}
+
+	private static final class Reader {
+		private int remaining = ComputerProgram.MAX_BLOCKS;
 
 		private List<Block> commands(ListTag list, int depth) {
 			if (list.size() > remaining)
@@ -151,25 +167,11 @@ final class ComputerProgramNbt {
 				throw new IllegalArgumentException("Unknown computer op");
 
 			ListTag inputTags = tag.getList(KEY_INPUTS, Tag.TAG_COMPOUND);
-			boolean addStockSlot = singleNetwork && op.hasStockNetworkNumber();
-			if (!op.acceptsInputCount(inputTags.size() + (addStockSlot ? 1 : 0)))
+			if (!op.acceptsInputCount(inputTags.size()))
 				throw new IllegalArgumentException("Mismatched input count for " + op);
 			List<Input> inputs = new ArrayList<>(inputTags.size());
-			for (int i = 0; i < inputTags.size(); i++) {
-				CompoundTag entry = inputTags.getCompound(i);
-				if (entry.contains(KEY_BLOCK, Tag.TAG_COMPOUND)) {
-					inputs.add(block(entry.getCompound(KEY_BLOCK), depth + 1));
-				} else if (entry.getBoolean(KEY_EMPTY)) {
-					inputs.add(EmptyInput.INSTANCE);
-				} else if (entry.contains(KEY_TYPE, Tag.TAG_STRING) && entry.contains(KEY_LITERAL, Tag.TAG_STRING)) {
-					inputs.add(new Literal(entry.getString(KEY_LITERAL), DataType.byKey(entry.getString(KEY_TYPE))));
-				} else {
-					throw new IllegalArgumentException("Expected typed value, block or empty input");
-				}
-			}
-
-			if (addStockSlot)
-				inputs.add(new Literal("1", DataType.NUMBER));
+			for (int i = 0; i < inputTags.size(); i++)
+				inputs.add(input(inputTags.getCompound(i), depth + 1));
 
 			ListTag bodyTags = tag.getList(KEY_BODIES, Tag.TAG_LIST);
 			if (bodyTags.size() != op.bodyCount())
@@ -178,6 +180,16 @@ final class ComputerProgramNbt {
 			for (int i = 0; i < bodyTags.size(); i++)
 				bodies.add(commands(bodyTags.getList(i), depth + 1));
 			return new Block(op, inputs, bodies);
+		}
+
+		private Input input(CompoundTag entry, int depth) {
+			if (entry.contains(KEY_BLOCK, Tag.TAG_COMPOUND))
+				return block(entry.getCompound(KEY_BLOCK), depth);
+			if (entry.getBoolean(KEY_EMPTY))
+				return EmptyInput.INSTANCE;
+			if (entry.contains(KEY_TYPE, Tag.TAG_STRING) && entry.contains(KEY_LITERAL, Tag.TAG_STRING))
+				return new Literal(entry.getString(KEY_LITERAL), DataType.byKey(entry.getString(KEY_TYPE)));
+			throw new IllegalArgumentException("Expected typed value, block or empty input");
 		}
 	}
 }

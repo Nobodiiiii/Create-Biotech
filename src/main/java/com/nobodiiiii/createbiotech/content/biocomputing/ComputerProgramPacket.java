@@ -148,7 +148,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				variables.add(new Variable(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH),
 					ComponentSerialization.STREAM_CODEC.decode(buffer)));
 
-			int channelCount = ComputerProgramWire.readCount(buffer, Channel.VALUES.length + ComputerIO.MAX_WIRELESS_TRANSMITTERS);
+			int channelCount = ComputerProgramWire.readCount(buffer, Channel.VALUES.length);
 			List<ChannelState> channels = new ArrayList<>(channelCount);
 			for (int i = 0; i < channelCount; i++)
 				channels.add(new ChannelState(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH),

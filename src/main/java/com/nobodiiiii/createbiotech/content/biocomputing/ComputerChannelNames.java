@@ -27,11 +27,6 @@ final class ComputerChannelNames {
 		referenced.add(name);
 	}
 
-	void reserveLegacyNumbers() {
-		for (int i = 0; i < names.size(); i++)
-			reference(Integer.toString(i + 1));
-	}
-
 	int find(String name) {
 		return name.isEmpty() ? -1 : names.indexOf(name);
 	}
@@ -43,9 +38,6 @@ final class ComputerChannelNames {
 		// A renamed setter can keep its existing hardware slot. Never displace an unrelated binding.
 		for (int i = 0; i < names.size(); i++)
 			if (!names.get(i).isEmpty() && !referenced.contains(names.get(i)) && sameBinding.test(i))
-				return i;
-		for (int i = 0; i < names.size(); i++)
-			if (names.get(i).isEmpty() && name.equals(Integer.toString(i + 1)))
 				return i;
 		return names.indexOf("");
 	}
@@ -65,14 +57,23 @@ final class ComputerChannelNames {
 		return tag;
 	}
 
-	void load(ListTag tag, int boundSlots) {
+	boolean hasName(int slot) {
+		return !names.get(slot).isEmpty();
+	}
+
+	void load(ListTag tag) {
+		Set<String> seen = new HashSet<>();
 		for (int i = 0; i < names.size(); i++) {
-			String name = tag.getString(i);
-			if ((boundSlots & (1 << i)) == 0)
+			String name = tag.getString(i).strip();
+			if (name.length() > ComputerRuntime.MAX_VALUE_LENGTH || !seen.add(name))
 				name = "";
-			else if (name.isBlank() || name.length() > ComputerRuntime.MAX_VALUE_LENGTH)
-				name = Integer.toString(i + 1);
 			names.set(i, name);
 		}
+	}
+
+	void retainBound(int boundSlots) {
+		for (int i = 0; i < names.size(); i++)
+			if ((boundSlots & (1 << i)) == 0)
+				names.set(i, "");
 	}
 }

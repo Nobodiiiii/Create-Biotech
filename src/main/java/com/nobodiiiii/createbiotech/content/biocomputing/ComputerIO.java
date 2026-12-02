@@ -12,11 +12,10 @@ public interface ComputerIO {
 	int STOCK_NETWORK_SLOTS = 4;
 	int INPUT_SLOTS = 8;
 	int OUTPUT_LINES = 8;
-	int MAX_WIRELESS_TRANSMITTERS = 4;
 
-	int readRedstone(RedstoneFrequency frequency);
+	int readRedstone(Channel channel);
 
-	boolean writeRedstone(RedstoneFrequency frequency, int power, int pulseTicks);
+	void writeRedstone(Channel channel, int power, int pulseTicks);
 
 	void tuneRedstone(Channel channel, FrequencyPair frequency);
 
@@ -55,16 +54,14 @@ public interface ComputerIO {
 
 	long gameTick();
 
-	sealed interface RedstoneFrequency permits Channel, FrequencyPair {}
-
-	record FrequencyPair(String first, String second) implements RedstoneFrequency {
+	record FrequencyPair(String first, String second) {
 		public boolean isEmpty() { return first.isEmpty() && second.isEmpty(); }
 	}
 
 	record OrderEntry(String item, long count) {}
 
 	/** Physical slots for the computer's four named Redstone Link frequency pairs. */
-	enum Channel implements RedstoneFrequency {
+	enum Channel {
 		ONE, TWO, THREE, FOUR;
 
 		public static final Channel[] VALUES = values();

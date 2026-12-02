@@ -1,7 +1,13 @@
 package com.nobodiiiii.createbiotech.content.biocomputing.client;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.BitSet;
+
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -15,9 +21,10 @@ import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Re
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
 
 /** Stretches the centers of the shared grayscale sprites and tints them when drawn. */
-final class ScratchBlockArt {
+public final class ScratchBlockArt {
 	private static final ResourceLocation TEXTURE = CreateBiotech.asResource("textures/gui/biocomputing/scratch_blocks.png");
 	private static final int TEXTURE_WIDTH = 512;
 	private static final int TEXTURE_HEIGHT = 256;
@@ -31,6 +38,7 @@ final class ScratchBlockArt {
 	private static final int VALUE_SLICE_X = 15;
 	private static final int VALUE_SLICE_Y = 7;
 	private static final int UNSLICED = -1;
+	@Nullable private static volatile HitMask hitMask;
 
 	enum Outline {
 		NONE(0), ACTIVE(0xffc9ab74), PROBLEM(0xffff5555), MISMATCH(0xffffc084);
@@ -84,6 +92,58 @@ final class ScratchBlockArt {
 
 	private ScratchBlockArt() {}
 
+	public static void reloadHitMask(ResourceManager resources) {
+		try (InputStream stream = resources.open(TEXTURE); NativeImage image = NativeImage.read(stream)) {
+			int width = image.getWidth(), height = image.getHeight();
+			// Only the upper half contains the filled sprites. The overlay shares their UV layout.
+			BitSet[] rows = new BitSet[Math.ceilDiv(height, 2)];
+			for (int y = 0; y < rows.length; y++) {
+				BitSet row = new BitSet(width);
+				for (int x = 0; x < width; x++)
+					if ((image.getPixelRGBA(x, y) >>> 24) != 0)
+						row.set(x);
+				rows[y] = row;
+			}
+			hitMask = new HitMask(width, height, rows);
+		} catch (IOException | RuntimeException unavailable) {
+			hitMask = null;
+		}
+	}
+
+	static boolean intersects(Rect area, Rect painted, Region region) {
+		if (area.width() <= 0 || area.height() <= 0 || painted.width() <= 0 || painted.height() <= 0
+			|| !area.intersects(painted))
+			return false;
+		HitMask mask = hitMask;
+		if (mask == null)
+			return true;
+		Slice[] columns = region.x.slices(painted.x(), painted.width());
+		for (Slice row : region.y.slices(painted.y(), painted.height())) {
+			Texels ys = row.texels(area.y(), area.bottom(), mask.height, TEXTURE_HEIGHT);
+			if (ys == null)
+				continue;
+			for (Slice column : columns) {
+				Texels xs = column.texels(area.x(), area.right(), mask.width, TEXTURE_WIDTH);
+				if (xs != null && mask.containsPixel(xs, ys))
+					return true;
+			}
+		}
+		return false;
+	}
+
+	private record HitMask(int width, int height, BitSet[] rows) {
+		boolean containsPixel(Texels xs, Texels ys) {
+			for (int y = ys.start; y < ys.end; y++) {
+				int x = rows[y].nextSetBit(xs.start);
+				if (x >= 0 && x < xs.end)
+					return true;
+			}
+			return false;
+		}
+	}
+
+	private record Texels(int start, int end) {}
+
 	static int tint(Category category) {
 		return switch (category) {
 			case FLOW -> 0xffac8750;
@@ -105,12 +165,19 @@ final class ScratchBlockArt {
 		drawTinted(graphics, bounds, shape.region, tint, outline);
 	}
 
+	static void drawOutline(GuiGraphics graphics, Rect bounds, Region region, int tint) {
+		drawTinted(graphics, bounds, region, 0, tint);
+	}
+
 	static void drawTinted(GuiGraphics graphics, Rect bounds, Region region, int tint, int outline) {
+		if (bounds.width() <= 0 || bounds.height() <= 0 || (tint == 0 && outline == 0))
+			return;
 		Slice[] columns = region.x.slices(bounds.x(), bounds.width());
 		Slice[] rows = region.y.slices(bounds.y(), bounds.height());
 		Matrix4f pose = graphics.pose().last().pose();
 		BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-		addSlices(buffer, pose, columns, rows, 0, tint);
+		if (tint != 0)
+			addSlices(buffer, pose, columns, rows, 0, tint);
 		if (outline != 0)
 			addSlices(buffer, pose, columns, rows, OUTLINE_V, outline);
 		RenderSystem.setShaderTexture(0, TEXTURE);
@@ -141,7 +208,22 @@ final class ScratchBlockArt {
 		}
 	}
 
-	private record Slice(int start, int end, int textureStart, int textureEnd) {}
+	private record Slice(int start, int end, int textureStart, int textureEnd) {
+		@Nullable
+		Texels texels(int from, int to, int imageSize, int atlasSize) {
+			int left = Math.max(start, from), right = Math.min(end, to);
+			if (left >= right || textureStart >= textureEnd)
+				return null;
+			// Map the clipped, half-open screen interval through this quad's UVs to the actual pack resolution.
+			long length = (long) end - start;
+			long base = textureStart * length;
+			int span = textureEnd - textureStart;
+			long denominator = length * atlasSize;
+			long first = (base + ((long) left - start) * span) * imageSize;
+			long limit = (base + ((long) right - start) * span) * imageSize;
+			return new Texels((int) (first / denominator), (int) Math.ceilDiv(limit, denominator));
+		}
+	}
 
 	private static void addSlices(BufferBuilder buffer, Matrix4f pose, Slice[] columns, Slice[] rows, int offsetV, int tint) {
 		for (Slice row : rows) {

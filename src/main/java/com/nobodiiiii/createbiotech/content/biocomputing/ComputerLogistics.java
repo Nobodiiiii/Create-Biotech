@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.IntPredicate;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -191,13 +192,11 @@ final class ComputerLogistics {
 		return tag;
 	}
 
-	void load(CompoundTag tag) {
+	void load(CompoundTag tag, IntPredicate hasName) {
 		for (int slot = 0; slot < networks.length; slot++) {
 			String key = "Network" + (slot + 1);
-			networks[slot] = tag.hasUUID(key) ? tag.getUUID(key) : null;
+			networks[slot] = hasName.test(slot) && tag.hasUUID(key) ? tag.getUUID(key) : null;
 		}
-		if (networks[0] == null && tag.hasUUID("Network"))
-			networks[0] = tag.getUUID("Network");
 		operator = tag.hasUUID("Operator") ? tag.getUUID("Operator") : null;
 		nextOrderTick = tag.getLong("NextOrderTick");
 	}

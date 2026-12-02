@@ -32,8 +32,6 @@ final class ScratchNameDropdown {
 		int height = rows * ROW_HEIGHT + 2;
 		bounds = new Rect(anchor.x(), anchor.y(), anchor.width(), height);
 		selected = Math.max(0, names.indexOf(control.point().field().selection()));
-		if (control.point().field().isChannel() && control.point().field().value instanceof ScratchDraft.Tile)
-			selected = 0;
 		scroll(selected - rows + 1);
 	}
 

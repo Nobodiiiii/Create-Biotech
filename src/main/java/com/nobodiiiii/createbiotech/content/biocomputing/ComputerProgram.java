@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.content.biocomputing;
 
 import static com.nobodiiiii.createbiotech.content.biocomputing.ComputerLibrary.*;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -13,18 +14,17 @@ import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
-/** The standalone computer's startup script and its inline value blocks. */
+/** The executable scripts and disconnected blocks in a computer's workspace. */
 public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition> declarationPositions,
-	List<DetachedStack> detachedStacks) {
+	List<DetachedStack> detachedStacks, List<DetachedValue> detachedValues) {
 
 	static final int FORMAT_VERSION = 6;
-	static final int SINGLE_NETWORK_VERSION = 4;
 	public static final int MAX_BLOCKS = 128;
 	public static final int MAX_DEPTH = 10;
 	public static final int MAX_LITERAL_LENGTH = 48;
 	public static final int MAX_COLLECTION_ROWS = 8;
 	private static final String DEFAULT_NUMBER = "0";
-	public static final ComputerProgram EMPTY = new ComputerProgram(List.of());
+	public static final ComputerProgram EMPTY = new ComputerProgram(List.of(), Map.of(), List.of(), List.of());
 
 	public record CanvasPosition(int x, int y) {}
 
@@ -42,18 +42,22 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		}
 	}
 
-	public ComputerProgram(List<Block> commands) {
-		this(commands, Map.of());
-	}
-
-	public ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition> declarationPositions) {
-		this(commands, declarationPositions, List.of());
+	public record DetachedValue(CanvasPosition position, Input value) {
+		public DetachedValue {
+			Objects.requireNonNull(position);
+			Objects.requireNonNull(value);
+			if (value == EmptyInput.INSTANCE || value instanceof Block block && block.op().shape() == Shape.COMMAND)
+				throw new IllegalArgumentException("A detached value requires a literal or reporter");
+		}
 	}
 
 	public ComputerProgram {
 		commands = List.copyOf(commands);
 		declarationPositions = Map.copyOf(declarationPositions);
 		detachedStacks = List.copyOf(detachedStacks);
+		detachedValues = List.copyOf(detachedValues);
+		if (detachedValues.size() > MAX_BLOCKS)
+			throw new IllegalArgumentException("Too many detached values");
 		for (int index : declarationPositions.keySet())
 			if (index < 0 || index >= commands.size() || !commands.get(index).op().isDeclaration())
 				throw new IllegalArgumentException("Only root declarations have canvas positions");
@@ -65,6 +69,15 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		for (DetachedStack stack : detachedStacks)
 			for (Block command : stack.commands())
 				remaining = count(command, 1, remaining);
+		for (DetachedValue value : detachedValues) {
+			if (value.value() instanceof Block reporter)
+				remaining = count(reporter, 1, remaining);
+			else if (value.value() instanceof Literal literal && literal.type() == DataType.ITEM) {
+				if (remaining == 0)
+					throw new IllegalArgumentException("Computer program exceeds its block limit");
+				remaining--;
+			}
+		}
 	}
 
 	Set<UUID> stockFrequencies() {
@@ -72,16 +85,23 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		collectStockFrequencies(commands, frequencies);
 		for (DetachedStack stack : detachedStacks)
 			collectStockFrequencies(stack.commands(), frequencies);
+		for (DetachedValue value : detachedValues)
+			collectStockLink(value.value(), frequencies);
 		return frequencies;
 	}
 
 	private static void collectStockFrequencies(List<Block> commands, Set<UUID> frequencies) {
 		for (Block block : commands) {
-			if (block.op() == Op.SET_STOCK_FREQUENCY && block.inputs().get(1) instanceof Literal link && !link.text().isEmpty())
-				frequencies.add(UUID.fromString(link.text()));
+			if (block.op() == Op.SET_STOCK_FREQUENCY)
+				collectStockLink(block.inputs().get(1), frequencies);
 			for (List<Block> body : block.bodies())
 				collectStockFrequencies(body, frequencies);
 		}
+	}
+
+	private static void collectStockLink(Input input, Set<UUID> frequencies) {
+		if (input instanceof Literal link && link.type() == DataType.STOCK_LINK && !link.text().isEmpty())
+			frequencies.add(UUID.fromString(link.text()));
 	}
 
 	public boolean hasEmptyInputs() {
@@ -164,11 +184,6 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 			if (text == null || type == null || text.length() > type.maxLength() || !type.isValid(text))
 				throw new IllegalArgumentException("Computer literal is invalid or too long");
 		}
-
-		String evaluatedText() {
-			// Older programs stored the numeric zero preset as an empty string.
-			return type == DataType.NUMBER && text.isEmpty() ? DEFAULT_NUMBER : text;
-		}
 	}
 
 	public record Block(Op op, List<Input> inputs, List<List<Block>> bodies) implements Input {
@@ -178,20 +193,30 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 			bodies = bodies.stream().map(List::copyOf).toList();
 			if (!op.acceptsInputCount(inputs.size()) || bodies.size() != op.bodyCount())
 				throw new IllegalArgumentException("Incorrect inputs or bodies for " + op);
-			inputs = List.copyOf(inputs);
 			for (int i = 0; i < inputs.size(); i++) {
 				Input input = inputs.get(i);
-				boolean stockLinkSlot = op.slot(i).socket() == Socket.STOCK_LINK;
+				if (input == EmptyInput.INSTANCE)
+					continue;
+				Socket socket = op.slot(i).socket();
+				boolean channelName = input instanceof Literal name && name.type() == DataType.CHANNEL_NAME;
+				if ((socket == Socket.CHANNEL) != channelName)
+					throw new IllegalArgumentException("A channel reference requires a selected name");
+				if ((socket == Socket.FIXED_NAME || socket == Socket.CHANNEL_LABEL || socket == Socket.VARIABLE_NAME
+					|| op == Op.DEFINE_PROCEDURE || op == Op.ON_BROADCAST || op == Op.CALL_PROCEDURE || op == Op.BROADCAST)
+					&& !(input instanceof Literal))
+					throw new IllegalArgumentException("A declaration or variable name requires a literal");
+				boolean stockLinkSlot = socket == Socket.STOCK_LINK;
 				boolean sampledLink = input instanceof Literal literal && literal.type() == DataType.STOCK_LINK;
-				if (input != EmptyInput.INSTANCE && stockLinkSlot != sampledLink)
+				if (stockLinkSlot != sampledLink)
 					throw new IllegalArgumentException("A stock frequency requires a sampled Stock Link");
-				if (input instanceof Block reporter) {
-					if (op.slot(i).isFixedName())
-						throw new IllegalArgumentException("A variable name requires a literal");
-					if (reporter.op().shape() == Shape.COMMAND)
-						throw new IllegalArgumentException("A value slot requires a value for " + op);
+				if (input instanceof Literal label && op.slot(i).storesAsText(label.type())) {
+					inputs = new ArrayList<>(inputs);
+					inputs.set(i, new Literal(label.text(), DataType.TEXT));
 				}
+				if (input instanceof Block reporter && reporter.op().shape() == Shape.COMMAND)
+					throw new IllegalArgumentException("A value slot requires a value for " + op);
 			}
+			inputs = List.copyOf(inputs);
 			for (List<Block> body : bodies)
 				body.forEach(ComputerProgram::requireCommand);
 		}
@@ -252,7 +277,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 
 		public boolean isValid(String text) {
 			return switch (this) {
-				case NUMBER -> text.isEmpty() || isNumber(text);
+				case NUMBER -> !text.isEmpty() && isNumber(text);
 				case BOOLEAN -> text.equals("true") || text.equals("false");
 				case TEXT, ITEM, CHANNEL_NAME -> true;
 				case STOCK_LINK -> {
@@ -295,6 +320,10 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 	}
 
 	public record Slot(Socket socket, @Nullable String initial, DataType dataType) {
+		public boolean storesAsText(DataType type) {
+			return socket == Socket.CHANNEL_LABEL && (type == DataType.ITEM || type == DataType.BOOLEAN);
+		}
+
 		public boolean isFixedName() {
 			return socket == Socket.FIXED_NAME;
 		}
@@ -403,7 +432,6 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		PACK_BITS(SIGNAL, Category.REDSTONE, Shape.REPORTER, condition(), condition(), condition(), condition()),
 		UNPACK_BIT(SIGNAL, Category.REDSTONE, Shape.BOOLEAN, value("0"), value("1")),
 		BIND_FREQUENCY(Category.REDSTONE, 0, channelLabel(), collection(Socket.LIST)),
-		TUNE_FREQUENCY(SIGNAL, Category.REDSTONE, 0, channelLabel(), collection(Socket.LIST)),
 
 		WHEN_INPUT_CHANGED(TIMING, Category.DISPLAY, 1, slot()),
 		READ_INPUT(Category.DISPLAY, Shape.REPORTER, slot()),
@@ -471,10 +499,10 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		}
 
 		public boolean isFrequencyBinding() {
-			return this == BIND_FREQUENCY || this == TUNE_FREQUENCY;
+			return this == BIND_FREQUENCY;
 		}
 
-		boolean hasStockNetworkNumber() {
+		boolean hasStockNetworkInput() {
 			return switch (this) {
 				case STOCK_COUNT, HAS_STOCK, STOCK_TOTAL, STOCK_TYPES, ORDER_ITEM, ORDER_BATCH -> true;
 				default -> false;
@@ -526,7 +554,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		private static Slot variable() { return variableName(Socket.VARIABLE_NAME); }
 		private static Slot fixedName() { return variableName(Socket.FIXED_NAME); }
 		private static Slot channel() { return new Slot(Socket.CHANNEL, null, DataType.CHANNEL_NAME); }
-		private static Slot channelLabel() { return new Slot(Socket.CHANNEL_LABEL, null, DataType.TEXT); }
+		private static Slot channelLabel() { return new Slot(Socket.CHANNEL_LABEL, "1", DataType.NUMBER); }
 		private static Slot slot() { return variableName(Socket.SLOT); }
 		private static Slot collection(Socket socket) { return new Slot(socket, null, DataType.TEXT); }
 		private static Slot listReference() { return variableName(Socket.LIST_REFERENCE); }

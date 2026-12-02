@@ -24,9 +24,10 @@ sealed interface ComputerValue permits ComputerValue.Scalar, ComputerValue.ListV
 
 	record Scalar(String text, DataType type, List<ComputerText.Part> displayParts) implements ComputerValue {
 		private static final Bounds BOUNDS = new Bounds(1, 0);
-		private static final Pattern NUMERAL = Pattern.compile(
-			"([+-]?(?:(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)"
-				+ "(\\s*[%°\\p{L}][%°\\p{L}0-9/²³]*)?");
+		private static final String NUMBER = "[+-]?(?:(?:[0-9]{1,3}(?:,[0-9]{3})+(?![0-9])|[0-9]+)"
+			+ "(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?";
+		private static final Pattern NUMBER_IN_TEXT = Pattern.compile(NUMBER);
+		private static final Pattern NUMBER_WITH_UNIT = Pattern.compile("(" + NUMBER + ")(\\s*[%°\\p{L}][%°\\p{L}0-9/²³]*)?");
 
 		Scalar(String text) {
 			this(text, DataType.TEXT);
@@ -44,10 +45,24 @@ sealed interface ComputerValue permits ComputerValue.Scalar, ComputerValue.ListV
 		@Override public Bounds bounds() { return BOUNDS; }
 
 		static double parseNumber(String text, boolean allowUnit) {
-			var match = NUMERAL.matcher(text.strip());
+			var match = NUMBER_WITH_UNIT.matcher(text.strip());
 			if (!match.matches() || (!allowUnit && match.group(2) != null))
 				return Double.NaN;
-			double value = Double.parseDouble(match.group(1).replace(",", ""));
+			return parseFinite(match.group(1));
+		}
+
+		static double extractNumber(String text) {
+			var numbers = NUMBER_IN_TEXT.matcher(text);
+			while (numbers.find()) {
+				double value = parseFinite(numbers.group());
+				if (Double.isFinite(value))
+					return value;
+			}
+			return 0;
+		}
+
+		private static double parseFinite(String number) {
+			double value = Double.parseDouble(number.replace(",", ""));
 			return Double.isFinite(value) ? value : Double.NaN;
 		}
 	}

@@ -39,10 +39,4 @@ public final class ComputerDisplaySource extends DisplaySource {
 			components.add(lines.get(i).copy());
 		return components;
 	}
-
-	@Override
-	public boolean shouldPassiveReset() {
-		// The computer publishes changed output and handles refresh requests from scripts.
-		return false;
-	}
 }

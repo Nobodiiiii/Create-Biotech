@@ -16,13 +16,12 @@ import net.minecraft.util.FastColor;
 
 final class ScratchPanelArt {
 	private static final ResourceLocation WIDGETS = CreateBiotech.asResource("textures/gui/biocomputing/editor_widgets.png");
-	private static final ResourceLocation BACKGROUNDS = CreateBiotech.asResource("textures/gui/biocomputing/editor_backgrounds.png");
+	private static final ResourceLocation FRAME = CreateBiotech.asResource("biocomputing/editor_frame");
+	private static final ResourceLocation PALETTE = CreateBiotech.asResource("biocomputing/palette");
+	private static final ResourceLocation WORKSPACE = CreateBiotech.asResource("biocomputing/workspace");
+	private static final ResourceLocation CONSOLE = CreateBiotech.asResource("biocomputing/console");
 	private static final int WIDGETS_WIDTH = 128;
 	private static final int WIDGETS_HEIGHT = 32;
-	static final int BACKGROUND_WIDTH = 486;
-	static final int BACKGROUND_HEIGHT = 302;
-	private static final int FRAME_WIDTH = BACKGROUND_WIDTH + 2;
-	private static final int FRAME_HEIGHT = BACKGROUND_HEIGHT + 2;
 	static final int SYMBOL_SIZE = 12;
 	static final int LABEL_COLOR = 0xfff2ecdf;
 
@@ -59,12 +58,25 @@ final class ScratchPanelArt {
 
 	private ScratchPanelArt() {}
 
-	static void background(GuiGraphics graphics, int x, int y, boolean inventory) {
+	static void background(GuiGraphics graphics, Rect frame, Rect palette, Rect workspace, Rect console) {
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
-		graphics.blit(BACKGROUNDS, x, y, 0, inventory ? FRAME_HEIGHT : 0, FRAME_WIDTH, FRAME_HEIGHT,
-			FRAME_WIDTH, 2 * FRAME_HEIGHT);
+		// The frame sprite includes a two-pixel drop shadow beyond the panel bounds.
+		graphics.blitSprite(FRAME, frame.x(), frame.y(), frame.width() + 2, frame.height() + 2);
+		graphics.blitSprite(PALETTE, palette.x(), palette.y(), palette.width(), palette.height());
+		graphics.blitSprite(WORKSPACE, workspace.x(), workspace.y(), workspace.width(), workspace.height());
+		graphics.blitSprite(CONSOLE, console.x(), console.y(), console.width(), console.height());
 		RenderSystem.disableBlend();
+	}
+
+	static void resizeGrip(GuiGraphics graphics, Rect area, boolean hovered) {
+		for (int i = 0; i < 3; i++) {
+			for (int j = 0; j <= i; j++) {
+				int x = area.right() - 4 - 3 * j;
+				int y = area.bottom() - 4 - 3 * (i - j);
+				graphics.fill(x, y, x + 2, y + 2, hovered ? 0xff58442d : 0xff787672);
+			}
+		}
 	}
 
 	static void recess(GuiGraphics graphics, Rect area, int color, int lip) {
@@ -104,26 +116,44 @@ final class ScratchPanelArt {
 		private final Symbol symbol;
 		private final boolean iconOnly;
 		private final int mark;
+		Rect panelBounds;
+		private float drawScale = 1;
 		boolean selected;
 
-		PanelButton(Rect area, Component label, Symbol symbol, boolean iconOnly, Runnable action) {
-			this(area, label, symbol, iconOnly, 0, action);
+		PanelButton(int width, int height, Component label, Symbol symbol, boolean iconOnly, Runnable action) {
+			this(width, height, label, symbol, iconOnly, 0, action);
 		}
 
-		PanelButton(Rect area, Component label, int mark, Runnable action) {
-			this(area, label, null, false, mark, action);
+		PanelButton(int width, int height, Component label, int mark, Runnable action) {
+			this(width, height, label, null, false, mark, action);
 		}
 
-		private PanelButton(Rect area, Component label, @Nullable Symbol symbol, boolean iconOnly, int mark, Runnable action) {
-			super(area.x(), area.y(), area.width(), area.height(), label, ignored -> action.run(), DEFAULT_NARRATION);
+		private PanelButton(int width, int height, Component label, @Nullable Symbol symbol, boolean iconOnly, int mark, Runnable action) {
+			super(0, 0, width, height, label, ignored -> action.run(), DEFAULT_NARRATION);
+			this.panelBounds = new Rect(0, 0, width, height);
 			this.symbol = symbol;
 			this.iconOnly = iconOnly;
 			this.mark = mark;
 		}
 
+		void setScreenBounds(Rect bounds, float scale) {
+			setRectangle(bounds.width(), bounds.height(), bounds.x(), bounds.y());
+			drawScale = scale;
+		}
+
 		@Override
 		protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-			Rect area = new Rect(getX(), getY(), getWidth(), getHeight());
+			// Screen-space bounds drive the standard button's hover, focus, click and tooltip handling.
+			graphics.pose().pushPose();
+			float x = getX() + (getWidth() - panelBounds.width() * drawScale) / 2;
+			float y = getY() + (getHeight() - panelBounds.height() * drawScale) / 2;
+			graphics.pose().translate(x, y, 0);
+			graphics.pose().scale(drawScale, drawScale, 1);
+			drawButton(graphics, new Rect(0, 0, panelBounds.width(), panelBounds.height()));
+			graphics.pose().popPose();
+		}
+
+		private void drawButton(GuiGraphics graphics, Rect area) {
 			Finish finish;
 			if (!active)
 				finish = DISABLED;

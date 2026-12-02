@@ -25,7 +25,7 @@ public final class ComputerDisplayTarget extends DisplayTarget {
 		ComputerBlockEntity computer = resolveComputer(context.level(), context.getTargetPos());
 		if (computer == null || line < 0 || line >= ComputerIO.INPUT_SLOTS)
 			return;
-		// The selected port receives the whole message, even when another link reserves the next legacy slot.
+		// The selected port receives the whole message, even when another link reserves the next single-line slot.
 		// Create sends DisplaySource.EMPTY (one blank component) when a source has no rows.
 		computer.receiveInputPort(line, ComputerInputPort.receive(context.getSourcePos(), text == DisplaySource.EMPTY ? List.of() : text));
 		boolean singleLine = context.blockEntity().activeSource instanceof SingleLineDisplaySource;

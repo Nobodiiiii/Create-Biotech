@@ -2,13 +2,18 @@ package com.nobodiiiii.createbiotech.content.biocomputing.client;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import org.jetbrains.annotations.Nullable;
@@ -18,6 +23,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedStack;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedValue;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.EmptyInput;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Input;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Literal;
@@ -26,6 +32,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Shape;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Slot;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Socket;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Snapshot;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Placed;
 
 final class ScratchDraft {
 	private static final int MAX_HISTORY = 24;
@@ -33,8 +40,8 @@ final class ScratchDraft {
 	final List<Tile> commands = new ArrayList<>();
 	final List<CanvasStack> detachedStacks = new ArrayList<>();
 	final List<LooseData> looseData = new ArrayList<>();
-	private final Deque<History> undoStack = new ArrayDeque<>();
-	private final Deque<History> redoStack = new ArrayDeque<>();
+	private final Deque<ComputerProgram> undoStack = new ArrayDeque<>();
+	private final Deque<ComputerProgram> redoStack = new ArrayDeque<>();
 	private ComputerProgram savedBaseline;
 	private long revision;
 	private long dirtyCheckRevision = -1;
@@ -45,7 +52,7 @@ final class ScratchDraft {
 	private long indexedRevision = -1;
 
 	ScratchDraft(ComputerProgram program) {
-		loadCommands(program);
+		load(program);
 		savedBaseline = program;
 	}
 
@@ -56,7 +63,8 @@ final class ScratchDraft {
 				if (commands.get(i).position != null)
 					positions.put(i, commands.get(i).position);
 			cachedSnapshot = new ComputerProgram(commands.stream().map(Tile::snapshot).toList(), positions,
-				detachedStacks.stream().map(CanvasStack::snapshot).toList());
+				detachedStacks.stream().map(CanvasStack::snapshot).toList(),
+				looseData.stream().map(LooseData::snapshot).toList());
 			snapshotRevision = revision;
 		}
 		return cachedSnapshot;
@@ -84,7 +92,7 @@ final class ScratchDraft {
 		return executionIndex < indexedBlocks.size() ? indexedBlocks.get(executionIndex) : null;
 	}
 
-	// Match the interpreter's pre-order, including older programs with interleaved declarations.
+	// Match the interpreter's pre-order for diagnostics.
 	private void indexBlock(Tile tile) {
 		indexedBlocks.add(tile);
 		for (Field field : tile.fields)
@@ -108,7 +116,7 @@ final class ScratchDraft {
 	}
 
 	private void recordUndo() {
-		History before = history();
+		ComputerProgram before = snapshot();
 		if (!before.equals(undoStack.peek())) {
 			undoStack.push(before);
 			while (undoStack.size() > MAX_HISTORY)
@@ -120,7 +128,7 @@ final class ScratchDraft {
 	boolean undo() {
 		if (undoStack.isEmpty())
 			return false;
-		redoStack.push(history());
+		redoStack.push(snapshot());
 		load(undoStack.pop());
 		return true;
 	}
@@ -128,7 +136,7 @@ final class ScratchDraft {
 	boolean redo() {
 		if (redoStack.isEmpty())
 			return false;
-		undoStack.push(history());
+		undoStack.push(snapshot());
 		load(redoStack.pop());
 		return true;
 	}
@@ -137,23 +145,187 @@ final class ScratchDraft {
 		if (snapshot().equals(program))
 			return;
 		recordUndo();
-		load(new History(program, List.of()));
+		load(program);
 	}
 
 	void remove(Location location) {
-		DeclarationName before = DeclarationName.at(location);
+		removeLocations(List.of(location));
+	}
+
+	void removeDragged(Location from) {
+		if (!(from instanceof StackPoint point) || point.declarations) {
+			remove(from);
+			return;
+		}
+		List<Location> tail = new ArrayList<>();
+		for (int i = point.index; i < point.stack.size(); i++)
+			if (!point.stack.get(i).op.isDeclaration())
+				tail.add(new StackPoint(point.owner, point.stack, i, point.depth, false));
+		removeLocations(tail);
+	}
+
+	boolean deleteSelection(List<Placed> selected) {
+		List<Location> locations = selectionRoots(selected).stream().map(Placed::location).toList();
+		if (locations.isEmpty())
+			return false;
+		removeLocations(locations);
+		return true;
+	}
+
+	private void removeLocations(List<Location> locations) {
+		var names = new LinkedHashSet<DeclarationName>();
+		for (Location location : locations) {
+			if (location instanceof StackPoint point) {
+				point.stack.get(point.index).commandsInStack().forEach(tile -> {
+					String name = tile.declaredName();
+					if (!name.isEmpty())
+						names.add(new DeclarationName(tile, name));
+				});
+			} else {
+				DeclarationName name = DeclarationName.at(location);
+				if (name != null)
+					names.add(name);
+			}
+		}
 		recordUndo();
-		location.remove();
-		discardEmptyStack(location);
-		followNameChange(before);
+		// Remove stack entries from the end to keep every recorded index valid.
+		locations.stream().sorted(Comparator.comparingInt((Location location) ->
+			location instanceof StackPoint point ? point.index : -1).reversed()).forEach(Location::remove);
+		detachedStacks.removeIf(stack -> stack.tiles.isEmpty());
+		names.forEach(this::followNameChange);
 		revision++;
 	}
 
+	private static List<Placed> selectionRoots(List<Placed> selected) {
+		Set<Tile> covered = new HashSet<>();
+		for (Placed spot : selected)
+			if (spot.element() instanceof Tile tile)
+				tile.collectTiles(covered);
+		Set<Element> seen = new HashSet<>();
+		return selected.stream().filter(spot -> !covered.contains(spot.location().owner()) && seen.add(spot.element())).toList();
+	}
+
+	Optional<ComputerProgram> selectionProgram(List<Placed> selected) {
+		List<Placed> roots = selectionRoots(selected);
+		if (roots.isEmpty())
+			return Optional.empty();
+		int left = roots.stream().mapToInt(spot -> spot.bounds().x()).min().orElseThrow();
+		int top = roots.stream().mapToInt(spot -> spot.bounds().y()).min().orElseThrow();
+		Map<Element, CanvasPosition> positions = new IdentityHashMap<>();
+		List<Block> declarations = new ArrayList<>();
+		Map<Integer, CanvasPosition> hats = new HashMap<>();
+		List<DetachedStack> stacks = new ArrayList<>();
+		List<DetachedValue> values = new ArrayList<>();
+		Set<List<Tile>> seenStacks = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (Placed spot : roots) {
+			long dx = (long) spot.bounds().x() - left, dy = (long) spot.bounds().y() - top;
+			if (dx > Integer.MAX_VALUE || dy > Integer.MAX_VALUE)
+				return Optional.empty();
+			positions.put(spot.element(), new CanvasPosition((int) dx, (int) dy));
+		}
+		// Preserve program order when two selected declarations have the same canvas height.
+		for (Tile tile : commands) {
+			CanvasPosition pos = positions.get(tile);
+			if (tile.op.isDeclaration() && pos != null) {
+				hats.put(declarations.size(), pos);
+				declarations.add(tile.snapshot());
+			}
+		}
+		for (Placed spot : roots) {
+			Element element = spot.element();
+			CanvasPosition pos = positions.get(element);
+			if (spot.location() instanceof StackPoint point) {
+				if (!point.declarations && seenStacks.add(point.stack))
+					copySelectedRuns(point.stack, positions, stacks);
+			} else {
+				if (values.size() >= ComputerProgram.MAX_BLOCKS)
+					return Optional.empty();
+				values.add(new DetachedValue(pos, element.snapshot()));
+			}
+		}
+		return Optional.of(new ComputerProgram(declarations, hats, stacks, values));
+	}
+
+	private static void copySelectedRuns(List<Tile> stack, Map<Element, CanvasPosition> selected, List<DetachedStack> result) {
+		CanvasPosition start = null;
+		List<Block> run = new ArrayList<>();
+		for (Tile tile : stack) {
+			if (tile.op.isDeclaration())
+				continue; // Hats in the root list are drawn separately from the startup stack.
+			CanvasPosition pos = selected.get(tile);
+			if (pos != null) {
+				if (start == null)
+					start = pos;
+				run.add(tile.snapshot());
+			} else if (start != null) {
+				result.add(new DetachedStack(start, run));
+				run.clear();
+				start = null;
+			}
+		}
+		if (start != null)
+			result.add(new DetachedStack(start, run));
+	}
+
+	boolean canPasteSelection(ComputerProgram selection) {
+		return fitsSelection(new ScratchDraft(selection));
+	}
+
+	private boolean fitsSelection(ScratchDraft selection) {
+		return !(selection.commands.isEmpty() && selection.detachedStacks.isEmpty() && selection.looseData.isEmpty())
+			&& selection.commands.stream().allMatch(tile -> tile.op.isDeclaration() && tile.position != null)
+			&& looseData.size() + selection.looseData.size() <= ComputerProgram.MAX_BLOCKS
+			&& blockCount() + selection.blockCount() <= ComputerProgram.MAX_BLOCKS;
+	}
+
+	List<Element> pasteSelection(ComputerProgram selection, int x, int y, Map<Tile, CanvasPosition> currentDeclarationPositions) {
+		ScratchDraft incoming = new ScratchDraft(selection);
+		if (!fitsSelection(incoming))
+			return List.of();
+		List<CanvasStack> stacks = new ArrayList<>();
+		List<LooseData> values = new ArrayList<>();
+		try {
+			for (Tile hat : incoming.commands)
+				hat.position = translate(hat.position, x, y);
+			for (CanvasStack stack : incoming.detachedStacks)
+				stacks.add(new CanvasStack(translate(stack.position, x, y), stack.tiles));
+			for (LooseData value : incoming.looseData)
+				values.add(new LooseData(value.element, Math.addExact(value.x, x), Math.addExact(value.y, y)));
+		} catch (ArithmeticException outsideCanvas) {
+			return List.of();
+		}
+		if (!incoming.commands.isEmpty() && commands.stream().anyMatch(tile ->
+			tile.op.isDeclaration() && tile.position == null && !currentDeclarationPositions.containsKey(tile)))
+			return List.of();
+		recordUndo();
+		if (!incoming.commands.isEmpty()) {
+			currentDeclarationPositions.forEach((tile, pos) -> tile.position = pos);
+			commands.addAll(incoming.commands);
+			sortDeclarations();
+		}
+		detachedStacks.addAll(stacks);
+		looseData.addAll(values);
+		revision++;
+		List<Element> pasted = new ArrayList<>(incoming.commands);
+		for (CanvasStack stack : stacks)
+			pasted.addAll(stack.tiles);
+		for (LooseData value : values)
+			pasted.add(value.element);
+		return List.copyOf(pasted);
+	}
+
+	private static CanvasPosition translate(CanvasPosition position, int x, int y) {
+		return new CanvasPosition(Math.addExact(position.x(), x), Math.addExact(position.y(), y));
+	}
+
+	static boolean isChannelLabel(Location location) {
+		return location instanceof InputPoint point && point.field.slot.socket() == Socket.CHANNEL_LABEL;
+	}
+
 	void setData(Location location, Datum datum, String value) {
-		boolean channelLabel = location instanceof InputPoint point && point.field.slot.socket() == Socket.CHANNEL_LABEL;
-		if (!channelLabel && datum.type == DataType.NUMBER && value.isEmpty())
+		if (datum.type == DataType.NUMBER && value.isEmpty() && !isChannelLabel(location))
 			value = DataType.NUMBER.initial();
-		DataType type = !channelLabel && datum.type.isValid(value) ? datum.type : DataType.TEXT;
+		DataType type = value.length() <= datum.type.maxLength() && datum.type.isValid(value) ? datum.type : DataType.TEXT;
 		if (datum.type != type || !datum.text.equals(value)) {
 			DeclarationName before = DeclarationName.at(location);
 			recordUndo();
@@ -171,7 +343,7 @@ final class ScratchDraft {
 	private Stream<Tile> definitions(Op declaration) {
 		if (declaration == Op.BIND_FREQUENCY || declaration == Op.SET_STOCK_FREQUENCY) {
 			Stream<Tile> roots = Stream.concat(commands.stream(), detachedStacks.stream().flatMap(stack -> stack.tiles.stream()));
-			return roots.flatMap(Tile::commandsInStack).filter(tile -> tile.definition() == declaration);
+			return roots.flatMap(Tile::commandsInStack).filter(tile -> tile.op == declaration);
 		}
 		return commands.stream().filter(tile -> tile.op == declaration);
 	}
@@ -191,8 +363,7 @@ final class ScratchDraft {
 		Field field = point.field;
 		if (!choices(point, snapshot).contains(choice))
 			return;
-		// Selecting a name also converts a legacy expression with the same caption.
-		if (field.selection().equals(choice) && !(field.isChannel() && !(field.value instanceof Datum datum && datum.type == DataType.CHANNEL_NAME)))
+		if (field.selection().equals(choice))
 			return;
 		recordUndo();
 		if (field.usesVariableChoice() && field.value instanceof Tile variable)
@@ -220,8 +391,8 @@ final class ScratchDraft {
 	private void followNameChange(@Nullable DeclarationName before) {
 		if (before == null)
 			return;
-		String replacement = definitions(before.tile.definition()).anyMatch(tile -> tile == before.tile) ? before.tile.declaredName() : "";
-		if (before.name.equals(replacement) || definedNames(before.tile.definition()).contains(before.name))
+		String replacement = definitions(before.tile.op).anyMatch(tile -> tile == before.tile) ? before.tile.declaredName() : "";
+		if (before.name.equals(replacement) || definedNames(before.tile.op).contains(before.name))
 			return;
 		commands.forEach(tile -> tile.replaceReference(before, replacement));
 		for (CanvasStack stack : detachedStacks)
@@ -246,12 +417,7 @@ final class ScratchDraft {
 		revision++;
 	}
 
-	private History history() {
-		return new History(snapshot(), looseData.stream()
-			.map(data -> new LooseSnapshot(data.element.snapshot(), data.x, data.y)).toList());
-	}
-
-	private void loadCommands(ComputerProgram program) {
+	private void load(ComputerProgram program) {
 		commands.clear();
 		for (Block block : program.commands())
 			commands.add(new Tile(block));
@@ -259,13 +425,9 @@ final class ScratchDraft {
 		detachedStacks.clear();
 		for (DetachedStack stack : program.detachedStacks())
 			detachedStacks.add(new CanvasStack(stack.position(), new ArrayList<>(stack.commands().stream().map(Tile::new).toList())));
-	}
-
-	private void load(History history) {
-		loadCommands(history.program);
 		looseData.clear();
-		for (LooseSnapshot data : history.looseData)
-			looseData.add(new LooseData(element(data.input), data.x, data.y));
+		for (DetachedValue value : program.detachedValues())
+			looseData.add(new LooseData(element(value.value()), value.position().x(), value.position().y()));
 		revision++;
 	}
 
@@ -274,6 +436,8 @@ final class ScratchDraft {
 			return false;
 		if (from instanceof StackPoint origin)
 			return to instanceof StackPoint && origin.tail().allMatch(tile -> fitsAt(tile, to));
+		if (to instanceof InputPoint target)
+			element = target.storedValue(element);
 		if (!fitsAt(element, to))
 			return false;
 		Element replaced = to instanceof InputPoint target ? target.field.value : null;
@@ -304,16 +468,20 @@ final class ScratchDraft {
 		if (newScript && !canDrop(tile, null, new StackPoint(null, commands, commands.size(), 1, true)))
 			return;
 		recordUndo();
-		// Capture old programs' automatic layout before moving any of their hats.
+		// Keep automatically positioned hats in place while moving another.
 		currentPositions.forEach((root, pos) -> root.position = pos);
 		tile.position = position;
 		if (newScript)
 			commands.add(tile);
+		sortDeclarations();
+		revision++;
+	}
+
+	private void sortDeclarations() {
 		// Keep startup commands in their slots. Hats at equal heights retain their program order.
 		var declarations = commands.stream().filter(root -> root.op.isDeclaration())
 			.sorted(Comparator.comparingInt(root -> root.position.y())).toList().iterator();
 		commands.replaceAll(root -> root.op.isDeclaration() ? declarations.next() : root);
-		revision++;
 	}
 
 	void placeFlow(Tile tile, Location from, CanvasPosition position) {
@@ -432,13 +600,14 @@ final class ScratchDraft {
 			return Stream.concat(Stream.of(this), bodies.stream().flatMap(List::stream).flatMap(Tile::commandsInStack));
 		}
 
-		private Op definition() {
-			return op == Op.TUNE_FREQUENCY ? Op.BIND_FREQUENCY : op;
+		private void collectTiles(Set<Tile> tiles) {
+			if (tiles.add(this))
+				children().filter(Tile.class::isInstance).map(Tile.class::cast).forEach(child -> child.collectTiles(tiles));
 		}
 
 		private String declaredName() {
 			return switch (op) {
-				case DEFINE_VARIABLE, DEFINE_PROCEDURE, ON_BROADCAST, BIND_FREQUENCY, TUNE_FREQUENCY, SET_STOCK_FREQUENCY -> fields.getFirst().name();
+				case DEFINE_VARIABLE, DEFINE_PROCEDURE, ON_BROADCAST, BIND_FREQUENCY, SET_STOCK_FREQUENCY -> fields.getFirst().name();
 				default -> "";
 			};
 		}
@@ -464,7 +633,7 @@ final class ScratchDraft {
 
 		private void replaceReference(DeclarationName before, String replacement) {
 			for (Field field : fields)
-				if (referenceDefinition(field) == before.tile.definition() && before.name.equals(field.name()))
+				if (referenceDefinition(field) == before.tile.op && before.name.equals(field.name()))
 					field.value = replacement.isEmpty() ? null : new Datum(field.isChannel() ? DataType.CHANNEL_NAME : DataType.TEXT, replacement);
 			children().filter(Tile.class::isInstance).map(Tile.class::cast)
 				.forEach(child -> child.replaceReference(before, replacement));
@@ -512,8 +681,7 @@ final class ScratchDraft {
 
 		boolean usesVariableChoice() {
 			return value instanceof Tile child && child.op == Op.VARIABLE
-				&& (slot.socket().defaultStructure() == Op.VARIABLE || slot.socket() == Socket.LIST
-					|| slot.socket() == Socket.MAP || slot.socket() == Socket.VARIABLE_NAME);
+				&& (slot.socket().defaultStructure() == Op.VARIABLE || slot.socket() == Socket.LIST || slot.socket() == Socket.MAP);
 		}
 
 		String selection() {
@@ -525,9 +693,6 @@ final class ScratchDraft {
 		String name() {
 			if (!(value instanceof Datum datum))
 				return "";
-			// Only the fixed variable name socket uses the raw text of a legacy empty number.
-			if (!slot.isFixedName() && datum.type == DataType.NUMBER && datum.text.isEmpty())
-				return DataType.NUMBER.initial();
 			return datum.text.strip();
 		}
 
@@ -568,14 +733,21 @@ final class ScratchDraft {
 
 		@Override
 		public boolean accepts(Element element) {
-			if (field.isChannel() || owner.referenceDefinition(field) != null)
+			if (element instanceof Datum datum && datum.type == DataType.CHANNEL_NAME)
+				return field.isChannel();
+			if (owner.referenceDefinition(field) != null)
 				return false;
 			if ((field.slot.dataType() == DataType.STOCK_LINK) != (element instanceof Datum datum && datum.type == DataType.STOCK_LINK))
 				return false;
 			return isFixedName() ? element instanceof Datum : element.isValue();
 		}
 
-		@Override public void insert(Element element) { field.value = element; }
+		Element storedValue(Element element) {
+			return element instanceof Datum datum && field.slot.storesAsText(datum.type)
+				? new Datum(DataType.TEXT, datum.text) : element;
+		}
+
+		@Override public void insert(Element element) { field.value = storedValue(element); }
 
 		@Override public void remove() { field.value = null; }
 	}
@@ -594,7 +766,9 @@ final class ScratchDraft {
 		}
 	}
 
-	record LooseData(Element element, int x, int y) {}
-	private record LooseSnapshot(Input input, int x, int y) {}
-	private record History(ComputerProgram program, List<LooseSnapshot> looseData) {}
+	record LooseData(Element element, int x, int y) {
+		DetachedValue snapshot() {
+			return new DetachedValue(new CanvasPosition(x, y), element.snapshot());
+		}
+	}
 }

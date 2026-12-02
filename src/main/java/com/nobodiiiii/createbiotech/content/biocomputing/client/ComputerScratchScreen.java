@@ -3,9 +3,12 @@ package com.nobodiiiii.createbiotech.content.biocomputing.client;
 import static com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.text;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -58,9 +61,11 @@ import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBloc
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -71,7 +76,14 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private static final int PALETTE_PADDING = 4;
 	private static final int PALETTE_SCROLLBAR_GUTTER = 8;
 	private static final int MARGIN = 6;
-	private static final int MIN_EDITOR_WIDTH = 224;
+	private static final int MIN_PANEL_WIDTH = 224;
+	private static final int MIN_PANEL_HEIGHT = 160;
+	private static final int MIN_LAYOUT_WIDTH = 384;
+	private static final int MIN_LAYOUT_HEIGHT = 228;
+	private static final int PREFERRED_LAYOUT_WIDTH = 600;
+	private static final int PREFERRED_LAYOUT_HEIGHT = 360;
+	private static final float MIN_PIXELS_PER_LAYOUT_UNIT = 1.5f;
+	private static final int RESIZE_GRIP_SIZE = 14;
 	private static final int PANEL_PADDING = 8;
 	private static final int PANE_GAP = 6;
 	private static final int TITLE_HEIGHT = 17;
@@ -81,7 +93,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private static final int SIDEBAR_WIDTH = 126;
 	private static final int CATEGORY_TAB_HEIGHT = 18;
 	private static final int WORKSPACE_HEADER_HEIGHT = 19;
-	private static final int CONSOLE_HEIGHT = 43;
+	private static final int MIN_CONSOLE_HEIGHT = 43;
 	private static final int CONSOLE_TAB_HEIGHT = 17;
 	private static final int CONSOLE_BODY_OFFSET = 20;
 	private static final int INVENTORY_COLUMNS = 9;
@@ -102,15 +114,21 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private int unavailableIndex = -1;
 	private ScratchCanvas canvas;
 	private float panelScale = 1;
-	private Rect paletteArea, workspaceArea, canvasArea, consoleArea, consoleBody, toolbarArea;
+	private int preferredWidth, preferredHeight;
+	private ResizeDrag resizeDrag;
+	private Rect panelArea, paletteArea, workspaceArea, canvasArea, consoleArea, consoleBody, resizeGrip;
 	private final PanelButton[] tabs = new PanelButton[CATEGORIES.size()];
 	private final PanelButton[] consoleTabs = new PanelButton[ConsoleMode.values().length];
-	private PanelButton run, save, stop, reload;
+	private PanelButton copy, paste, help, run, save, stop, reset, reload;
 	private int paletteScroll, consoleScroll;
 	private ConsoleMode consoleMode = ConsoleMode.OUTPUT;
 	private Drag drag;
 	private InventoryPick inventoryPick;
 	private int panButton = -1;
+	private final Set<Element> selected = Collections.newSetFromMap(new IdentityHashMap<>());
+	private CanvasPosition marqueeStart;
+	private Rect marquee;
+	private ContextActions contextActions;
 	private InlineInput input;
 	private ScratchNameDropdown nameDropdown;
 	private ComputerProgram executionProgram;
@@ -120,6 +138,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private Action pendingAction;
 	private long submittedDraftRevision;
 	private boolean closeRequested;
+	private long rejectedRevision = -1;
+	private Component rejectionReason;
 	private Component statusFlash;
 	private int statusFlashColor;
 	private int statusFlashTicks;
@@ -135,94 +155,98 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	@Override
 	protected void init() {
 		nameDropdown = null;
+		clearCanvasSelection();
 		if (input != null)
 			finishInput();
-		int rightMargin = MARGIN;
-		if (ModList.get().isLoaded("jei"))
-			rightMargin = Math.max(MARGIN, Math.min(Math.clamp(width / 4, 90, 170), width - MIN_EDITOR_WIDTH - MARGIN));
-		imageWidth = ScratchPanelArt.BACKGROUND_WIDTH;
-		imageHeight = ScratchPanelArt.BACKGROUND_HEIGHT;
-		panelScale = Math.min(1, Math.min(Math.max(1, width - MARGIN - rightMargin) / (float) imageWidth,
-			Math.max(1, height - 2 * MARGIN) / (float) imageHeight));
 		super.init();
-		leftPos = (width + MARGIN - rightMargin - getXSize()) / 2;
-		topPos = (height - getYSize()) / 2;
+		resizeDrag = null;
 		drag = null;
 		inventoryPick = null;
 		panButton = -1;
-		layoutAreas();
 		if (canvas == null)
 			resetView();
 		canvas = new ScratchCanvas(font);
-		rebuildPalette();
 
 		initToolbar();
 		int halfTab = (SIDEBAR_WIDTH - 2) / 2;
 		for (int i = 0; i < CATEGORIES.size(); i++) {
 			Category option = CATEGORIES.get(i);
 			boolean fullRow = i == CATEGORIES.size() - 1 && CATEGORIES.size() % 2 == 1;
-			int tabX = leftPos + PANEL_PADDING + (i % 2) * (halfTab + 2);
-			int tabY = workspaceArea.y() + (i / 2) * (CATEGORY_TAB_HEIGHT + 2);
 			int tabW = fullRow ? SIDEBAR_WIDTH : halfTab;
-			tabs[i] = addRenderableWidget(new PanelButton(new Rect(tabX, tabY, tabW, CATEGORY_TAB_HEIGHT),
+			tabs[i] = addRenderableWidget(new PanelButton(tabW, CATEGORY_TAB_HEIGHT,
 				categoryName(option), ScratchBlockArt.tint(option), () -> select(option)));
 			tabs[i].selected = option == category;
 			tabs[i].setTooltip(Tooltip.create(categoryName(option)));
 		}
 
-		int cx = consoleArea.x() + 3;
 		int[] modeWidths = {46, 46, 42, 53};
 		ConsoleMode[] modes = ConsoleMode.values();
 		for (int i = 0; i < modes.length; i++) {
 			ConsoleMode mode = modes[i];
-			Rect area = new Rect(cx, consoleArea.y() + 1, modeWidths[i], CONSOLE_TAB_HEIGHT);
-			consoleTabs[i] = addRenderableWidget(new PanelButton(area, consoleName(mode), 0, () -> selectConsole(mode)));
+			consoleTabs[i] = addRenderableWidget(new PanelButton(modeWidths[i], CONSOLE_TAB_HEIGHT,
+				consoleName(mode), 0, () -> selectConsole(mode)));
 			consoleTabs[i].selected = mode == consoleMode;
 			consoleTabs[i].setTooltip(Tooltip.create(mode == ConsoleMode.INVENTORY ? text("inventory_help") : consoleName(mode)));
-			cx += modeWidths[i] + 2;
 		}
-		reload = iconButton(new Rect(consoleArea.right() - 21, consoleArea.y() + 1, 18, CONSOLE_TAB_HEIGHT),
-			"reload_program", Symbol.RELOAD, true, this::reloadProgram);
+		reload = iconButton(18, CONSOLE_TAB_HEIGHT, "reload_program", Symbol.RELOAD, true, this::reloadProgram);
 		reload.setTooltip(Tooltip.create(text("reload_program_tooltip")));
 		reload.visible = canReload();
+		int sideMargin = ModList.get().isLoaded("jei") ? Math.clamp(width / 10, 48, 90) : MARGIN;
+		sizePanel(preferredWidth == 0 ? width - 2 * sideMargin : preferredWidth,
+			preferredHeight == 0 ? height - 2 * MARGIN : preferredHeight);
+		rebuildPalette();
 	}
 
 	private void initToolbar() {
-		int buttonWidth = TOOLBAR_BUTTON_WIDTH;
-		int y = toolbarArea.y() + 3;
-		int x = leftPos + PANEL_PADDING;
-		PanelButton copy = iconButton(new Rect(x, y, buttonWidth, 18), "copy", Symbol.COPY, false, this::copyProgram);
+		copy = iconButton(TOOLBAR_BUTTON_WIDTH, 18, "copy", Symbol.COPY, false, this::copyProgram);
 		copy.setTooltip(Tooltip.create(text("copy_tooltip")));
-		x += buttonWidth + 3;
-		PanelButton paste = iconButton(new Rect(x, y, buttonWidth, 18), "paste", Symbol.PASTE, false, this::pasteProgram);
+		paste = iconButton(TOOLBAR_BUTTON_WIDTH, 18, "paste", Symbol.PASTE, false, this::pasteProgram);
 		paste.setTooltip(Tooltip.create(text("paste_tooltip")));
-		PanelButton help = iconButton(new Rect(x + buttonWidth + 3, y, 18, 18), "help_title", Symbol.HELP, true, () -> {});
+		help = iconButton(18, 18, "help_title", Symbol.HELP, true, () -> {});
 		help.setTooltip(Tooltip.create(text("help")));
-
-		x = toolbarArea.right() - PANEL_PADDING - buttonWidth;
-		save = iconButton(new Rect(x, y, buttonWidth, 18), "save", Symbol.SAVE, false, this::saveProgram);
-		x -= buttonWidth + 3;
-		stop = iconButton(new Rect(x, y, buttonWidth, 18), "stop", Symbol.STOP, false, this::stopProgram);
-		x -= buttonWidth + 3;
-		run = iconButton(new Rect(x, y, buttonWidth, 18), "run", Symbol.RUN, false, this::runProgram);
-		iconButton(new Rect(workspaceArea.right() - 22, workspaceArea.y() + 2, 19, WORKSPACE_HEADER_HEIGHT - 2),
-			"reset_view", Symbol.CENTER, true, this::resetView);
+		run = iconButton(TOOLBAR_BUTTON_WIDTH, 18, "run", Symbol.RUN, false, this::runProgram);
+		stop = iconButton(TOOLBAR_BUTTON_WIDTH, 18, "stop", Symbol.STOP, false, this::stopProgram);
+		save = iconButton(TOOLBAR_BUTTON_WIDTH, 18, "save", Symbol.SAVE, false, this::saveProgram);
+		reset = iconButton(19, WORKSPACE_HEADER_HEIGHT - 2, "reset_view", Symbol.CENTER, true, this::resetView);
 	}
 
-	private PanelButton iconButton(Rect area, String key, Symbol symbol, boolean iconOnly, Runnable action) {
-		PanelButton button = addRenderableWidget(new PanelButton(area, text(key), symbol, iconOnly, action));
+	private PanelButton iconButton(int width, int height, String key, Symbol symbol, boolean iconOnly, Runnable action) {
+		PanelButton button = addRenderableWidget(new PanelButton(width, height, text(key), symbol, iconOnly, action));
 		button.setTooltip(Tooltip.create(text(key)));
 		return button;
 	}
 
+	private void sizePanel(int requestedWidth, int requestedHeight) {
+		int panelWidth = Math.min(Math.max(1, width - 2 * MARGIN), Math.max(MIN_PANEL_WIDTH, requestedWidth));
+		int panelHeight = Math.min(Math.max(1, height - 2 * MARGIN), Math.max(MIN_PANEL_HEIGHT, requestedHeight));
+		panelScale = fitPanelScale(panelWidth, panelHeight, minecraft.getWindow().getGuiScale());
+		imageWidth = panelWidth;
+		imageHeight = panelHeight;
+		leftPos = (width - imageWidth) / 2;
+		topPos = (height - imageHeight) / 2;
+		panelArea = new Rect(leftPos, topPos, Math.round(imageWidth / panelScale), Math.round(imageHeight / panelScale));
+		layoutAreas();
+	}
+
+	private static float fitPanelScale(int panelWidth, int panelHeight, double guiScale) {
+		float preferredFit = Math.min(panelWidth / (float) PREFERRED_LAYOUT_WIDTH, panelHeight / (float) PREFERRED_LAYOUT_HEIGHT);
+		float minimumFit = Math.min(panelWidth / (float) MIN_LAYOUT_WIDTH, panelHeight / (float) MIN_LAYOUT_HEIGHT);
+		// Keep small-window text legible while reserving room for the canvas at larger native GUI scales.
+		float readableScale = (float) Math.min(1, MIN_PIXELS_PER_LAYOUT_UNIT / guiScale);
+		return Math.min(minimumFit, Math.clamp(preferredFit, readableScale, 1f));
+	}
+
 	private void layoutAreas() {
 		int left = leftPos + PANEL_PADDING;
-		int right = leftPos + imageWidth - PANEL_PADDING;
+		int right = panelArea.right() - PANEL_PADDING;
 		int bodyY = topPos + BODY_TOP;
 		int workspaceX = left + SIDEBAR_WIDTH + PANE_GAP;
-		toolbarArea = new Rect(leftPos, topPos + imageHeight - TOOLBAR_HEIGHT, imageWidth, TOOLBAR_HEIGHT);
-		int bottom = toolbarArea.y() - PANE_GAP;
-		int consoleHeight = consoleMode == ConsoleMode.INVENTORY ? 30 + 4 * INVENTORY_SLOT_SIZE : CONSOLE_HEIGHT;
+		int toolbarY = panelArea.bottom() - TOOLBAR_HEIGHT;
+		resizeGrip = new Rect(panelArea.right() - RESIZE_GRIP_SIZE, panelArea.bottom() - RESIZE_GRIP_SIZE,
+			RESIZE_GRIP_SIZE, RESIZE_GRIP_SIZE);
+		int bottom = toolbarY - PANE_GAP;
+		int consoleHeight = consoleMode == ConsoleMode.INVENTORY ? 30 + 4 * INVENTORY_SLOT_SIZE
+			: Math.clamp(panelArea.height() / 6, MIN_CONSOLE_HEIGHT, 100);
 		consoleArea = new Rect(workspaceX, bottom - consoleHeight, right - workspaceX, consoleHeight);
 		consoleBody = new Rect(workspaceX + 3, consoleArea.y() + CONSOLE_BODY_OFFSET, consoleArea.width() - 6,
 			consoleHeight - CONSOLE_BODY_OFFSET - 3);
@@ -234,6 +258,29 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		int paletteY = bodyY + tabRows * (CATEGORY_TAB_HEIGHT + 2) + 3;
 		paletteArea = new Rect(left + 2, paletteY + 2, SIDEBAR_WIDTH - 4, bottom - paletteY - 4);
 		paletteScroll = Math.min(paletteScroll, paletteLimit());
+
+		for (int i = 0; i < tabs.length; i++)
+			placeButton(tabs[i], left + (i % 2) * (tabs[0].panelBounds.width() + 2), bodyY + (i / 2) * (CATEGORY_TAB_HEIGHT + 2));
+		int cx = consoleArea.x() + 3;
+		for (PanelButton tab : consoleTabs) {
+			placeButton(tab, cx, consoleArea.y() + 1);
+			cx += tab.panelBounds.width() + 2;
+		}
+		placeButton(reload, consoleArea.right() - 21, consoleArea.y() + 1);
+		placeButton(reset, workspaceArea.right() - 22, workspaceArea.y() + 2);
+		int y = toolbarY + 3;
+		placeButton(copy, left, y);
+		placeButton(paste, copy.panelBounds.right() + 3, y);
+		placeButton(help, paste.panelBounds.right() + 3, y);
+		placeButton(save, resizeGrip.x() - 3 - save.panelBounds.width(), y);
+		placeButton(stop, save.panelBounds.x() - 3 - stop.panelBounds.width(), y);
+		placeButton(run, stop.panelBounds.x() - 3 - run.panelBounds.width(), y);
+	}
+
+	private void placeButton(PanelButton button, int x, int y) {
+		button.panelBounds = new Rect(x, y, button.panelBounds.width(), button.panelBounds.height());
+		Rect bounds = screenBounds(button.panelBounds);
+		button.setScreenBounds(bounds, panelScale);
 	}
 
 	private void resetView() {
@@ -253,11 +300,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		consoleScroll = 0;
 		layoutAreas();
 		ConsoleMode[] modes = ConsoleMode.values();
-		for (int i = 0; i < consoleTabs.length; i++) {
+		for (int i = 0; i < consoleTabs.length; i++)
 			consoleTabs[i].selected = modes[i] == mode;
-			consoleTabs[i].setY(consoleArea.y() + 1);
-		}
-		reload.setY(consoleArea.y() + 1);
 	}
 
 	private static Component categoryName(Category option) {
@@ -281,7 +325,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			}
 		}
 		for (Op op : Op.values()) {
-			if (op.category() != category || op == Op.TUNE_FREQUENCY)
+			if (op.category() != category)
 				continue;
 			Component heading = sectionHeading(op);
 			if (heading != null) {
@@ -387,9 +431,11 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		if (input != null)
 			finishInput();
 		ProgramState programs = menu.programState();
+		clearCanvasSelection();
 		draft.replaceWith(programs.saved());
 		draft.markSaved(programs.saved());
 		draftBaseRevision = programs.revision();
+		rejectionReason = null;
 		statusFlash = null;
 		resetView();
 	}
@@ -415,6 +461,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				flashStatus(libraryRequired(blocked), 0xffff8983);
 				return;
 			}
+			clearCanvasSelection();
 			draft.replaceWith(parsed.get());
 			resetView();
 			flashStatus(text("pasted"), 0xff9bdb9a);
@@ -429,11 +476,82 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		statusFlashTicks = 50;
 	}
 
+	private void clearCanvasSelection() {
+		selected.clear();
+		marqueeStart = null;
+		marquee = null;
+		contextActions = null;
+	}
+
+	private void selectBlocks(List<Placed> blocks) {
+		selected.clear();
+		for (Placed block : blocks)
+			selected.add(block.element());
+	}
+
+	private void updateMarquee(double panelX, double panelY) {
+		int x = (int) Math.floor(worldX(Math.clamp(panelX, canvasArea.x(), Math.nextDown((double) canvasArea.right()))));
+		int y = (int) Math.floor(worldY(Math.clamp(panelY, canvasArea.y(), Math.nextDown((double) canvasArea.bottom()))));
+		if (x == marqueeStart.x() && y == marqueeStart.y()) {
+			marquee = null;
+			return;
+		}
+		marquee = new Rect(Math.min(marqueeStart.x(), x), Math.min(marqueeStart.y(), y),
+			Math.abs(x - marqueeStart.x()) + 1, Math.abs(y - marqueeStart.y()) + 1);
+	}
+
+	private void openContextMenu(ScratchCanvas.Layout layout, @Nullable Placed picked, double panelX, double panelY) {
+		Set<Element> menuSelection = selected;
+		if (picked != null && !selected.contains(picked.element())) {
+			Tile owner = picked.location().owner();
+			if (owner == null || selected.stream().noneMatch(element -> element.contains(owner))) {
+				selected.clear();
+				menuSelection = Set.of(picked.element());
+			}
+		}
+		List<Placed> targets = layout.selected(menuSelection);
+		ComputerProgram copy = draft.selectionProgram(targets).orElse(null);
+		ComputerProgram paste = ComputerProgramJson.fromJson(minecraft.keyboardHandler.getClipboard())
+			.filter(program -> program.firstUnavailable(library) == null)
+			.flatMap(program -> {
+				ScratchDraft source = new ScratchDraft(program);
+				return source.selectionProgram(canvas.layout(source, null).roots());
+			})
+			.filter(draft::canPasteSelection)
+			.orElse(null);
+		ScratchContextMenu popup = new ScratchContextMenu(canvasArea, (int) panelX, (int) panelY,
+			copy != null, paste != null, !targets.isEmpty());
+		contextActions = new ContextActions(popup, Set.copyOf(menuSelection), copy, paste,
+			(int) Math.floor(worldX(panelX)), (int) Math.floor(worldY(panelY)));
+	}
+
+	private void activateContextAction(ContextActions actions, ScratchContextMenu.Action action) {
+		switch (action) {
+			case COPY -> minecraft.keyboardHandler.setClipboard(ComputerProgramJson.toJson(actions.copy()));
+			case PASTE -> {
+				List<Element> inserted = draft.pasteSelection(actions.paste(), actions.x(), actions.y(),
+					canvas.layout(draft, null).declarationPositions);
+				if (!inserted.isEmpty()) {
+					selected.clear();
+					selected.addAll(inserted);
+				}
+			}
+			case DELETE -> {
+				draft.deleteSelection(canvas.layout(draft, null).selected(actions.selection()));
+				selected.clear();
+			}
+		}
+	}
+
+	private record ContextActions(ScratchContextMenu popup, Set<Element> selection, @Nullable ComputerProgram copy,
+		@Nullable ComputerProgram paste, int x, int y) {}
+
 	@Override
 	protected void containerTick() {
 		super.containerTick();
 		if (library != menu.programState().library()) {
 			library = menu.programState().library();
+			contextActions = null;
 			rebuildPalette();
 			if (drag != null && drag.source == null && drag.element instanceof Tile tile && !library.allows(tile.op))
 				drag = null;
@@ -450,24 +568,27 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		pendingAction = null;
 		boolean close = closeRequested;
 		closeRequested = false;
-		if (response.result() == EditResult.REJECTED) {
-			flashStatus(text("edit_rejected"), 0xffff8983);
+		if (response.result() != EditResult.ACCEPTED) {
+			Component reason = switch (response.result()) {
+				case CONFLICT -> text("edit_conflict");
+				case LIBRARY_LOCKED -> libraryRequired(unavailableBlock());
+				case STOCK_LINK_REQUIRED -> text("stock_link_required");
+				case INCOMPLETE -> text("fill_inputs");
+				default -> text("edit_rejected");
+			};
+			if (action == Action.SAVE) {
+				rejectedRevision = submittedDraftRevision;
+				rejectionReason = reason;
+			}
+			if (close && action == Action.SAVE && draft.revision() == submittedDraftRevision)
+				confirmDiscard(reason);
+			else if (close)
+				onClose();
+			else
+				flashStatus(reason, 0xffff8983);
 			return;
 		}
-		if (response.result() == EditResult.LIBRARY_LOCKED) {
-			flashStatus(libraryRequired(unavailableBlock()), 0xffff8983);
-			return;
-		}
-		if (response.result() == EditResult.STOCK_LINK_REQUIRED) {
-			flashStatus(text("stock_link_required"), 0xffff8983);
-			return;
-		}
-		if (response.result() == EditResult.INCOMPLETE) {
-			flashStatus(text("fill_inputs"), 0xffffd17a);
-			return;
-		}
-		if (response.result() != EditResult.ACCEPTED)
-			return;
+		rejectionReason = null;
 		ComputerProgram saved = response.state().saved();
 		if (draft.revision() == submittedDraftRevision && !draft.snapshot().equals(saved)) {
 			if (input != null)
@@ -476,6 +597,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				drag = null;
 				inventoryPick = null;
 				nameDropdown = null;
+				clearCanvasSelection();
 				draft.replaceWith(saved);
 			}
 		}
@@ -490,6 +612,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	@Override
 	public void onClose() {
 		nameDropdown = null;
+		clearCanvasSelection();
 		if (input != null)
 			finishInput();
 		drag = null;
@@ -498,10 +621,27 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			closeRequested = true;
 		} else if (!draft.isDirty()) {
 			super.onClose();
-		} else if (!hasConflict()) {
+		} else if (hasConflict()) {
+			confirmDiscard(text("edit_conflict"));
+		} else if (unavailableBlock() != null) {
+			confirmDiscard(libraryRequired(unavailableBlock()));
+		} else if (rejectedRevision == draft.revision() && rejectionReason != null) {
+			confirmDiscard(rejectionReason);
+		} else {
 			closeRequested = true;
 			submitProgram(Action.SAVE);
 		}
+	}
+
+	private void confirmDiscard(Component reason) {
+		minecraft.setScreen(new ConfirmScreen(discard -> {
+			if (minecraft.player == null || minecraft.player.containerMenu != menu)
+				minecraft.setScreen(null);
+			else if (discard)
+				super.onClose();
+			else
+				minecraft.setScreen(this);
+		}, text("discard_changes"), reason, text("discard_and_close"), CommonComponents.GUI_CANCEL));
 	}
 
 	private boolean draftMatchesExecution() {
@@ -523,24 +663,24 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			|| menu.snapshot().channels().stream().anyMatch(channel -> channel.output() > 0);
 		reload.visible = canReload();
 		reload.active = pendingAction == null;
+		// Container events and screen widgets use the original screen pose and mouse coordinates.
+		super.render(graphics, mouseX, mouseY, partialTick);
 		int panelX = (int) Math.floor(panelCoordinate(mouseX, leftPos));
 		int panelY = (int) Math.floor(panelCoordinate(mouseY, topPos));
-		renderTransparentBackground(graphics);
-		graphics.pose().pushPose();
-		graphics.pose().translate(leftPos, topPos, 0);
-		graphics.pose().scale(panelScale, panelScale, 1);
-		graphics.pose().translate(-leftPos, -topPos, 0);
-		super.render(graphics, panelX, panelY, partialTick);
-		if (drag != null && drag.moved && drag.stackTarget() == null) {
+		pushPanelPose(graphics);
+		if (drag != null && drag.moved) {
 			graphics.pose().pushPose();
 			graphics.pose().translate(0, 0, 250);
 			float scale = (float) viewport.scale();
 			drag.preview.render(graphics, drag.left(drag.mouseX, scale), drag.top(drag.mouseY, scale), scale);
 			if (drag.target != null) {
-				// A large inline block can cover the entire target socket.
+				// Keep the destination edge visible even when the held block lines up exactly with it.
 				scissor(graphics, canvasArea);
 				applyCanvasTransform(graphics, scale);
-				drag.target.highlight(graphics);
+				if (drag.stackTarget() != null)
+					drag.layout.renderInsertionOutline(graphics);
+				else
+					drag.target.highlight(graphics);
 				graphics.disableScissor();
 			}
 			graphics.pose().popPose();
@@ -560,6 +700,12 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				setTooltipForNextRenderPass(Component.literal(fullName));
 			graphics.pose().popPose();
 		}
+		if (contextActions != null) {
+			graphics.pose().pushPose();
+			graphics.pose().translate(0, 0, 350);
+			contextActions.popup().render(graphics, font, panelX, panelY);
+			graphics.pose().popPose();
+		}
 		graphics.pose().popPose();
 		if (inventoryPick == null && index >= 0 && drag == null && nameDropdown == null) {
 			ItemStack stack = menu.getSlot(index).getItem();
@@ -569,31 +715,40 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	}
 
 	@Override
-	public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-		renderBg(graphics, partialTick, mouseX, mouseY);
-	}
-
-	@Override
-	protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-		ScratchPanelArt.background(graphics, leftPos, topPos, consoleMode == ConsoleMode.INVENTORY);
-		String heading = canvas.shorten(title.getString() + (draft.isDirty() ? " *" : ""), imageWidth - 2 * PANEL_PADDING);
-		graphics.drawString(font, heading, leftPos + (imageWidth - font.width(heading)) / 2,
+	protected void renderBg(GuiGraphics graphics, float partialTick, int screenX, int screenY) {
+		int mouseX = (int) Math.floor(panelCoordinate(screenX, leftPos));
+		int mouseY = (int) Math.floor(panelCoordinate(screenY, topPos));
+		pushPanelPose(graphics);
+		ScratchPanelArt.background(graphics, panelArea, paletteArea.inflate(2), workspaceArea, consoleArea);
+		int bodyColor = consoleMode == ConsoleMode.INVENTORY ? 0xff373630 : 0xff263229;
+		ScratchPanelArt.recess(graphics, consoleBody, bodyColor, 0xff6e7865);
+		int dividerX = run.panelBounds.x() - 8;
+		graphics.fill(dividerX, run.panelBounds.y() + 1, dividerX + 1, run.panelBounds.bottom(), 0xff92938e);
+		graphics.fill(dividerX + 1, run.panelBounds.y() + 1, dividerX + 2, run.panelBounds.bottom(), 0xffe2e2e1);
+		boolean overGrip = resizeGrip.contains(mouseX, mouseY);
+		ScratchPanelArt.resizeGrip(graphics, resizeGrip, overGrip || resizeDrag != null);
+		if (overGrip && resizeDrag == null)
+			setTooltipForNextRenderPass(text("resize"));
+		String heading = canvas.shorten(title.getString() + (draft.isDirty() ? " *" : ""), panelArea.width() - 2 * PANEL_PADDING);
+		graphics.drawString(font, heading, leftPos + (panelArea.width() - font.width(heading)) / 2,
 			topPos + (TITLE_HEIGHT - font.lineHeight) / 2, 0xff4b2d18, false);
 
 		drawPalette(graphics, mouseX, mouseY);
 		drawWorkspaceHeader(graphics);
 		drawCanvas(graphics, mouseX, mouseY);
 		drawConsole(graphics, mouseX, mouseY);
+		graphics.pose().popPose();
 	}
 
 	@Override
 	protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {}
 
-	@Override
-	public int getXSize() { return Math.round(imageWidth * panelScale); }
-
-	@Override
-	public int getYSize() { return Math.round(imageHeight * panelScale); }
+	private void pushPanelPose(GuiGraphics graphics) {
+		graphics.pose().pushPose();
+		graphics.pose().translate(leftPos, topPos, 0);
+		graphics.pose().scale(panelScale, panelScale, 1);
+		graphics.pose().translate(-leftPos, -topPos, 0);
+	}
 
 	private double panelCoordinate(double position, int origin) {
 		return origin + (position - origin) / panelScale;
@@ -665,8 +820,10 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			tooltip.append("\n").append(text("stock_list_help"));
 		if (op == Op.READ_INPUT_PORT || op == Op.WHEN_INPUT_PORT_CHANGED)
 			tooltip.append("\n").append(text("input_port_help"));
-		if (op == Op.ORDER_ITEM || op == Op.ORDER_BATCH)
+		if (op == Op.ORDER_ITEM || op == Op.ORDER_BATCH || op == Op.LAST_ORDER)
 			tooltip.append("\n").append(text("order_help"));
+		if (op == Op.ON_BROADCAST || op == Op.BROADCAST)
+			tooltip.append("\n").append(text("broadcast_help"));
 		return tooltip;
 	}
 
@@ -693,12 +850,19 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		applyCanvasTransform(graphics, scale);
 		int visibleLeft = (int) Math.floor(worldX(canvasArea.x()));
 		int visibleTop = (int) Math.floor(worldY(canvasArea.y()));
-		layout.render(graphics, new Rect(visibleLeft, visibleTop, (int) Math.ceil(canvasArea.width() / scale) + 2,
-			(int) Math.ceil(canvasArea.height() / scale) + 2));
+		Rect visible = new Rect(visibleLeft, visibleTop, (int) Math.ceil(canvasArea.width() / scale) + 2,
+			(int) Math.ceil(canvasArea.height() / scale) + 2);
+		layout.render(graphics, visible);
+		if (marquee != null) {
+			graphics.renderOutline(marquee.x(), marquee.y(), marquee.width(), marquee.height(), 0xff99d8c0);
+			layout.renderSelection(graphics, layout.selectionIn(marquee), visible);
+		} else {
+			Set<Element> highlighted = contextActions == null ? selected : contextActions.selection();
+			layout.renderSelection(graphics, layout.selected(highlighted), visible);
+		}
 		if (inventoryPick != null) {
 			for (Placed spot : layout.items()) {
-				Rect bounds = spot.bounds();
-				graphics.renderOutline(bounds.x(), bounds.y(), bounds.width(), bounds.height(), 0xffdfc895);
+				ScratchBlockArt.drawOutline(graphics, spot.bounds(), ScratchValueShape.ITEM.region, 0xffdfc895);
 			}
 			for (Drop slot : layout.itemInputs())
 				if (slot.shape() != ScratchValueShape.STOCK_LINK || AllBlocks.STOCK_LINK.isIn(inventoryPick.stack()))
@@ -706,7 +870,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		}
 		graphics.pose().popPose();
 		graphics.disableScissor();
-		if (drag == null && inventoryPick == null && nameDropdown == null && input == null && panButton == -1 && canvasArea.contains(mouseX, mouseY)) {
+		if (drag == null && inventoryPick == null && nameDropdown == null && contextActions == null && marqueeStart == null
+			&& input == null && panButton == -1 && canvasArea.contains(mouseX, mouseY)) {
 			Placed itemSpot = itemSpotAt(layout, mouseX, mouseY);
 			if (itemSpot != null) {
 				Component help = text("item_input_help");
@@ -738,6 +903,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 					if (datum.type == DataType.STOCK_LINK) {
 						MutableComponent label = datum.text.isEmpty() ? text("stock_clear") : Component.literal(datum.text);
 						setTooltipForNextRenderPass(label.append("\n").append(text("stock_frequency_help")));
+					} else if (datum.type == DataType.CHANNEL_NAME) {
+						setTooltipForNextRenderPass(text("channel_selection_help"));
 					} else {
 						setTooltipForNextRenderPass(text("data." + datum.type.key()).append("\n").append(text("edit_data_help")));
 					}
@@ -779,7 +946,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			statusMessage = text("status." + status.name().toLowerCase(Locale.ROOT));
 			statusColor = switch (status) {
 				case RUNNING -> 0xffc6da9f;
-				case EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, PROCEDURE_LIMIT, COLLECTION_LIMIT -> 0xffff8983;
+				case EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, STACK_LIMIT, COLLECTION_LIMIT -> 0xffff8983;
 				default -> 0xffc1c0b4;
 			};
 		}
@@ -822,8 +989,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	private void drawConsoleStatus(GuiGraphics graphics, Component message, int color, int mouseX, int mouseY) {
 		PanelButton last = consoleTabs[consoleTabs.length - 1];
-		int left = last.getX() + last.getWidth() + 5;
-		int right = reload.visible ? reload.getX() - 4 : consoleArea.right() - 6;
+		int left = last.panelBounds.right() + 5;
+		int right = reload.visible ? reload.panelBounds.x() - 4 : consoleArea.right() - 6;
 		if (right - left < 10)
 			return;
 		String status = canvas.shorten(message.getString(), right - left - 16);
@@ -841,6 +1008,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private void drawInventory(GuiGraphics graphics, int mouseX, int mouseY) {
 		for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) {
 			Rect slot = inventorySlot(i);
+			ScratchPanelArt.recess(graphics, slot, 0xff4d4b42, 0xff8a8575);
 			if (slot.contains(mouseX, mouseY))
 				ScratchPanelArt.fill(graphics, slot.inflate(-1), 0xff74684f);
 			ItemStack stack = menu.getSlot(i).getItem();
@@ -886,10 +1054,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		lines.add(text("io.library", libraryLabel(library)));
 		for (int i = 0; i < snapshot.channels().size(); i++) {
 			ChannelState state = snapshot.channels().get(i);
-			if (i >= ComputerIO.Channel.VALUES.length)
-				lines.add(text("io.channel", frequencyName(state.first()), frequencyName(state.second()), state.input(), state.output()));
-			else if (!snapshot.wirelessNames().get(i).isEmpty())
-				lines.add(text("io.numbered_channel", snapshot.wirelessNames().get(i), frequencyName(state.first()), frequencyName(state.second()), state.input(), state.output()));
+			if (!snapshot.wirelessNames().get(i).isEmpty())
+				lines.add(text("io.named_channel", snapshot.wirelessNames().get(i), frequencyName(state.first()), frequencyName(state.second()), state.input(), state.output()));
 		}
 		if (snapshot.wirelessNames().stream().allMatch(String::isEmpty))
 			lines.add(text("io.channel_unbound"));
@@ -924,17 +1090,45 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private int visibleLines() { return Math.max(1, (consoleBody.height() - 5) / (font.lineHeight + 2)); }
 
 	@Override
-	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		mouseX = panelCoordinate(mouseX, leftPos);
-		mouseY = panelCoordinate(mouseY, topPos);
+	public boolean mouseClicked(double screenX, double screenY, int button) {
+		if (resizeDrag != null)
+			return true;
+		double mouseX = panelCoordinate(screenX, leftPos);
+		double mouseY = panelCoordinate(screenY, topPos);
+		if (contextActions != null) {
+			ContextActions actions = contextActions;
+			contextActions = null;
+			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+				ScratchContextMenu.Action action = actions.popup().actionAt(mouseX, mouseY);
+				if (action != null)
+					activateContextAction(actions, action);
+				else if (actions.popup().contains(mouseX, mouseY))
+					contextActions = actions;
+				return true;
+			}
+			if (button != GLFW.GLFW_MOUSE_BUTTON_RIGHT)
+				return true;
+		}
 		if (nameDropdown != null) {
 			int index = button == GLFW.GLFW_MOUSE_BUTTON_LEFT ? nameDropdown.indexAt(mouseX, mouseY) : -1;
 			finishNameSelection(index);
-			return true;
+			if (button != GLFW.GLFW_MOUSE_BUTTON_RIGHT)
+				return true;
 		}
-		if (drag != null || inventoryPick != null || panButton != -1)
+		if (drag != null || inventoryPick != null || panButton != -1 || marqueeStart != null)
 			return true;
-		if (mouseX < leftPos || mouseX >= leftPos + imageWidth || mouseY < topPos || mouseY >= topPos + imageHeight)
+		if (getChildAt(screenX, screenY).isPresent()) {
+			if (input != null) {
+				if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && (input.spot.item() != null || input.spot.nameSlot() != null)
+					&& consoleTabs[ConsoleMode.INVENTORY.ordinal()].isMouseOver(screenX, screenY)) {
+					selectConsole(ConsoleMode.INVENTORY);
+					return true;
+				}
+				finishInput();
+			}
+			return super.mouseClicked(screenX, screenY, button);
+		}
+		if (!panelArea.contains(mouseX, mouseY))
 			return false;
 		int inventoryIndex = inventoryIndexAt(mouseX, mouseY);
 		if (inventoryIndex >= 0) {
@@ -945,20 +1139,19 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		}
 		ScratchCanvas.Layout layout = null;
 		if (input != null) {
-			if (isOverInput(mouseX, mouseY)) {
+			if (button != GLFW.GLFW_MOUSE_BUTTON_RIGHT && isOverInput(mouseX, mouseY)) {
 				if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT)
 					input.onClick(Math.max(input.getX(), worldX(mouseX)), worldY(mouseY));
 				return true;
 			}
-			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && (input.spot.item() != null || input.spot.nameSlot() != null)
-				&& consoleTabs[ConsoleMode.INVENTORY.ordinal()].isMouseOver(mouseX, mouseY)) {
-				selectConsole(ConsoleMode.INVENTORY);
-				return true;
-			}
 			// Committing can replace a typed item ID with a shorter display name. Hit-test the row as it was clicked.
-			if (canvasArea.contains(mouseX, mouseY))
+			if (button != GLFW.GLFW_MOUSE_BUTTON_RIGHT && canvasArea.contains(mouseX, mouseY))
 				layout = canvas.layout(draft, input);
 			finishInput();
+		}
+		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && resizeGrip.contains(mouseX, mouseY)) {
+			resizeDrag = new ResizeDrag(screenX, screenY, getXSize(), getYSize());
+			return true;
 		}
 		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && paletteArea.contains(mouseX, mouseY)) {
 			for (PaletteRow item : paletteRows) {
@@ -966,6 +1159,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 					continue;
 				Rect row = paletteRow(entry);
 				if (row.contains(mouseX, mouseY)) {
+					selected.clear();
 					drag = entry.beginDrag(row, mouseX, mouseY);
 					break;
 				}
@@ -973,7 +1167,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			return true;
 		}
 		if (!canvasArea.contains(mouseX, mouseY))
-			return super.mouseClicked(mouseX, mouseY, button);
+			return super.mouseClicked(screenX, screenY, button);
 		if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
 			panButton = button;
 			return true;
@@ -984,25 +1178,33 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		double y = worldY(mouseY);
 		Placed picked = layout.blockAt(x, y);
 		NameControl name = layout.nameControlAt(picked, x, y);
-		if (name != null) {
-			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-				Rect anchor = visibleScreenArea(name.bounds());
-				if (anchor != null)
-					nameDropdown = new ScratchNameDropdown(name, draft.choices(name.point(), menu.snapshot()), anchor, consoleArea.bottom());
-			} else if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && name.point().field().value != null) {
-				draft.remove(name.point());
+		if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+			if (name != null) {
+				Element value = name.point().field().value;
+				picked = value == null ? null : new Placed(name.bounds(), value, name.point(), false);
+				if (value == null)
+					selected.clear();
 			}
+			openContextMenu(layout, picked, mouseX, mouseY);
+			return true;
+		}
+		if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT)
+			return true;
+		selected.clear();
+		if (name != null) {
+			Rect anchor = visibleScreenArea(name.bounds());
+			if (anchor != null)
+				nameDropdown = new ScratchNameDropdown(name, draft.choices(name.point(), menu.snapshot()), anchor, consoleArea.bottom());
 			return true;
 		}
 		ListControl control = layout.listControlAt(picked, x, y);
 		if (control != null) {
-			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT)
-				draft.editCollection(control.tile(), control.row());
+			draft.editCollection(control.tile(), control.row());
 			return true;
 		}
 		Drop empty = layout.emptyAt(picked, x, y);
 		if (empty != null) {
-			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && empty.shape() != ScratchValueShape.STOCK_LINK && empty.location() instanceof InputPoint point) {
+			if (empty.shape() != ScratchValueShape.STOCK_LINK && empty.location() instanceof InputPoint point) {
 				DataType type = switch (empty.shape()) {
 					case NUMBER -> DataType.NUMBER;
 					case BOOLEAN -> DataType.BOOLEAN;
@@ -1015,36 +1217,67 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			return true;
 		}
 		if (picked != null) {
-			if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
-				draft.remove(picked.location());
-			else if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && !(picked.element() instanceof Datum datum && datum.type == DataType.STOCK_LINK))
-				drag = new Drag(picked.element(), picked, canvas.preview(picked), mouseX, mouseY,
-					x - picked.bounds().x(), y - picked.bounds().y());
-		} else if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-			panButton = button;
+			drag = new Drag(picked.element(), picked, canvas.preview(picked), mouseX, mouseY,
+				x - picked.bounds().x(), y - picked.bounds().y());
+		} else {
+			marqueeStart = new CanvasPosition((int) Math.floor(x), (int) Math.floor(y));
+			marquee = null;
 		}
 		return true;
 	}
 
 	@Override
-	public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
-		mouseX = panelCoordinate(mouseX, leftPos);
-		mouseY = panelCoordinate(mouseY, topPos);
-		dx /= panelScale;
-		dy /= panelScale;
-		if (panButton == button) {
-			viewport.pan(dx, dy);
+	public boolean mouseDragged(double screenX, double screenY, int button, double dx, double dy) {
+		if (resizeDrag != null) {
+			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT)
+				resizeToMouse(screenX, screenY);
 			return true;
 		}
-		if (drag != null)
+		double mouseX = panelCoordinate(screenX, leftPos);
+		double mouseY = panelCoordinate(screenY, topPos);
+		if (marqueeStart != null && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+			updateMarquee(mouseX, mouseY);
+			return true;
+		}
+		if (contextActions != null)
+			return true;
+		if (panButton == button) {
+			viewport.pan(dx / panelScale, dy / panelScale);
+			return true;
+		}
+		if (drag != null) {
 			updateDrag(mouseX, mouseY);
-		return drag != null || inventoryPick != null || super.mouseDragged(mouseX, mouseY, button, dx, dy);
+			return true;
+		}
+		if (inventoryPick != null)
+			return true;
+		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && isDragging() && getFocused() != null
+			&& getFocused().mouseDragged(screenX, screenY, button, dx, dy))
+			return true;
+		return super.mouseDragged(screenX, screenY, button, dx, dy);
 	}
 
 	@Override
-	public boolean mouseReleased(double mouseX, double mouseY, int button) {
-		mouseX = panelCoordinate(mouseX, leftPos);
-		mouseY = panelCoordinate(mouseY, topPos);
+	public boolean mouseReleased(double screenX, double screenY, int button) {
+		if (resizeDrag != null) {
+			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+				resizeToMouse(screenX, screenY);
+				resizeDrag = null;
+			}
+			return true;
+		}
+		double mouseX = panelCoordinate(screenX, leftPos);
+		double mouseY = panelCoordinate(screenY, topPos);
+		if (marqueeStart != null && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+			updateMarquee(mouseX, mouseY);
+			if (marquee != null)
+				selectBlocks(canvas.layout(draft, null).selectionIn(marquee));
+			marqueeStart = null;
+			marquee = null;
+			return true;
+		}
+		if (contextActions != null)
+			return true;
 		if (inventoryPick != null && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
 			InventoryPick pick = inventoryPick;
 			inventoryPick = null;
@@ -1070,7 +1303,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			return true;
 		}
 		if (drag == null || button != GLFW.GLFW_MOUSE_BUTTON_LEFT)
-			return super.mouseReleased(mouseX, mouseY, button);
+			return super.mouseReleased(screenX, screenY, button);
 		Drag released = drag;
 		updateDrag(mouseX, mouseY);
 		if (released.moved) {
@@ -1082,40 +1315,58 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				double y = worldY(mouseY);
 				int left = (int) Math.round(released.left(x, 1));
 				int top = (int) Math.round(released.top(y, 1));
+				ScratchCanvas.Layout layout = released.layout != null ? released.layout
+					: canvas.layout(draft, -1, -1, released.insertion(), null);
 				if (released.element instanceof Tile tile && !tile.isValue()) {
 					CanvasPosition position = new CanvasPosition(left, top);
 					if (tile.op.isDeclaration())
-						draft.placeDeclaration(tile, position, released.layout.declarationPositions);
+						draft.placeDeclaration(tile, position, layout.declarationPositions);
 					else
 						draft.placeFlow(tile, released.from(), position);
-				} else if (released.layout.blockAt(x, y) == null) {
+				} else if (layout.blockAt(x, y) == null) {
 					draft.placeLoose(released.element, released.from(), left, top);
 				}
-			} else if (released.element.isValue() && paletteArea.contains(mouseX, mouseY) && released.source != null) {
-				draft.remove(released.from());
+			} else if (released.source != null) {
+				draft.removeDragged(released.from());
+				selected.clear();
 			}
-		} else if (released.source != null && released.element instanceof Datum datum) {
+		} else if (released.source != null && released.element instanceof Datum datum
+			&& datum.type != DataType.STOCK_LINK && datum.type != DataType.CHANNEL_NAME) {
 			edit(released.source, datum);
 		}
 		drag = null;
 		return true;
 	}
 
+	private record ResizeDrag(double x, double y, int width, int height) {}
+
+	private void resizeToMouse(double mouseX, double mouseY) {
+		// The opposite edge moves by the same amount to keep the panel centered.
+		sizePanel(resizeDrag.width() + (int) Math.round(2 * (mouseX - resizeDrag.x())),
+			resizeDrag.height() + (int) Math.round(2 * (mouseY - resizeDrag.y())));
+		preferredWidth = getXSize();
+		preferredHeight = getYSize();
+	}
+
 	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
-		mouseX = panelCoordinate(mouseX, leftPos);
-		mouseY = panelCoordinate(mouseY, topPos);
+	public boolean mouseScrolled(double screenX, double screenY, double horizontal, double vertical) {
+		double mouseX = panelCoordinate(screenX, leftPos);
+		double mouseY = panelCoordinate(screenY, topPos);
+		if (resizeDrag != null || contextActions != null || marqueeStart != null)
+			return true;
 		int direction = (int) Math.signum(vertical);
 		if (nameDropdown != null) {
 			nameDropdown.scroll(-direction);
 			return true;
 		}
+		if (super.mouseScrolled(screenX, screenY, horizontal, vertical))
+			return true;
 		if (direction == 0)
-			return super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
+			return false;
 		if (inventoryPick != null || (consoleMode == ConsoleMode.INVENTORY && consoleArea.contains(mouseX, mouseY)))
 			return true;
 		if (!paletteArea.contains(mouseX, mouseY) && !consoleArea.contains(mouseX, mouseY) && !canvasArea.contains(mouseX, mouseY))
-			return super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
+			return false;
 		if (input != null)
 			finishInput();
 		if (paletteArea.contains(mouseX, mouseY)) {
@@ -1195,7 +1446,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	}
 
 	private List<ItemTarget> visibleItemTargets() {
-		if (canvas == null || drag != null || inventoryPick != null || nameDropdown != null || panButton != -1)
+		if (canvas == null || drag != null || inventoryPick != null || nameDropdown != null
+			|| contextActions != null || marqueeStart != null || panButton != -1)
 			return List.of();
 		List<ItemTarget> targets = new ArrayList<>();
 		ScratchCanvas.Layout layout = canvas.layout(draft, input);
@@ -1306,6 +1558,14 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	@Override
 	public boolean keyPressed(int key, int scanCode, int modifiers) {
+		if (contextActions != null || marqueeStart != null) {
+			if (key == GLFW.GLFW_KEY_ESCAPE) {
+				contextActions = null;
+				marqueeStart = null;
+				marquee = null;
+			}
+			return true;
+		}
 		if (nameDropdown != null) {
 			switch (key) {
 				case GLFW.GLFW_KEY_UP -> nameDropdown.moveSelection(-1);
@@ -1333,6 +1593,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		}
 		if (drag == null && hasControlDown()) {
 			if (key == GLFW.GLFW_KEY_Z) {
+				selected.clear();
 				if (hasShiftDown())
 					draft.redo();
 				else
@@ -1340,6 +1601,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				return true;
 			}
 			if (key == GLFW.GLFW_KEY_Y) {
+				selected.clear();
 				draft.redo();
 				return true;
 			}

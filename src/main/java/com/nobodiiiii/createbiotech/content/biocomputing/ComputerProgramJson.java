@@ -18,6 +18,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedStack;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedValue;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.EmptyInput;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Input;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Literal;
@@ -54,6 +55,17 @@ public final class ComputerProgramJson {
 			}
 			root.add("detachedStacks", detached);
 		}
+		if (!program.detachedValues().isEmpty()) {
+			JsonArray values = new JsonArray();
+			for (DetachedValue value : program.detachedValues()) {
+				JsonObject entry = new JsonObject();
+				entry.addProperty("x", value.position().x());
+				entry.addProperty("y", value.position().y());
+				entry.add("value", writeInput(value.value()));
+				values.add(entry);
+			}
+			root.add("detachedValues", values);
+		}
 		return GSON.toJson(root);
 	}
 
@@ -70,14 +82,12 @@ public final class ComputerProgramJson {
 			JsonElement version = root.get("version");
 			if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber())
 				return Optional.empty();
-			int formatVersion = version.getAsBigDecimal().intValueExact();
-			boolean singleNetwork = formatVersion == ComputerProgram.SINGLE_NETWORK_VERSION;
-			if (formatVersion < ComputerProgram.SINGLE_NETWORK_VERSION || formatVersion > ComputerProgram.FORMAT_VERSION)
+			if (version.getAsBigDecimal().intValueExact() != ComputerProgram.FORMAT_VERSION)
 				return Optional.empty();
 			JsonElement commands = root.get("commands");
 			if (commands == null || !commands.isJsonArray())
 				return Optional.empty();
-			Reader reader = new Reader(singleNetwork);
+			Reader reader = new Reader();
 			JsonArray entries = commands.getAsJsonArray();
 			List<Block> blocks = reader.commands(entries, 1);
 			Map<Integer, CanvasPosition> positions = new HashMap<>();
@@ -98,7 +108,19 @@ public final class ComputerProgramJson {
 					stacks.add(new DetachedStack(readPosition(entry), reader.commands(entry.get("commands").getAsJsonArray(), 1)));
 				}
 			}
-			return Optional.of(new ComputerProgram(blocks, positions, stacks));
+			List<DetachedValue> values = new ArrayList<>();
+			if (root.has("detachedValues")) {
+				JsonArray detached = root.get("detachedValues").getAsJsonArray();
+				if (detached.size() > ComputerProgram.MAX_BLOCKS)
+					return Optional.empty();
+				for (JsonElement element : detached) {
+					JsonObject entry = element.getAsJsonObject();
+					if (!entry.has("x") || !entry.has("y") || !entry.has("value"))
+						return Optional.empty();
+					values.add(new DetachedValue(readPosition(entry), reader.input(entry.get("value"), 1)));
+				}
+			}
+			return Optional.of(new ComputerProgram(blocks, positions, stacks, values));
 		} catch (JsonParseException | IllegalArgumentException | IllegalStateException | UnsupportedOperationException | ArithmeticException ignored) {
 			return Optional.empty();
 		}
@@ -120,18 +142,8 @@ public final class ComputerProgramJson {
 		obj.addProperty("op", block.op().key());
 		if (!block.inputs().isEmpty()) {
 			JsonArray inputs = new JsonArray();
-			for (Input input : block.inputs()) {
-				switch (input) {
-					case Literal literal -> {
-						JsonObject data = new JsonObject();
-						data.addProperty("type", literal.type().key());
-						data.addProperty("value", literal.text());
-						inputs.add(data);
-					}
-					case Block reporter -> inputs.add(writeBlock(reporter));
-					case EmptyInput ignored -> inputs.add(JsonNull.INSTANCE);
-				}
-			}
+			for (Input input : block.inputs())
+				inputs.add(writeInput(input));
 			obj.add("inputs", inputs);
 		}
 		if (!block.bodies().isEmpty()) {
@@ -148,13 +160,21 @@ public final class ComputerProgramJson {
 			? element.getAsString() : null;
 	}
 
-	private static final class Reader {
-		private final boolean singleNetwork;
-		private int remaining = ComputerProgram.MAX_BLOCKS;
+	private static JsonElement writeInput(Input input) {
+		return switch (input) {
+			case Literal literal -> {
+				JsonObject data = new JsonObject();
+				data.addProperty("type", literal.type().key());
+				data.addProperty("value", literal.text());
+				yield data;
+			}
+			case Block reporter -> writeBlock(reporter);
+			case EmptyInput ignored -> JsonNull.INSTANCE;
+		};
+	}
 
-		private Reader(boolean singleNetwork) {
-			this.singleNetwork = singleNetwork;
-		}
+	private static final class Reader {
+		private int remaining = ComputerProgram.MAX_BLOCKS;
 
 		private List<Block> commands(JsonArray array, int depth) {
 			if (array.size() > remaining)
@@ -180,27 +200,12 @@ public final class ComputerProgramJson {
 				throw new IllegalArgumentException("Expected input array");
 			JsonArray inputArray = inputsEl == null ? null : inputsEl.getAsJsonArray();
 			int inputCount = inputArray == null ? 0 : inputArray.size();
-			boolean addStockSlot = singleNetwork && op.hasStockNetworkNumber();
-			if (!op.acceptsInputCount(inputCount + (addStockSlot ? 1 : 0)))
+			if (!op.acceptsInputCount(inputCount))
 				throw new IllegalArgumentException("Mismatched input count");
 			List<Input> inputs = new ArrayList<>(inputCount);
-			if (inputArray != null) {
-				for (JsonElement element : inputArray) {
-					if (element.isJsonNull()) {
-						inputs.add(EmptyInput.INSTANCE);
-					} else if (element.isJsonObject()) {
-						JsonObject data = element.getAsJsonObject();
-						String type = stringOrNull(data.get("type"));
-						inputs.add(type == null ? block(data, depth + 1)
-							: new Literal(stringOrNull(data.get("value")), DataType.byKey(type)));
-					} else {
-						throw new IllegalArgumentException("Expected typed value, block or empty input");
-					}
-				}
-			}
-
-			if (addStockSlot)
-				inputs.add(new Literal("1", DataType.NUMBER));
+			if (inputArray != null)
+				for (JsonElement element : inputArray)
+					inputs.add(input(element, depth + 1));
 
 			List<List<Block>> bodies = new ArrayList<>(op.bodyCount());
 			JsonElement bodiesEl = obj.get("bodies");
@@ -217,6 +222,14 @@ public final class ComputerProgramJson {
 				}
 			}
 			return new Block(op, inputs, bodies);
+		}
+
+		private Input input(JsonElement element, int depth) {
+			if (element.isJsonNull())
+				return EmptyInput.INSTANCE;
+			JsonObject data = element.getAsJsonObject();
+			String type = stringOrNull(data.get("type"));
+			return type == null ? block(data, depth) : new Literal(stringOrNull(data.get("value")), DataType.byKey(type));
 		}
 	}
 }
