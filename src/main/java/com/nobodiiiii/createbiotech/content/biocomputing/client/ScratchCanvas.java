@@ -111,7 +111,7 @@ final class ScratchCanvas {
 
 		InlineInput(Font font, Placed spot, Datum datum) {
 			// The slot grows with the text up to this width. Longer values scroll inside it.
-			super(font, (datum.type == DataType.ITEM ? MAX_ITEM_WIDTH : MAX_LITERAL_WIDTH) - LITERAL_TEXT_PADDING,
+			super(font, (datum.type == DataType.ITEM || datum.type == DataType.ITEM_TAG ? MAX_ITEM_WIDTH : MAX_LITERAL_WIDTH) - LITERAL_TEXT_PADDING,
 				font.lineHeight, text("edit_literal"));
 			this.spot = spot;
 			this.font = font;
@@ -247,7 +247,7 @@ final class ScratchCanvas {
 		Rect bounds = new Rect(0, 0, itemWidth(stack, caption), DATUM_HEIGHT);
 		Layout layout = new Layout(null, null, false, true, null, null);
 		layout.sprite(bounds, Region.ITEM, LITERAL_TINT, 0);
-		layout.itemContent(bounds, stack, caption);
+		layout.itemContent(bounds, datum, stack, caption);
 		return new Preview(layout, bounds, 0);
 	}
 
@@ -287,6 +287,21 @@ final class ScratchCanvas {
 		return shorten(font, label, maxWidth);
 	}
 
+	@Nullable
+	String truncatedDatumText(Placed placed) {
+		if (!(placed.element instanceof Datum datum) || datum.type == DataType.ITEM || datum.type == DataType.STOCK_LINK
+			|| datum.type == DataType.BOOLEAN)
+			return null;
+		if (datum.type == DataType.ITEM_TAG) {
+			if (datum.text.isEmpty())
+				return null;
+			int padding = ITEM_TEXT_PADDING + (itemStack(datum).isEmpty() ? 0 : ITEM_ICON_ADVANCE);
+			return shorten(datum.text, placed.bounds.width - padding).equals(datum.text) ? null : datum.text;
+		}
+		String full = dataLabel(datum);
+		return shorten(full, placed.bounds.width - LITERAL_TEXT_PADDING).equals(full) ? null : full;
+	}
+
 	static String shorten(Font font, String label, int maxWidth) {
 		if (font.width(label) <= maxWidth)
 			return label;
@@ -318,6 +333,7 @@ final class ScratchCanvas {
 			case NUMBER, TEXT, CHANNEL_NAME -> datum.text;
 			case STOCK_LINK -> datum.text.isEmpty() ? text("stock_clear").getString() : datum.text.substring(0, 8);
 			case ITEM -> datum.text.isEmpty() ? text("data.item").getString() : datum.text;
+			case ITEM_TAG -> datum.text.isEmpty() ? text("data.item_tag").getString() : datum.text;
 		};
 	}
 
@@ -328,16 +344,24 @@ final class ScratchCanvas {
 	}
 
 	private String itemLabel(Datum datum, ItemStack stack) {
-		return stack.isEmpty() || datum.type == DataType.STOCK_LINK ? dataLabel(datum) : stack.getHoverName().getString();
+		return stack.isEmpty() || datum.type == DataType.STOCK_LINK || isTagDatum(datum)
+			? dataLabel(datum) : stack.getHoverName().getString();
+	}
+
+	private static boolean isTagDatum(Datum datum) {
+		return datum.type == DataType.ITEM_TAG || (datum.type == DataType.ITEM && datum.text.strip().startsWith("#"));
 	}
 
 	private static ItemStack itemStack(Datum datum) {
-		if (datum.type != DataType.STOCK_LINK)
-			return ComputerItemReference.read(datum.text, true);
-		ItemStack stack = AllBlocks.STOCK_LINK.asStack();
-		if (!datum.text.isEmpty())
-			stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
-		return stack;
+		if (datum.type == DataType.STOCK_LINK) {
+			ItemStack stack = AllBlocks.STOCK_LINK.asStack();
+			if (!datum.text.isEmpty())
+				stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+			return stack;
+		}
+		if (isTagDatum(datum))
+			return ComputerItemReference.cyclingTagStack(datum.text);
+		return ComputerItemReference.read(datum.text, true);
 	}
 
 	private void drawItem(GuiGraphics graphics, Rect bounds, ItemStack stack, String caption, int ink) {
@@ -507,7 +531,7 @@ final class ScratchCanvas {
 				Element value = control.point.field().value;
 				if (value == null || covered.contains(control.point.owner()))
 					continue;
-				Placed spot = new Placed(control.bounds, value, control.point, false);
+				Placed spot = new Placed(control.bounds, value, control.point, false, null, false);
 				if (matches.test(spot))
 					result.add(spot);
 			}
@@ -598,18 +622,18 @@ final class ScratchCanvas {
 
 		Drop inputDropAt(ScratchDraft draft, Element element, Location from, double x, double y, DragBounds bounds) {
 			NameControl control = nameControlAt(blockAt(x, y), x, y);
-			if (control != null && !draft.canDrop(element, from, control.point))
+			if (control != null && !draft.canDrop(element, from, control.point, true))
 				return null;
 			Drop name = itemInputAt(x, y);
 			if (name != null && name.nameSlot() != null)
-				return draft.canDrop(element, from, name.location) ? name : null;
+				return draft.canDrop(element, from, name.location, true) ? name : null;
 			for (Drop drop : drops.reversed()) {
 				if (!(drop.location instanceof InputPoint point) || point.isFixedName() || !drop.area.contains(x, y))
 					continue;
 				// Dropping back onto the original slot must not replace an enclosing reporter.
 				if (point.equals(from))
 					return null;
-				if (!draft.canDrop(element, from, point))
+				if (!draft.canDrop(element, from, point, true))
 					continue;
 				if (point.field().value instanceof Tile child) {
 					Drop nested = overlappingInput(draft, element, from, child, x, y, bounds);
@@ -634,7 +658,7 @@ final class ScratchCanvas {
 				if (overlap == 0 || overlap < bestOverlap)
 					continue;
 				double distance = drop.area.distanceSquaredTo(x, y);
-				if ((overlap == bestOverlap && distance >= bestDistance) || !draft.canDrop(element, from, point))
+				if ((overlap == bestOverlap && distance >= bestDistance) || !draft.canDrop(element, from, point, true))
 					continue;
 				best = drop;
 				bestOverlap = overlap;
@@ -744,7 +768,7 @@ final class ScratchCanvas {
 
 		private void addStackDrop(StackPoint location, int x, int y, int width, int above, int below) {
 			Rect area = new Rect(x - 3, y - above, width + 6, above + below);
-			layer.drops.add(new Drop(area, location, null, false));
+			layer.drops.add(new Drop(area, location, null, false, false));
 		}
 
 		private Rect command(Tile tile, @Nullable StackPoint from, int x, int y, Header header) {
@@ -791,7 +815,7 @@ final class ScratchCanvas {
 						if (!prefix.isEmpty())
 							label(prefix, left, edge, BLOCK_INK);
 						Rect socket = socketBounds(tile, tile.fields.get(next), left + font.width(prefix), edge.y, height);
-						input(tile, tile.fields.get(next), socket, from == null ? 1 : from.depth() + 1, ScratchValueShape.BOOLEAN, false);
+						input(tile, tile.fields.get(next), socket, from == null ? 1 : from.depth() + 1, ScratchValueShape.BOOLEAN, false, false);
 						if (!suffix.isEmpty())
 							label(suffix, socket.right() + SLOT_MARGIN, edge, BLOCK_INK);
 					} else {
@@ -812,7 +836,7 @@ final class ScratchCanvas {
 				: sprite(bounds, ScratchValueShape.of(tile).region, tint,
 					tile == problemBlock ? Outline.PROBLEM.tint() : outline.tint());
 			if (from != null) {
-				layer.placed.add(new Placed(bounds, tile, from, false));
+				layer.placed.add(new Placed(bounds, tile, from, false, null, false));
 				blockSprites.put(tile, face);
 			}
 			int inputDepth = from == null ? 1 : from.depth() + 1;
@@ -836,7 +860,12 @@ final class ScratchCanvas {
 						label(ScratchBlockModes.caption(tile.op), socket.x + DATA_TEXT_INSET_X, socket, BLOCK_INK);
 						dropdownArrow(socket, BLOCK_INK);
 					} else {
-						input(tile, tile.fields.get(fieldIndex), socket, inputDepth, ScratchValueShape.forInput(tile.op, fieldIndex), false);
+						Field field = tile.fields.get(fieldIndex);
+						ScratchValueShape expected = ScratchValueShape.forInput(tile.op, fieldIndex);
+						boolean allowsItemTag = expected == ScratchValueShape.ITEM_TAG
+							|| field.slot.socket().isItemCollection()
+							|| (expected == ScratchValueShape.ITEM && tile.op == Op.ORDER_ITEM);
+						input(tile, field, socket, inputDepth, expected, false, allowsItemTag);
 					}
 					left = socket.right() + SLOT_MARGIN;
 				}
@@ -853,24 +882,25 @@ final class ScratchCanvas {
 			}
 			Datum datum = (Datum) element;
 			Rect bounds = new Rect(x, y, dataWidth(datum), DATUM_HEIGHT);
-			datum(datum, from, bounds, false, Outline.NONE);
+			datum(datum, from, bounds, false, null, false, Outline.NONE);
 			return bounds;
 		}
 
-		private void input(Tile tile, Field field, Rect socket, int depth, ScratchValueShape expected, boolean coloredItems) {
+		private void input(Tile tile, Field field, Rect socket, int depth, ScratchValueShape expected, boolean coloredItems,
+			boolean allowsItemTag) {
 			InputPoint point = new InputPoint(tile, field, depth);
 			Element contents = visibleValue(field);
 			if (tile.showsDropdown(field)) {
 				nameControls.add(new NameControl(socket, point));
 				if (field.usesVariableChoice() || field.isChannel())
-					layer.drops.add(new Drop(socket, point, expected, coloredItems));
+					layer.drops.add(new Drop(socket, point, expected, coloredItems, allowsItemTag));
 				Sprite face = dropdown(socket, choiceCaption(tile, field), isSourceField(field) ? GUIDE : 0);
 				inputSprites.put(field, face);
 				if (field.value != null)
 					blockSprites.put(field.value, face);
 				return;
 			}
-			Drop drop = new Drop(socket, point, expected, coloredItems);
+			Drop drop = new Drop(socket, point, expected, coloredItems, allowsItemTag);
 			// Register the outer slot first so drops can prefer nested slots.
 			layer.drops.add(drop);
 			if (contents == null) {
@@ -880,13 +910,14 @@ final class ScratchCanvas {
 			}
 			ScratchValueShape actual = ScratchValueShape.of(contents);
 			boolean singleItem = field.slot.socket().isItemCollection()
-				&& (actual == ScratchValueShape.ITEM || actual == ScratchValueShape.TEXT);
-			boolean different = expected != ScratchValueShape.ANY && actual != expected && !singleItem;
+				&& (actual == ScratchValueShape.ITEM || actual == ScratchValueShape.ITEM_TAG || actual == ScratchValueShape.TEXT);
+			boolean tagInItem = actual == ScratchValueShape.ITEM_TAG && expected == ScratchValueShape.ITEM && allowsItemTag;
+			boolean different = expected != ScratchValueShape.ANY && actual != expected && !singleItem && !tagInItem;
 			Outline outline = different && actual != ScratchValueShape.ANY ? Outline.MISMATCH : Outline.NONE;
 			if (different)
 				sprite(socket, expected.region, SOCKET_FILL, SOCKET_EDGE);
 			Sprite face = contents instanceof Tile child ? header(child, point, socket, measure(child, field.slot.socket()), outline)
-				: datum((Datum) contents, point, socket, coloredItems, outline);
+				: datum((Datum) contents, point, socket, coloredItems, expected, allowsItemTag, outline);
 			inputSprites.put(field, face);
 		}
 
@@ -906,10 +937,11 @@ final class ScratchCanvas {
 			}));
 		}
 
-		private Sprite datum(Datum datum, @Nullable Location from, Rect bounds, boolean coloredItems, Outline outline) {
+		private Sprite datum(Datum datum, @Nullable Location from, Rect bounds, boolean coloredItems,
+			@Nullable ScratchValueShape expected, boolean allowsItemTag, Outline outline) {
 			Sprite face = sprite(bounds, ScratchValueShape.of(datum).region, LITERAL_TINT, outline.tint());
 			if (from != null) {
-				Placed placement = new Placed(bounds, datum, from, coloredItems);
+				Placed placement = new Placed(bounds, datum, from, coloredItems, expected, allowsItemTag);
 				layer.placed.add(placement);
 				blockSprites.put(datum, face);
 				if (datum.type == DataType.ITEM && placement.nameSlot() == null)
@@ -918,9 +950,9 @@ final class ScratchCanvas {
 			if (editor != null && editor.spot.element == datum) {
 				editor.place(bounds);
 				layer.pieces.add(new Drawing(bounds, graphics -> editor.renderWidget(graphics, 0, 0, 0)));
-			} else if (datum.type == DataType.ITEM || datum.type == DataType.STOCK_LINK) {
+			} else if (datum.type == DataType.ITEM || datum.type == DataType.ITEM_TAG || datum.type == DataType.STOCK_LINK) {
 				ItemStack stack = itemStack(datum);
-				itemContent(bounds, stack, itemLabel(datum, stack));
+				itemContent(bounds, datum, stack, itemLabel(datum, stack));
 			} else {
 				boolean centered = datum.type == DataType.BOOLEAN;
 				int padding = centered ? BOOLEAN_TEXT_PADDING : LITERAL_TEXT_PADDING;
@@ -931,8 +963,12 @@ final class ScratchCanvas {
 			return face;
 		}
 
-		private void itemContent(Rect bounds, ItemStack stack, String caption) {
-			layer.pieces.add(new Drawing(bounds, graphics -> drawItem(graphics, bounds, stack, caption, color(VALUE_INK))));
+		private void itemContent(Rect bounds, Datum datum, ItemStack initialStack, String caption) {
+			boolean dynamic = isTagDatum(datum);
+			layer.pieces.add(new Drawing(bounds, graphics -> {
+				ItemStack stack = dynamic ? itemStack(datum) : initialStack;
+				drawItem(graphics, bounds, stack, caption, color(VALUE_INK));
+			}));
 		}
 
 		private void itemList(Tile tile, Rect bounds, Header header, int depth, @Nullable InputPoint parent) {
@@ -944,6 +980,7 @@ final class ScratchCanvas {
 			boolean coloredItems = parentOp != null && parentOp.hasFrequencyInput();
 			boolean itemList = !map && (coloredItems || parentSocket == Socket.STOCK_ITEMS);
 			boolean itemMap = map && parentSocket == Socket.ORDER_ITEMS;
+			boolean itemTagsAllowed = (!map && parentSocket == Socket.STOCK_ITEMS) || itemMap;
 			ScratchValueShape itemShape = itemList || itemMap ? ScratchValueShape.ITEM : ScratchValueShape.ANY;
 			ScratchValueShape quantityShape = itemMap ? ScratchValueShape.NUMBER : ScratchValueShape.ANY;
 			Rect title = new Rect(bounds.x, bounds.y, bounds.width, BLOCK_HEIGHT);
@@ -953,10 +990,10 @@ final class ScratchCanvas {
 			int rowSize = tile.op.slots().size();
 			for (int index = 0; index < tile.fields.size(); index += rowSize) {
 				Rect item = header.socketAt(index, bounds);
-				input(tile, tile.fields.get(index), item, depth, itemShape, coloredItems);
+				input(tile, tile.fields.get(index), item, depth, itemShape, coloredItems, itemTagsAllowed);
 				if (map) {
 					label(header.spans.get(1), item.right() + SLOT_MARGIN, item, BLOCK_INK);
-					input(tile, tile.fields.get(index + 1), header.socketAt(index + 1, bounds), depth, quantityShape, false);
+					input(tile, tile.fields.get(index + 1), header.socketAt(index + 1, bounds), depth, quantityShape, false, false);
 				}
 				rowControl(tile, index / rowSize, controlX, centeredY(item, ROW_CONTROL_SIZE));
 			}
@@ -1106,7 +1143,7 @@ final class ScratchCanvas {
 				return editor.slotWidth();
 			return switch (datum.type) {
 				case BOOLEAN -> Region.BOOLEAN.width();
-				case ITEM, STOCK_LINK -> {
+				case ITEM, ITEM_TAG, STOCK_LINK -> {
 					ItemStack stack = itemStack(datum);
 					yield itemWidth(stack, itemLabel(datum, stack));
 				}
@@ -1240,7 +1277,7 @@ final class ScratchCanvas {
 		}
 	}
 
-	record Drop(Rect area, Location location, @Nullable ScratchValueShape shape, boolean includeItemColor) {
+	record Drop(Rect area, Location location, @Nullable ScratchValueShape shape, boolean includeItemColor, boolean allowsItemTag) {
 		@Nullable
 		InputPoint itemSlot() {
 			if (shape == ScratchValueShape.STOCK_LINK && location instanceof InputPoint point)
@@ -1257,7 +1294,8 @@ final class ScratchCanvas {
 		}
 	}
 
-	record Placed(Rect bounds, Element element, Location location, boolean includeItemColor) {
+	record Placed(Rect bounds, Element element, Location location, boolean includeItemColor, @Nullable ScratchValueShape expected,
+		boolean allowsItemTag) {
 		private Region region() {
 			if (location instanceof InputPoint point && point.owner().showsDropdown(point.field()))
 				return Region.TEXT;

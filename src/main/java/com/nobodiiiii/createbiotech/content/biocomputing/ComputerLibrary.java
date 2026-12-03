@@ -3,6 +3,8 @@ package com.nobodiiiii.createbiotech.content.biocomputing;
 import java.util.List;
 import java.util.Locale;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Op;
 
 import net.minecraft.network.chat.Component;
@@ -51,16 +53,22 @@ public enum ComputerLibrary {
 		return Component.translatable(LIBRARY_KEY_PREFIX + key);
 	}
 
-	public Component labelWithProviders() {
+	@Nullable
+	public MutableComponent providersLabel() {
 		if (providers.isEmpty())
-			return label();
+			return null;
 		MutableComponent list = Component.empty();
 		for (int i = 0; i < providers.size(); i++) {
 			if (i > 0)
 				list.append("/");
 			list.append(Component.translatable(VILLAGER_KEY_PREFIX + providers.get(i)));
 		}
-		return Component.translatable(PROVIDERS_KEY, label(), list);
+		return list;
+	}
+
+	public Component labelWithProviders() {
+		MutableComponent list = providersLabel();
+		return list == null ? label() : Component.translatable(PROVIDERS_KEY, label(), list);
 	}
 
 	static LibrarySet forProfession(String id) {

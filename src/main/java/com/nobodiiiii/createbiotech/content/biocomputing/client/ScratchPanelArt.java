@@ -139,6 +139,17 @@ final class ScratchPanelArt {
 			drawScale = scale;
 		}
 
+		boolean isLabelTruncated(Font font) {
+			if (iconOnly)
+				return true;
+			String label = getMessage().getString();
+			boolean showSymbol = symbol != null && font.width(label) + SYMBOL_SIZE + 3 <= panelBounds.width() - 6;
+			boolean hasItem = !itemIcon.isEmpty();
+			int iconSpace = hasItem ? SYMBOL_SIZE + 2 : showSymbol ? SYMBOL_SIZE + 3 : 0;
+			int captionWidth = panelBounds.width() - (hasItem ? 4 : 6) - iconSpace;
+			return font.width(label) > captionWidth;
+		}
+
 		@Override
 		protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 			// Screen-space bounds drive the standard button's hover, focus, click and tooltip handling.
