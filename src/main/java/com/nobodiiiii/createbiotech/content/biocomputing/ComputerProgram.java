@@ -74,7 +74,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		for (DetachedValue value : detachedValues) {
 			if (value.value() instanceof Block reporter)
 				remaining = count(reporter, 1, remaining);
-			else if (value.value() instanceof Literal literal && literal.type() == DataType.ITEM) {
+			else if (value.value() instanceof Literal literal && literal.type().countsAsBlock()) {
 				if (remaining == 0)
 					throw new IllegalArgumentException("Computer program exceeds its block limit");
 				remaining--;
@@ -160,7 +160,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		for (Input input : block.inputs()) {
 			if (input instanceof Block reporter)
 				remaining = count(reporter, depth + 1, remaining);
-			else if (input instanceof Literal literal && literal.type() == DataType.ITEM) {
+			else if (input instanceof Literal literal && literal.type().countsAsBlock()) {
 				if (depth >= MAX_DEPTH || remaining <= 0)
 					throw new IllegalArgumentException("Computer program exceeds its block or nesting limit");
 				remaining--;
@@ -263,7 +263,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 	public enum Shape { COMMAND, REPORTER, BOOLEAN }
 
 	public enum DataType {
-		NUMBER(DEFAULT_NUMBER), TEXT(""), BOOLEAN("false"), ITEM(""), STOCK_LINK(""), CHANNEL_NAME("");
+		NUMBER(DEFAULT_NUMBER), TEXT(""), BOOLEAN("false"), ITEM(""), ITEM_TAG(""), STOCK_LINK(""), CHANNEL_NAME("");
 
 		private final String initial;
 		private final String key;
@@ -276,6 +276,10 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		public String initial() { return initial; }
 		public String key() { return key; }
 
+		public boolean countsAsBlock() {
+			return this == ITEM || this == ITEM_TAG;
+		}
+
 		public int maxLength() {
 			return this == NUMBER || this == BOOLEAN ? MAX_LITERAL_LENGTH : ComputerRuntime.MAX_VALUE_LENGTH;
 		}
@@ -284,7 +288,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 			return switch (this) {
 				case NUMBER -> !text.isEmpty() && isNumber(text);
 				case BOOLEAN -> text.equals("true") || text.equals("false");
-				case TEXT, ITEM, CHANNEL_NAME -> true;
+				case TEXT, ITEM, ITEM_TAG, CHANNEL_NAME -> true;
 				case STOCK_LINK -> {
 					if (text.isEmpty())
 						yield true; // An untuned Stock Link clears the slot.
@@ -330,7 +334,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 
 	public record Slot(Socket socket, @Nullable String initial, DataType dataType) {
 		public boolean storesAsText(DataType type) {
-			return socket == Socket.CHANNEL_LABEL && (type == DataType.ITEM || type == DataType.BOOLEAN);
+			return socket == Socket.CHANNEL_LABEL && (type == DataType.ITEM || type == DataType.ITEM_TAG || type == DataType.BOOLEAN);
 		}
 
 		public boolean isFixedName() {
@@ -389,6 +393,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		TO_TEXT(Category.DATA, Shape.REPORTER, empty()),
 		TO_BOOLEAN(Category.DATA, Shape.BOOLEAN, empty()),
 		TO_ITEM(Category.DATA, Shape.REPORTER, empty()),
+		ITEM_HAS_TAG(Category.DATA, Shape.BOOLEAN, item(), itemTag()),
 		TO_LIST(COLLECTIONS, Category.DATA, Shape.REPORTER, empty()),
 		TO_MAP(COLLECTIONS, Category.DATA, Shape.REPORTER, empty()),
 
@@ -621,6 +626,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		private static Slot empty(DataType type) { return new Slot(Socket.VALUE, null, type); }
 		private static Slot number() { return empty(DataType.NUMBER); }
 		private static Slot item() { return empty(DataType.ITEM); }
+		private static Slot itemTag() { return empty(DataType.ITEM_TAG); }
 		private static Slot condition() { return new Slot(Socket.CONDITION, null, DataType.BOOLEAN); }
 		private static Slot variable() { return variableName(Socket.VARIABLE_NAME); }
 		private static Slot fixedName() { return variableName(Socket.FIXED_NAME); }

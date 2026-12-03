@@ -1,6 +1,8 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -109,9 +111,32 @@ final class ComputerLogistics {
 			return null;
 		var stock = LogisticsManager.getSummaryOfNetwork(networks[slot], true).getItemMap();
 		Map<String, Long> counts = new LinkedHashMap<>();
-		for (String id : items)
-			counts.computeIfAbsent(id, key -> stock.getOrDefault(item(key), List.of()).stream()
-				.mapToLong(ComputerLogistics::count).sum());
+		for (String id : items) {
+			if (id.startsWith("#")) {
+				TagKey<Item> tag = ComputerItemReference.parseTag(id, false);
+				if (tag == null)
+					continue;
+				List<Map.Entry<String, Long>> matched = new ArrayList<>();
+				for (var entry : stock.entrySet()) {
+					long amount = entry.getValue().stream()
+						.filter(stack -> stack.stack.is(tag))
+						.mapToLong(ComputerLogistics::count).sum();
+					if (amount > 0)
+						matched.add(Map.entry(BuiltInRegistries.ITEM.getKey(entry.getKey()).toString(), amount));
+				}
+				matched.sort(Map.Entry.comparingByKey());
+				for (var entry : matched) {
+					if (counts.size() >= ComputerRuntime.MAX_ENTRIES)
+						return counts;
+					counts.putIfAbsent(entry.getKey(), entry.getValue());
+				}
+			} else {
+				if (counts.size() >= ComputerRuntime.MAX_ENTRIES)
+					return counts;
+				counts.computeIfAbsent(id, key -> stock.getOrDefault(item(key), List.of()).stream()
+					.mapToLong(ComputerLogistics::count).sum());
+			}
+		}
 		return counts;
 	}
 
@@ -133,12 +158,38 @@ final class ComputerLogistics {
 			return OrderResult.COOLDOWN;
 		if (address.isBlank())
 			return OrderResult.INVALID_ORDER;
-		List<BigItemStack> stacks = orderItems(items);
-		if (stacks.isEmpty())
+		List<OrderEntry> concreteEntries = new ArrayList<>();
+		List<TagOrder> tagEntries = new ArrayList<>();
+		int total = 0;
+		for (OrderEntry entry : items) {
+			long amount = entry.count();
+			if (amount <= 0 || amount > MAX_ORDER_ITEMS - total)
+				return OrderResult.INVALID_ORDER;
+			if (entry.item().startsWith("#")) {
+				TagKey<Item> tag = ComputerItemReference.parseTag(entry.item(), false);
+				if (tag == null)
+					return OrderResult.INVALID_ORDER;
+				tagEntries.add(new TagOrder(tag, (int) amount));
+			} else {
+				Item item = item(entry.item());
+				if (item == null || item.getDefaultInstance().isEmpty())
+					return OrderResult.INVALID_ORDER;
+				concreteEntries.add(entry);
+			}
+			total += (int) amount;
+		}
+		if (total == 0)
 			return OrderResult.INVALID_ORDER;
 
 		nextOrderTick = now + ORDER_COOLDOWN;
 		markChanged.run();
+		List<BigItemStack> stacks = tagEntries.isEmpty() ? orderItems(concreteEntries)
+			: resolveOrderWithTags(network, concreteEntries, tagEntries);
+		if (stacks == null)
+			return OrderResult.INSUFFICIENT_STOCK;
+		if (stacks.isEmpty())
+			return OrderResult.INVALID_ORDER;
+
 		var requests = LogisticsManager.findPackagersForRequest(network, PackageOrderWithCrafts.simple(stacks), null, address);
 		int requested = stacks.stream().mapToInt(entry -> entry.count).sum();
 		int available = requests.values().stream().mapToInt(PackagingRequest::getCount).sum();
@@ -202,6 +253,66 @@ final class ComputerLogistics {
 		counts.forEach((item, amount) -> items.add(new BigItemStack(item.getDefaultInstance(), amount)));
 		return items;
 	}
+
+	@Nullable
+	private static List<BigItemStack> resolveOrderWithTags(UUID network, List<OrderEntry> concreteEntries, List<TagOrder> tagEntries) {
+		var stock = LogisticsManager.getSummaryOfNetwork(network, true).getItemMap();
+		Map<Item, Integer> available = new HashMap<>();
+		for (var entry : stock.entrySet()) {
+			Item item = entry.getKey();
+			ItemStack defaultStack = item.getDefaultInstance();
+			if (defaultStack.isEmpty())
+				continue;
+			long count = 0;
+			for (BigItemStack big : entry.getValue()) {
+				if (ItemStack.isSameItemSameComponents(big.stack, defaultStack))
+					count += count(big);
+			}
+			if (count > 0)
+				available.put(item, (int) Math.min(Integer.MAX_VALUE, count));
+		}
+
+		Map<Item, Integer> counts = new LinkedHashMap<>();
+		for (OrderEntry entry : concreteEntries) {
+			Item item = item(entry.item());
+			int amount = (int) entry.count();
+			int have = available.getOrDefault(item, 0);
+			if (have < amount)
+				return null;
+			available.put(item, have - amount);
+			counts.merge(item, amount, Integer::sum);
+		}
+
+		for (TagOrder tagOrder : tagEntries) {
+			int needed = tagOrder.count();
+			List<Item> candidates = new ArrayList<>();
+			for (var entry : available.entrySet()) {
+				if (entry.getValue() > 0 && entry.getKey().getDefaultInstance().is(tagOrder.tag()))
+					candidates.add(entry.getKey());
+			}
+			candidates.sort(Comparator.<Item>comparingInt(item -> available.getOrDefault(item, 0)).reversed()
+				.thenComparing(item -> BuiltInRegistries.ITEM.getKey(item).toString()));
+			for (Item candidate : candidates) {
+				if (needed <= 0)
+					break;
+				int have = available.getOrDefault(candidate, 0);
+				int take = Math.min(have, needed);
+				if (take > 0) {
+					available.put(candidate, have - take);
+					counts.merge(candidate, take, Integer::sum);
+					needed -= take;
+				}
+			}
+			if (needed > 0)
+				return null;
+		}
+
+		List<BigItemStack> items = new ArrayList<>(counts.size());
+		counts.forEach((item, amount) -> items.add(new BigItemStack(item.getDefaultInstance(), amount)));
+		return items;
+	}
+
+	private record TagOrder(TagKey<Item> tag, int count) {}
 
 	CompoundTag save() {
 		CompoundTag tag = new CompoundTag();

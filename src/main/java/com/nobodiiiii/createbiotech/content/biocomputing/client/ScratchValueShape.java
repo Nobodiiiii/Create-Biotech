@@ -12,7 +12,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.Til
 /** Editor silhouettes for preferred input types and the known results of value blocks. */
 enum ScratchValueShape {
 	ANY(Region.ANY), NUMBER(Region.NUMBER), TEXT(Region.TEXT), BOOLEAN(Region.BOOLEAN),
-	ITEM(Region.ITEM), STOCK_LINK(Region.ITEM), LIST(Region.LIST), MAP(Region.MAP);
+	ITEM(Region.ITEM), ITEM_TAG(Region.ITEM), STOCK_LINK(Region.ITEM), LIST(Region.LIST), MAP(Region.MAP);
 
 	final Region region;
 
@@ -59,6 +59,7 @@ enum ScratchValueShape {
 			case TEXT, CHANNEL_NAME -> TEXT;
 			case BOOLEAN -> BOOLEAN;
 			case ITEM -> ITEM;
+			case ITEM_TAG -> ITEM_TAG;
 			case STOCK_LINK -> STOCK_LINK;
 		};
 	}

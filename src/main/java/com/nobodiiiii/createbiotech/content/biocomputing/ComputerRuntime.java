@@ -773,6 +773,7 @@ public final class ComputerRuntime {
 			case TO_NUMBER -> numeric(number(block, 0, io));
 			case TO_BOOLEAN -> bool(condition(block, 0, io));
 			case TO_ITEM -> new Scalar(input(block, 0, io).strip(), DataType.ITEM);
+			case ITEM_HAS_TAG -> bool(ComputerItemReference.matchesTag(input(block, 0, io), input(block, 1, io)));
 			case TO_LIST -> {
 				ComputerValue value = value(block, 0, io);
 				yield value instanceof ListValue ? value : new ListValue(value.asList());
@@ -874,7 +875,7 @@ public final class ComputerRuntime {
 		List<String> items = new ArrayList<>();
 		for (ComputerValue entry : list(block, io)) {
 			String id = entry.asText().strip();
-			if (!io.isItem(id, false))
+			if (!isItemOrTag(id, io))
 				throw new InvalidInput(Problem.ITEM);
 			items.add(id);
 		}
@@ -883,7 +884,10 @@ public final class ComputerRuntime {
 		if (counts == null)
 			throw new InvalidInput(Problem.STOCK_NETWORK);
 		Map<String, MapValue.Entry> entries = new LinkedHashMap<>();
-		counts.forEach((id, count) -> entries.put(id, new MapValue.Entry(new Scalar(id, DataType.ITEM), numeric(count))));
+		counts.forEach((id, count) -> {
+			if (entries.size() < MAX_ENTRIES)
+				entries.put(id, new MapValue.Entry(new Scalar(id, DataType.ITEM), numeric(count)));
+		});
 		return new MapValue(entries);
 	}
 
@@ -923,12 +927,16 @@ public final class ComputerRuntime {
 
 	private static OrderEntry orderEntry(String reference, ComputerValue quantity, ComputerIO io) {
 		String item = reference.strip();
-		if (item.isEmpty() || !io.isItem(item, false))
+		if (item.isEmpty() || !isItemOrTag(item, io))
 			throw new InvalidInput(Problem.ITEM);
 		long count = Math.round(requireNumber(quantity, Problem.QUANTITY));
 		if (count < 1)
 			throw new InvalidInput(Problem.QUANTITY);
 		return new OrderEntry(item, count);
+	}
+
+	private static boolean isItemOrTag(String reference, ComputerIO io) {
+		return ComputerItemReference.parseTag(reference, false) != null || io.isItem(reference, false);
 	}
 
 	private boolean condition(Block block, int index, ComputerIO io) {

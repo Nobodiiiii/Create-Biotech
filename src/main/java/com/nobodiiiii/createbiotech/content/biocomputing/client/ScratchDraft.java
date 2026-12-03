@@ -403,9 +403,14 @@ final class ScratchDraft {
 	}
 
 	void setData(Location location, Datum datum, String value) {
-		if (datum.type == DataType.NUMBER && value.isEmpty() && !isChannelLabel(location))
+		setData(location, datum, datum.type, value);
+	}
+
+	void setData(Location location, Datum datum, DataType targetType, String value) {
+		if (targetType == DataType.NUMBER && value.isEmpty() && !isChannelLabel(location))
 			value = DataType.NUMBER.initial();
-		DataType type = value.length() <= datum.type.maxLength() && datum.type.isValid(value) ? datum.type : DataType.TEXT;
+		DataType type = value.length() <= targetType.maxLength() && targetType.isValid(value)
+			&& canConvertDatum(location, datum.type, targetType, null) ? targetType : DataType.TEXT;
 		if (datum.type != type || !datum.text.equals(value)) {
 			DeclarationName before = DeclarationName.at(location);
 			recordUndo();
@@ -415,6 +420,15 @@ final class ScratchDraft {
 			raiseContaining(location);
 			revision++;
 		}
+	}
+
+	boolean canConvertDatum(Location location, DataType fromType, DataType toType, @Nullable Element replaced) {
+		if (!toType.countsAsBlock() || fromType.countsAsBlock())
+			return true;
+		if (location != null && location.depth() > ComputerProgram.MAX_DEPTH)
+			return false;
+		int removedBlocks = replaced == null ? 0 : replaced.count();
+		return blockCount() - removedBlocks + 1 <= ComputerProgram.MAX_BLOCKS;
 	}
 
 	static Op nameFamily(Op op) {
@@ -437,14 +451,34 @@ final class ScratchDraft {
 	List<String> choices(InputPoint point, Snapshot snapshot) {
 		if (point.field.isOrderResult())
 			return OrderResult.keys();
-		Op definition = point.choiceDeclaration();
+		return referenceChoices(point.choiceDeclaration(), snapshot);
+	}
+
+	private List<String> referenceChoices(Op definition, Snapshot snapshot) {
 		List<String> declared = definedNames(definition);
-		if (!point.field.isChannel())
+		if (definition != Op.BIND_FREQUENCY && definition != Op.SET_STOCK_FREQUENCY)
 			return declared;
 		var names = new LinkedHashSet<>(declared);
 		names.addAll(definition == Op.BIND_FREQUENCY ? snapshot.wirelessNames() : snapshot.stockNames());
 		names.remove("");
 		return List.copyOf(names);
+	}
+
+	boolean fillDefaultReferences(Tile tile, Snapshot snapshot) {
+		boolean changed = false;
+		for (Field field : tile.fields) {
+			Op definition = tile.referenceDefinition(field);
+			if (definition != Op.DEFINE_VARIABLE && definition != Op.BIND_FREQUENCY && definition != Op.SET_STOCK_FREQUENCY)
+				continue;
+			if (!field.selection().isEmpty())
+				continue;
+			List<String> available = referenceChoices(definition, snapshot);
+			if (!available.isEmpty()) {
+				field.setSelection(available.getFirst());
+				changed = true;
+			}
+		}
+		return changed;
 	}
 
 	void selectChoice(InputPoint point, String choice, Snapshot snapshot) {
@@ -454,10 +488,7 @@ final class ScratchDraft {
 		if (field.selection().equals(choice))
 			return;
 		recordUndo();
-		if (field.usesVariableChoice() && field.value instanceof Tile variable)
-			variable.fields.getFirst().value = new Datum(DataType.TEXT, choice);
-		else
-			field.value = new Datum(field.isChannel() ? DataType.CHANNEL_NAME : DataType.TEXT, choice);
+		field.setSelection(choice);
 		raiseContaining(point);
 		revision++;
 	}
@@ -556,6 +587,10 @@ final class ScratchDraft {
 	}
 
 	boolean canDrop(Element element, Location from, Location to) {
+		return canDrop(element, from, to, false);
+	}
+
+	boolean canDrop(Element element, Location from, Location to, boolean keepReplaced) {
 		if (!to.accepts(element) || to.equals(from))
 			return false;
 		if (from instanceof StackPoint origin)
@@ -567,12 +602,13 @@ final class ScratchDraft {
 		Element replaced = to instanceof InputPoint target ? target.field.value : null;
 		if (from != null && replaced != null && replaced.contains(from.owner()))
 			return false;
-		if (to instanceof LoosePoint && !(from instanceof LoosePoint) && looseData.size() >= ComputerProgram.MAX_BLOCKS)
+		boolean addsLooseValue = to instanceof LoosePoint || (keepReplaced && replaced != null);
+		if (addsLooseValue && !(from instanceof LoosePoint) && looseData.size() >= ComputerProgram.MAX_BLOCKS)
 			return false;
 		if (from != null)
 			return true;
-		int replacedCount = replaced == null ? 0 : replaced.count();
-		return blockCount() - replacedCount + element.count() <= ComputerProgram.MAX_BLOCKS;
+		int removedBlocks = keepReplaced || replaced == null ? 0 : replaced.count();
+		return blockCount() - removedBlocks + element.count() <= ComputerProgram.MAX_BLOCKS;
 	}
 
 	private static boolean fitsAt(Element element, Location to) {
@@ -630,8 +666,13 @@ final class ScratchDraft {
 	}
 
 	void drop(Element element, Location from, Location to) {
+		drop(element, from, to, null);
+	}
+
+	void drop(Element element, Location from, Location to, @Nullable CanvasPosition ejectionPosition) {
 		DeclarationName sourceName = DeclarationName.at(from);
 		DeclarationName targetName = DeclarationName.at(to);
+		LooseData ejected = null;
 		if (from instanceof StackPoint origin && to instanceof StackPoint target) {
 			if (origin.stack == target.stack && target.index >= origin.index)
 				return;
@@ -643,6 +684,10 @@ final class ScratchDraft {
 			recordUndo();
 			if (from != null)
 				from.remove();
+			if (ejectionPosition != null && to instanceof InputPoint target && target.field.value != null) {
+				ejected = new LooseData(target.field.value, ejectionPosition.x(), ejectionPosition.y());
+				looseData.add(ejected);
+			}
 			to.insert(element);
 		}
 		discardEmptyStack(from);
@@ -651,6 +696,8 @@ final class ScratchDraft {
 		followNameChange(sourceName);
 		followNameChange(targetName);
 		raiseContaining(to);
+		if (ejected != null)
+			raiseRoot(ejected);
 		revision++;
 	}
 
@@ -684,7 +731,7 @@ final class ScratchDraft {
 			return new Literal(text, type);
 		}
 
-		@Override public int count() { return type == DataType.ITEM ? 1 : 0; }
+		@Override public int count() { return type.countsAsBlock() ? 1 : 0; }
 		@Override public int depth() { return count(); }
 		@Override public boolean isValue() { return true; }
 	}
@@ -842,6 +889,13 @@ final class ScratchDraft {
 			if (value instanceof Tile child && child.op == Op.VARIABLE)
 				return child.fields.getFirst().name();
 			return name();
+		}
+
+		void setSelection(String choice) {
+			if (usesVariableChoice() && value instanceof Tile variable)
+				variable.fields.getFirst().value = new Datum(DataType.TEXT, choice);
+			else
+				value = new Datum(isChannel() ? DataType.CHANNEL_NAME : DataType.TEXT, choice);
 		}
 
 		String name() {
