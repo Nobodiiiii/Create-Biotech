@@ -34,7 +34,7 @@ final class ScratchPanelArt {
 
 	enum Symbol {
 		RUN(0, 0xffe4efcb), STOP(1, 0xffedcdc7), SAVE(2), COPY(3), PASTE(4),
-		CENTER(5), HELP(6), RELOAD(7), FLAG(8), LOOP(9), GLOBALS(10);
+		CENTER(5), HELP(6), RELOAD(7);
 
 		private final int index;
 		private final int color;

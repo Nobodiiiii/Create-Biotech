@@ -16,6 +16,7 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Category;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Op;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Rect;
 
 import net.minecraft.client.gui.GuiGraphics;
@@ -146,13 +147,21 @@ public final class ScratchBlockArt {
 
 	private record Texels(int start, int end) {}
 
+	static int tint(Op op) {
+		return switch (op.operation()) {
+			case DEFINE_VARIABLE, VARIABLE, SET -> 0xff90748d;
+			case CHANGE, TOGGLE -> 0xff829669;
+			case LIST, MAP -> 0xff666666;
+			default -> tint(op.category());
+		};
+	}
+
 	static int tint(Category category) {
 		return switch (category) {
 			case FLOW -> 0xffac8750;
-			case DATA -> 0xff807d71;
+			case DATA -> 0xff486854;
 			case OPERATORS -> 0xff77875e;
-			case TEXT -> 0xff90748d;
-			case COLLECTIONS -> 0xff5e7d6d;
+			case TEXT, COLLECTIONS -> 0xff5e7d6d;
 			case REDSTONE -> 0xffa55f57;
 			case DISPLAY -> 0xff627d8e;
 			case LOGISTICS -> 0xffa46b49;

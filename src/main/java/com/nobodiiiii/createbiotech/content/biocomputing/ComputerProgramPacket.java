@@ -47,10 +47,10 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			menu.apply(player, action, expectedRevision, program);
 	}
 
-	public record ProgramState(long revision, ComputerProgram saved, @Nullable ComputerProgram execution, ComputerLibrary library) {
+	public record ProgramState(long revision, ComputerProgram saved, @Nullable ComputerProgram execution, ComputerLibrary.LibrarySet libraries) {
 		ProgramState(RegistryFriendlyByteBuf buffer) {
 			this(buffer.readVarLong(), ComputerProgramWire.read(buffer),
-				buffer.readBoolean() ? ComputerProgramWire.read(buffer) : null, buffer.readEnum(ComputerLibrary.class));
+				buffer.readBoolean() ? ComputerProgramWire.read(buffer) : null, new ComputerLibrary.LibrarySet(buffer.readVarInt()));
 		}
 
 		void write(RegistryFriendlyByteBuf buffer) {
@@ -59,7 +59,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			buffer.writeBoolean(execution != null);
 			if (execution != null)
 				ComputerProgramWire.write(buffer, execution);
-			buffer.writeEnum(library);
+			buffer.writeVarInt(libraries.mask());
 		}
 	}
 

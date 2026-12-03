@@ -40,12 +40,16 @@ final class ScratchContextMenu {
 		return bounds.contains(x, y);
 	}
 
+	boolean isEnabled(Action action) {
+		return enabled.contains(action);
+	}
+
 	@Nullable
 	Action actionAt(double x, double y) {
 		if (rowHeight == 0 || !bounds.inflate(-1).contains(x, y))
 			return null;
 		Action row = ROWS[(int) ((y - bounds.y() - 1) / rowHeight)];
-		return enabled.contains(row) ? row : null;
+		return isEnabled(row) ? row : null;
 	}
 
 	void render(GuiGraphics graphics, Font font, int mouseX, int mouseY) {
@@ -61,7 +65,7 @@ final class ScratchContextMenu {
 			if (rowHeight < font.lineHeight)
 				continue;
 			String label = ScratchCanvas.shorten(font, ScratchCanvas.text(row.label).getString(), bounds.width() - 8);
-			int color = enabled.contains(row) ? ScratchPanelArt.LABEL_COLOR : 0xffa29887;
+			int color = isEnabled(row) ? ScratchPanelArt.LABEL_COLOR : 0xffa29887;
 			graphics.drawString(font, label, bounds.x() + 4, y + (rowHeight - font.lineHeight) / 2, color, false);
 		}
 	}

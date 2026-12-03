@@ -3,10 +3,8 @@ package com.nobodiiiii.createbiotech.content.biocomputing.client;
 import static com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Op.*;
 
 import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Op;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.TimeUnit;
@@ -14,7 +12,6 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.TimeUni
 /** Modes of one block share the same input, branch and result shapes. */
 final class ScratchBlockModes {
 	private static final Map<Op, List<Op>> MODES = new EnumMap<>(Op.class);
-	static final Set<Op> ADVANCED = EnumSet.of(POWER, SQRT, SIN, SEED_RANDOM, PACK_BITS, UNPACK_BIT, UPDATE_DISPLAY);
 
 	static {
 		for (Op op : Op.values())
@@ -26,7 +23,6 @@ final class ScratchBlockModes {
 		group(EQUALS, NOT_EQUALS, LESS, LESS_EQUAL, GREATER, GREATER_EQUAL);
 		group(WHEN_SIGNAL_CHANGED, WHEN_SIGNAL_RISES, WHEN_SIGNAL_FALLS);
 		group(RISING_EDGE, FALLING_EDGE);
-		group(DISPLAY, DISPLAY_LINES);
 		group(STOCK_TOTAL, STOCK_TYPES);
 	}
 

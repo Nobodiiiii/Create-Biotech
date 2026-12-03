@@ -70,7 +70,7 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 	}
 
 	private static ProgramState programsOf(ComputerBlockEntity computer) {
-		return new ProgramState(computer.programRevision(), computer.program(), computer.executionProgram(), computer.library());
+		return new ProgramState(computer.programRevision(), computer.program(), computer.executionProgram(), computer.libraries());
 	}
 
 	public ProgramState programState() { return programState; }
@@ -111,7 +111,7 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 			return;
 		}
 		ComputerProgram submitted = program.orElseThrow();
-		if (submitted.firstUnavailable(computer.library()) != null) {
+		if (submitted.firstUnavailable(computer.libraries()) != null) {
 			sendPrograms(programsOf(computer), EditResult.LIBRARY_LOCKED);
 			return;
 		}

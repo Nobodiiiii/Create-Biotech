@@ -41,8 +41,11 @@ final class ScratchDraft {
 	final List<Tile> commands = new ArrayList<>();
 	final List<CanvasStack> detachedStacks = new ArrayList<>();
 	final List<LooseData> looseData = new ArrayList<>();
-	private final Deque<ComputerProgram> undoStack = new ArrayDeque<>();
-	private final Deque<ComputerProgram> redoStack = new ArrayDeque<>();
+	// A movable root is identified by its declaration tile, detached command list, or loose value.
+	private final Map<Object, Long> layers = new IdentityHashMap<>();
+	private final Deque<HistoryEntry> undoStack = new ArrayDeque<>();
+	private final Deque<HistoryEntry> redoStack = new ArrayDeque<>();
+	private long lastLayer;
 	private ComputerProgram savedBaseline;
 	private long revision;
 	private long dirtyCheckRevision = -1;
@@ -75,6 +78,64 @@ final class ScratchDraft {
 		return commands.stream().mapToInt(Tile::count).sum()
 			+ detachedStacks.stream().flatMap(stack -> stack.tiles.stream()).mapToInt(Tile::count).sum()
 			+ looseData.stream().mapToInt(data -> data.element.count()).sum();
+	}
+
+	long layer(Object root) {
+		return layers.getOrDefault(root, 0L);
+	}
+
+	private void raiseRoot(Object root) {
+		layers.put(root, ++lastLayer);
+	}
+
+	private void raiseContaining(Location location) {
+		switch (location) {
+			case LoosePoint point -> raiseRoot(point.data);
+			case StackPoint point when point.owner == null -> {
+				if (point.declarations)
+					raiseRoot(point.stack.get(point.index));
+				else if (point.stack != commands)
+					raiseRoot(point.stack);
+			}
+			default -> raiseContaining(location.owner());
+		}
+	}
+
+	private void raiseContaining(Tile tile) {
+		for (Tile root : commands) {
+			if (!root.contains(tile))
+				continue;
+			if (root.op.isDeclaration())
+				raiseRoot(root);
+			return;
+		}
+		for (CanvasStack stack : detachedStacks) {
+			if (stack.tiles.stream().anyMatch(root -> root.contains(tile))) {
+				raiseRoot(stack.tiles);
+				return;
+			}
+		}
+		for (LooseData data : looseData) {
+			if (data.element.contains(tile)) {
+				raiseRoot(data);
+				return;
+			}
+		}
+	}
+
+	private List<Object> canvasRoots() {
+		List<Object> roots = new ArrayList<>();
+		commands.stream().filter(tile -> tile.op.isDeclaration()).forEach(roots::add);
+		for (CanvasStack stack : detachedStacks)
+			roots.add(stack.tiles);
+		roots.addAll(looseData);
+		return roots;
+	}
+
+	private void discardRemovedLayers() {
+		Set<Object> roots = Collections.newSetFromMap(new IdentityHashMap<>());
+		roots.addAll(canvasRoots());
+		layers.keySet().retainAll(roots);
 	}
 
 	long revision() {
@@ -118,8 +179,9 @@ final class ScratchDraft {
 
 	private void recordUndo() {
 		ComputerProgram before = snapshot();
-		if (!before.equals(undoStack.peek())) {
-			undoStack.push(before);
+		HistoryEntry previous = undoStack.peek();
+		if (previous == null || !before.equals(previous.program)) {
+			undoStack.push(historyEntry(before));
 			while (undoStack.size() > MAX_HISTORY)
 				undoStack.removeLast();
 		}
@@ -129,18 +191,33 @@ final class ScratchDraft {
 	boolean undo() {
 		if (undoStack.isEmpty())
 			return false;
-		redoStack.push(snapshot());
-		load(undoStack.pop());
+		redoStack.push(historyEntry(snapshot()));
+		restore(undoStack.pop());
 		return true;
 	}
 
 	boolean redo() {
 		if (redoStack.isEmpty())
 			return false;
-		undoStack.push(snapshot());
-		load(redoStack.pop());
+		undoStack.push(historyEntry(snapshot()));
+		restore(redoStack.pop());
 		return true;
 	}
+
+	private HistoryEntry historyEntry(ComputerProgram program) {
+		// The program snapshot recreates the roots in the same order on undo and redo.
+		return new HistoryEntry(program, canvasRoots().stream().mapToLong(this::layer).toArray());
+	}
+
+	private void restore(HistoryEntry entry) {
+		load(entry.program);
+		List<Object> roots = canvasRoots();
+		for (int i = 0; i < roots.size(); i++)
+			if (entry.layers[i] != 0)
+				layers.put(roots.get(i), entry.layers[i]);
+	}
+
+	private record HistoryEntry(ComputerProgram program, long[] layers) {}
 
 	void replaceWith(ComputerProgram program) {
 		if (snapshot().equals(program))
@@ -177,11 +254,7 @@ final class ScratchDraft {
 		var names = new LinkedHashSet<DeclarationName>();
 		for (Location location : locations) {
 			if (location instanceof StackPoint point) {
-				point.stack.get(point.index).commandsInStack().forEach(tile -> {
-					String name = tile.declaredName();
-					if (!name.isEmpty())
-						names.add(new DeclarationName(tile, name));
-				});
+				point.stack.get(point.index).declaredNamesInStack().forEach(names::add);
 			} else {
 				DeclarationName name = DeclarationName.at(location);
 				if (name != null)
@@ -189,10 +262,12 @@ final class ScratchDraft {
 			}
 		}
 		recordUndo();
+		locations.forEach(this::raiseContaining);
 		// Remove stack entries from the end to keep every recorded index valid.
 		locations.stream().sorted(Comparator.comparingInt((Location location) ->
 			location instanceof StackPoint point ? point.index : -1).reversed()).forEach(Location::remove);
 		detachedStacks.removeIf(stack -> stack.tiles.isEmpty());
+		discardRemovedLayers();
 		names.forEach(this::followNameChange);
 		revision++;
 	}
@@ -306,6 +381,10 @@ final class ScratchDraft {
 		}
 		detachedStacks.addAll(stacks);
 		looseData.addAll(values);
+		incoming.commands.forEach(this::raiseRoot);
+		for (CanvasStack stack : stacks)
+			raiseRoot(stack.tiles);
+		values.forEach(this::raiseRoot);
 		revision++;
 		List<Element> pasted = new ArrayList<>(incoming.commands);
 		for (CanvasStack stack : stacks)
@@ -333,8 +412,13 @@ final class ScratchDraft {
 			datum.type = type;
 			datum.text = value;
 			followNameChange(before);
+			raiseContaining(location);
 			revision++;
 		}
+	}
+
+	static Op nameFamily(Op op) {
+		return op == Op.DEFINE_FREQUENCY ? Op.BIND_FREQUENCY : op;
 	}
 
 	List<String> definedNames(Op declaration) {
@@ -342,11 +426,12 @@ final class ScratchDraft {
 	}
 
 	private Stream<Tile> definitions(Op declaration) {
-		if (declaration == Op.BIND_FREQUENCY || declaration == Op.SET_STOCK_FREQUENCY) {
+		Op family = nameFamily(declaration);
+		if (!declaration.isDeclaration() || family == Op.BIND_FREQUENCY) {
 			Stream<Tile> roots = Stream.concat(commands.stream(), detachedStacks.stream().flatMap(stack -> stack.tiles.stream()));
-			return roots.flatMap(Tile::commandsInStack).filter(tile -> tile.op == declaration);
+			return roots.flatMap(Tile::commandsInStack).filter(tile -> nameFamily(tile.op) == family);
 		}
-		return commands.stream().filter(tile -> tile.op == declaration);
+		return commands.stream().filter(tile -> nameFamily(tile.op) == family);
 	}
 
 	List<String> choices(InputPoint point, Snapshot snapshot) {
@@ -373,19 +458,20 @@ final class ScratchDraft {
 			variable.fields.getFirst().value = new Datum(DataType.TEXT, choice);
 		else
 			field.value = new Datum(field.isChannel() ? DataType.CHANNEL_NAME : DataType.TEXT, choice);
+		raiseContaining(point);
 		revision++;
 	}
 
 	private record DeclarationName(Tile tile, String name) {
 		@Nullable
 		static DeclarationName at(@Nullable Location location) {
-			Tile tile;
 			if (location instanceof InputPoint point && point.field == point.owner.fields.getFirst())
-				tile = point.owner;
-			else if (location instanceof StackPoint point && point.index < point.stack.size())
-				tile = point.stack.get(point.index);
-			else
-				return null;
+				return of(point.owner);
+			return null;
+		}
+
+		@Nullable
+		static DeclarationName of(Tile tile) {
 			String name = tile.declaredName();
 			return name.isEmpty() ? null : new DeclarationName(tile, name);
 		}
@@ -412,6 +498,7 @@ final class ScratchDraft {
 		tile.op = mode;
 		for (int i = 0; i < tile.fields.size(); i++)
 			tile.fields.set(i, new Field(mode.slot(i), tile.fields.get(i).value));
+		raiseContaining(tile);
 		revision++;
 	}
 
@@ -429,8 +516,10 @@ final class ScratchDraft {
 				return false;
 			recordUndo();
 			tile.fields.remove(row);
-			tile.bodies.remove(row);
+			List<Tile> removed = tile.bodies.remove(row);
+			removed.stream().flatMap(Tile::declaredNamesInStack).forEach(this::followNameChange);
 		}
+		raiseContaining(tile);
 		revision++;
 		return true;
 	}
@@ -447,10 +536,12 @@ final class ScratchDraft {
 			recordUndo();
 			list.fields.subList(row * rowSize, (row + 1) * rowSize).clear();
 		}
+		raiseContaining(list);
 		revision++;
 	}
 
 	private void load(ComputerProgram program) {
+		layers.clear();
 		commands.clear();
 		for (Block block : program.commands())
 			commands.add(new Tile(block));
@@ -492,12 +583,18 @@ final class ScratchDraft {
 		Location to = new LoosePoint(looseData, new LooseData(element, x, y));
 		if (canDrop(element, from, to))
 			drop(element, from, to);
+		else if (to.equals(from))
+			raiseContaining(from);
 	}
 
 	void placeDeclaration(Tile tile, CanvasPosition position, Map<Tile, CanvasPosition> currentPositions) {
 		boolean newScript = !commands.contains(tile);
-		if (!tile.op.isDeclaration() || position.equals(currentPositions.get(tile)))
+		if (!tile.op.isDeclaration())
 			return;
+		if (position.equals(currentPositions.get(tile))) {
+			raiseRoot(tile);
+			return;
+		}
 		if (newScript && !canDrop(tile, null, new StackPoint(null, commands, commands.size(), 1, true)))
 			return;
 		recordUndo();
@@ -507,6 +604,7 @@ final class ScratchDraft {
 		if (newScript)
 			commands.add(tile);
 		sortDeclarations();
+		raiseRoot(tile);
 		revision++;
 	}
 
@@ -548,8 +646,11 @@ final class ScratchDraft {
 			to.insert(element);
 		}
 		discardEmptyStack(from);
+		if (from != null)
+			discardRemovedLayers();
 		followNameChange(sourceName);
 		followNameChange(targetName);
+		raiseContaining(to);
 		revision++;
 	}
 
@@ -611,7 +712,12 @@ final class ScratchDraft {
 				Slot slot = op.slot(i);
 				Op structure = slot.socket().defaultStructure();
 				if (structure == null) {
-					tile.fields.add(Field.withDefault(slot));
+					if (i == 0 && slot.socket() == Socket.CHANNEL_LABEL && (op.isFrequencyBinding() || op == Op.SET_STOCK_FREQUENCY)) {
+						String label = ScratchCanvas.text(op.isFrequencyBinding() ? "default_channel_name" : "default_network_name").getString();
+						tile.fields.add(new Field(slot, new Datum(DataType.TEXT, label)));
+					} else {
+						tile.fields.add(Field.withDefault(slot));
+					}
 				} else {
 					int rows = op.isFrequencyBinding() ? 2 : 1;
 					tile.fields.add(new Field(slot, create(structure, structure.slots().size() * rows)));
@@ -633,6 +739,10 @@ final class ScratchDraft {
 			return Stream.concat(Stream.of(this), bodies.stream().flatMap(List::stream).flatMap(Tile::commandsInStack));
 		}
 
+		private Stream<DeclarationName> declaredNamesInStack() {
+			return commandsInStack().map(DeclarationName::of).filter(Objects::nonNull);
+		}
+
 		private void collectTiles(Set<Tile> tiles) {
 			if (tiles.add(this))
 				children().filter(Tile.class::isInstance).map(Tile.class::cast).forEach(child -> child.collectTiles(tiles));
@@ -640,7 +750,7 @@ final class ScratchDraft {
 
 		private String declaredName() {
 			return switch (op) {
-				case DEFINE_VARIABLE, DEFINE_PROCEDURE, ON_BROADCAST, BIND_FREQUENCY, SET_STOCK_FREQUENCY -> fields.getFirst().name();
+				case DEFINE_VARIABLE, DEFINE_PROCEDURE, BROADCAST, DEFINE_FREQUENCY, BIND_FREQUENCY, SET_STOCK_FREQUENCY -> fields.getFirst().name();
 				default -> "";
 			};
 		}
@@ -654,7 +764,7 @@ final class ScratchDraft {
 			return switch (op) {
 				case VARIABLE -> Op.DEFINE_VARIABLE;
 				case CALL_PROCEDURE -> Op.DEFINE_PROCEDURE;
-				case BROADCAST -> Op.ON_BROADCAST;
+				case ON_BROADCAST -> Op.BROADCAST;
 				default -> null;
 			};
 		}
@@ -665,8 +775,9 @@ final class ScratchDraft {
 		}
 
 		private void replaceReference(DeclarationName before, String replacement) {
+			Op target = nameFamily(before.tile.op);
 			for (Field field : fields)
-				if (referenceDefinition(field) == before.tile.op && before.name.equals(field.name()))
+				if (referenceDefinition(field) == target && before.name.equals(field.name()))
 					field.value = replacement.isEmpty() ? null : new Datum(field.isChannel() ? DataType.CHANNEL_NAME : DataType.TEXT, replacement);
 			children().filter(Tile.class::isInstance).map(Tile.class::cast)
 				.forEach(child -> child.replaceReference(before, replacement));
@@ -771,7 +882,7 @@ final class ScratchDraft {
 		}
 
 		boolean isFixedName() {
-			return field.slot.isFixedName() || field.slot.socket() == Socket.CHANNEL_LABEL || owner.op == Op.DEFINE_PROCEDURE || owner.op == Op.ON_BROADCAST;
+			return field.slot.isFixedName() || field.slot.socket() == Socket.CHANNEL_LABEL || owner.op == Op.DEFINE_PROCEDURE;
 		}
 
 		@Override

@@ -115,20 +115,26 @@ public final class ComputerRuntime {
 		evalBudget = MAX_EVALS_PER_TICK;
 		timerStartTick = io.gameTick();
 		changedInputPorts = 0;
+		reserveBindingNames();
+		List<Block> startup = new ArrayList<>();
+		List<Block> scriptDeclarations = new ArrayList<>();
+		for (Block command : program.commands()) {
+			if (!command.op().isDeclaration())
+				startup.add(command);
+			else if (command.op() == Op.DEFINE_FREQUENCY || command.op() == Op.SET_STOCK_FREQUENCY) {
+				if (!loadDeclaration(command, io))
+					return;
+			} else
+				scriptDeclarations.add(command);
+		}
 		for (Channel channel : Channel.VALUES) {
 			int slot = channel.ordinal();
 			sampledSignals[slot] = io.readRedstone(channel);
 			previousSignals[slot] = sampledSignals[slot];
 		}
-
-		reserveBindingNames();
-		List<Block> startup = new ArrayList<>();
-		for (Block command : program.commands()) {
-			if (!command.op().isDeclaration())
-				startup.add(command);
-			else if (!loadDeclaration(command, io))
+		for (Block command : scriptDeclarations)
+			if (!loadDeclaration(command, io))
 				return;
-		}
 		if (!startup.isEmpty()) {
 			Script script = new Script(null, startup);
 			script.begin(timerStartTick);
@@ -159,11 +165,24 @@ public final class ComputerRuntime {
 	private boolean loadDeclaration(Block command, ComputerIO io) {
 		currentBlock = command;
 		try {
-			if (command.op() == Op.DEFINE_VARIABLE)
-				return putVariable(firstName(command), value(command, 1, io), io);
+			if (command.op() == Op.DEFINE_FREQUENCY) {
+				tuneFrequency(command, io);
+				return true;
+			}
+			if (command.op() == Op.SET_STOCK_FREQUENCY) {
+				bindStockFrequency(command, io);
+				return true;
+			}
 			List<Block> body = command.bodies().getFirst();
 			if (command.op() == Op.DEFINE_PROCEDURE) {
 				procedures.put(firstName(command), body);
+			} else if (command.op().operation() == Op.EVERY) {
+				if (!body.isEmpty()) {
+					Script script = new Script(null, body);
+					script.frames.push(new Frame(body, command, 0, timerStartTick));
+					script.wakeTick = timerStartTick;
+					scripts.add(script);
+				}
 			} else if (!body.isEmpty()) {
 				Event event = switch (command.op()) {
 					case WHEN_SIGNAL_CHANGED, WHEN_SIGNAL_RISES, WHEN_SIGNAL_FALLS, WHEN_INPUT_PORT_CHANGED -> new Event(command, "");
@@ -382,7 +401,7 @@ public final class ComputerRuntime {
 			case FOR_EACH -> frame.advanceEntry();
 			case REPEAT -> --frame.remaining > 0;
 			case REPEAT_UNTIL -> !condition(frame.loop, 0, io);
-			case FOREVER -> true;
+			case FOREVER, EVERY -> true;
 			default -> false;
 		};
 	}
@@ -390,7 +409,7 @@ public final class ComputerRuntime {
 	private int loopInterval(Block loop, ComputerIO io) {
 		if (loop.op() == Op.FOR_EACH)
 			return 1;
-		int slot = loop.op().operation() == Op.FOREVER ? 0 : 1;
+		int slot = loop.op().operation() == Op.FOREVER || loop.op().operation() == Op.EVERY ? 0 : 1;
 		return duration(loop, slot, io);
 	}
 
@@ -451,7 +470,7 @@ public final class ComputerRuntime {
 				if (block.op().operation() == Op.FOREVER || !condition(block, 0, io))
 					pushFrame(script, block.bodies().getFirst(), block, 0, now, io);
 			}
-			case SET -> putVariable(firstName(block), value(block, 1, io), io);
+			case DEFINE_VARIABLE, SET -> putVariable(firstName(block), value(block, 1, io), io);
 			case CHANGE -> {
 				String name = firstName(block);
 				putVariable(name, numeric(variableValue(name).asNumber() + number(block, 1, io)), io);
@@ -527,25 +546,26 @@ public final class ComputerRuntime {
 			case CLEAR_OUTPUT -> io.clearOutput();
 			case RESET_TIMER -> timerStartTick = now;
 			case UPDATE_DISPLAY -> io.updateDisplay();
-			case SET_STOCK_FREQUENCY -> {
-				String name = firstName(block);
-				String frequency = ((Literal) block.inputs().get(1)).text();
-				UUID network = frequency.isEmpty() ? null : UUID.fromString(frequency);
-				int slot = network == null ? stockNames.find(name) : stockNames.slotToBind(name, i -> io.matchesStockFrequency(i, network));
-				if (slot < 0 && !frequency.isEmpty())
-					throw new InvalidInput(Problem.STOCK_NAME_LIMIT);
-				if (slot >= 0) {
-					if (!io.setStockFrequency(slot, network))
-						throw new InvalidInput(Problem.STOCK_NETWORK);
-					if (stockNames.set(slot, frequency.isEmpty() ? "" : name))
-						io.bindingNamesChanged();
-				}
-			}
 			case ORDER_ITEM, ORDER_BATCH -> {
 				lastOrder = OrderResult.INVALID_ORDER;
 				lastOrder = order(block, io);
 			}
 			default -> throw new IllegalStateException("Expected a computer command: " + block.op());
+		}
+	}
+
+	private void bindStockFrequency(Block block, ComputerIO io) {
+		String name = firstName(block);
+		String frequency = ((Literal) block.inputs().get(1)).text();
+		UUID network = frequency.isEmpty() ? null : UUID.fromString(frequency);
+		int slot = network == null ? stockNames.find(name) : stockNames.slotToBind(name, i -> io.matchesStockFrequency(i, network));
+		if (slot < 0 && !frequency.isEmpty())
+			throw new InvalidInput(Problem.STOCK_NAME_LIMIT);
+		if (slot >= 0) {
+			if (!io.setStockFrequency(slot, network))
+				throw new InvalidInput(Problem.STOCK_NETWORK);
+			if (stockNames.set(slot, frequency.isEmpty() ? "" : name))
+				io.bindingNamesChanged();
 		}
 	}
 
@@ -660,18 +680,6 @@ public final class ComputerRuntime {
 			case OR -> bool(condition(block, 0, io) || condition(block, 1, io));
 			case XOR -> bool(condition(block, 0, io) ^ condition(block, 1, io));
 			case NOT -> bool(!condition(block, 0, io));
-			case PACK_BITS -> {
-				int mask = 0;
-				for (int i = 0; i < 4; i++)
-					if (condition(block, i, io))
-						mask |= 1 << i;
-				yield numeric(mask);
-			}
-			case UNPACK_BIT -> {
-				int bits = rounded(block, 0, io, 0, 15);
-				int bit = rounded(block, 1, io, 1, 4) - 1;
-				yield bool((bits & (1 << bit)) != 0);
-			}
 			case JOIN -> ComputerValue.join(List.of(value(block, 0, io), value(block, 1, io)), Missing.INSTANCE);
 			case LENGTH -> {
 				String text = input(block, 0, io);

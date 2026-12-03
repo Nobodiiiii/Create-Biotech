@@ -3,8 +3,6 @@ package com.nobodiiiii.createbiotech.content.biocomputing.client;
 import java.util.List;
 import java.util.function.IntConsumer;
 
-import org.jetbrains.annotations.Nullable;
-
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Rect;
 
 import net.minecraft.client.gui.Font;
@@ -13,28 +11,53 @@ import net.minecraft.client.gui.GuiGraphics;
 final class ScratchNameDropdown {
 	private static final int ROW_HEIGHT = 14;
 	private static final int MAX_ROWS = 8;
+	private static final int TEXT_INSET = 4;
+	private static final int SCROLLBAR_GUTTER = 6;
 	private final IntConsumer onSelect;
 	private final List<String> names;
 	private final String emptyLabel;
+	private final float originX;
+	private final float originY;
+	private final float scale;
 	private final Rect bounds;
 	private final int rows;
+	private final boolean scrollable;
+	private final float textScale;
 	private int first;
 	private int selected;
 
-	ScratchNameDropdown(List<String> names, int initial, String emptyLabel, Rect anchor, int bottom, IntConsumer onSelect) {
+	ScratchNameDropdown(Font font, List<String> names, int initial, String emptyLabel, Rect anchor,
+		Rect panel, Rect available, float scale, IntConsumer onSelect) {
 		this.names = names;
 		this.onSelect = onSelect;
 		this.emptyLabel = emptyLabel;
+		this.scale = Math.max(0.1f, scale);
 		int wanted = Math.clamp(names.size(), 1, MAX_ROWS);
-		rows = Math.clamp((bottom - anchor.y() - 2) / ROW_HEIGHT, 1, wanted);
-		int height = rows * ROW_HEIGHT + 2;
-		bounds = new Rect(anchor.x(), anchor.y(), anchor.width(), height);
+		int preferredHeight = wanted * ROW_HEIGHT + 2;
+		float scaledPreferredHeight = preferredHeight * this.scale;
+		float y = anchor.bottom() + scaledPreferredHeight <= panel.bottom() ? anchor.bottom()
+			: Math.max(panel.y(), anchor.y() - scaledPreferredHeight);
+		float availableLocalHeight = (panel.bottom() - y) / this.scale;
+		rows = Math.clamp((int) Math.floor((availableLocalHeight - 2) / ROW_HEIGHT), 1, wanted);
+		scrollable = names.size() > rows;
+		int localHeight = rows * ROW_HEIGHT + 2;
+		originY = y;
+
+		int labelWidth = names.stream().mapToInt(font::width).max().orElseGet(() -> font.width(emptyLabel));
+		int padding = 2 * TEXT_INSET + (scrollable ? SCROLLBAR_GUTTER : 0);
+		int preferredWidth = Math.max((int) Math.ceil(anchor.width() / this.scale), labelWidth + padding);
+		Rect horizontal = preferredWidth * this.scale <= panel.width() ? panel : available;
+		int maxLocalWidth = Math.max(1, (int) Math.floor(horizontal.width() / this.scale));
+		int localWidth = Math.min(preferredWidth, maxLocalWidth);
+		float scaledWidth = localWidth * this.scale;
+		originX = Math.clamp((float) anchor.x(), (float) horizontal.x(), Math.max((float) horizontal.x(), horizontal.right() - scaledWidth));
+		bounds = new Rect(0, 0, localWidth, localHeight);
+		// Fit the entire label on one line even when it is wider than the screen.
+		int textWidth = Math.max(1, localWidth - padding);
+		textScale = labelWidth > textWidth ? textWidth / (float) labelWidth : 1;
+
 		selected = Math.max(0, initial);
 		scroll(selected - rows + 1);
-	}
-
-	static int preferredHeight(int count) {
-		return Math.clamp(count, 1, MAX_ROWS) * ROW_HEIGHT + 2;
 	}
 
 	void select(int index) {
@@ -43,9 +66,11 @@ final class ScratchNameDropdown {
 	}
 
 	int indexAt(double x, double y) {
-		if (!bounds.inflate(-1).contains(x, y) || names.size() > rows && x >= bounds.right() - 6)
+		double localX = (x - originX) / scale;
+		double localY = (y - originY) / scale;
+		if (!bounds.inflate(-1).contains(localX, localY) || scrollable && localX >= bounds.right() - SCROLLBAR_GUTTER)
 			return -1;
-		int index = first + (int) ((y - bounds.y() - 1) / ROW_HEIGHT);
+		int index = first + (int) ((localY - 1) / ROW_HEIGHT);
 		return index < names.size() ? index : -1;
 	}
 
@@ -63,27 +88,31 @@ final class ScratchNameDropdown {
 
 	int selected() { return names.isEmpty() ? -1 : selected; }
 
-	@Nullable
-	String render(GuiGraphics graphics, Font font, int mouseX, int mouseY) {
+	void render(GuiGraphics graphics, Font font, int mouseX, int mouseY) {
+		graphics.pose().pushPose();
+		graphics.pose().translate(originX, originY, 0);
+		graphics.pose().scale(scale, scale, 1);
 		ScratchPanelArt.recess(graphics, bounds, 0xff352f28, 0xffa18b6e);
 		int hovered = indexAt(mouseX, mouseY);
-		String tooltip = null;
+		int right = bounds.right() - (scrollable ? SCROLLBAR_GUTTER : 0) - 1;
+		int textX = TEXT_INSET;
+		int textOffsetY = (ROW_HEIGHT - Math.round(font.lineHeight * textScale)) / 2;
 		for (int row = 0; row < rows; row++) {
 			int index = first + row;
-			int y = bounds.y() + 1 + row * ROW_HEIGHT;
-			int right = bounds.right() - (names.size() > rows ? 7 : 1);
+			int y = 1 + row * ROW_HEIGHT;
 			if (!names.isEmpty() && index == selected)
-				graphics.fill(bounds.x() + 1, y, right, y + ROW_HEIGHT, 0xff554534);
+				graphics.fill(1, y, right, y + ROW_HEIGHT, 0xff554534);
 			if (index == hovered)
-				graphics.fill(bounds.x() + 1, y, right, y + ROW_HEIGHT, 0xff72583a);
+				graphics.fill(1, y, right, y + ROW_HEIGHT, 0xff72583a);
 			String label = names.isEmpty() ? emptyLabel : names.get(index);
-			String caption = ScratchCanvas.shorten(font, label, right - bounds.x() - 8);
-			graphics.drawString(font, caption, bounds.x() + 4, y + (ROW_HEIGHT - font.lineHeight) / 2, ScratchPanelArt.LABEL_COLOR, false);
-			if ((index == hovered || names.isEmpty() && bounds.contains(mouseX, mouseY)) && !caption.equals(label))
-				tooltip = label;
+			graphics.pose().pushPose();
+			graphics.pose().translate(textX, y + textOffsetY, 0);
+			graphics.pose().scale(textScale, textScale, 1);
+			graphics.drawString(font, label, 0, 0, ScratchPanelArt.LABEL_COLOR, false);
+			graphics.pose().popPose();
 		}
-		ScratchPanelArt.scrollBar(graphics, bounds.right() - 6, bounds.y() + 1, rows * ROW_HEIGHT,
+		ScratchPanelArt.scrollBar(graphics, bounds.right() - SCROLLBAR_GUTTER, 1, rows * ROW_HEIGHT,
 			names.size() * ROW_HEIGHT, first * ROW_HEIGHT);
-		return tooltip;
+		graphics.pose().popPose();
 	}
 }

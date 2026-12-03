@@ -23,7 +23,7 @@ enum ScratchValueShape {
 			case Datum datum -> of(datum.type);
 			case Tile tile -> switch (tile.op.operation()) {
 				case SUBTRACT, MULTIPLY, DIVIDE, MOD, ROUND, FLOOR, CEIL, ABS, MAP_RANGE, CLAMP, MIN, MAX, POWER, SQRT,
-					SIN, COS, TAN, RANDOM, PACK_BITS, LENGTH, PARSE_NUMBER, LIST_LENGTH, MAP_LENGTH, READ_REDSTONE, TIMER,
+					SIN, COS, TAN, RANDOM, LENGTH, PARSE_NUMBER, LIST_LENGTH, MAP_LENGTH, READ_REDSTONE, TIMER,
 					STOCK_COUNT, STOCK_TOTAL, STOCK_TYPES, TO_NUMBER -> NUMBER;
 				case ORDER_RESULT, PICK_TEXT, JOIN, SUBSTRING, REPLACE_TEXT, FORMAT_NUMBER, PROGRESS_BAR, LIST_JOIN, READ_INPUT_LINE, TO_TEXT -> TEXT;
 				case TO_ITEM -> ITEM;
@@ -37,7 +37,6 @@ enum ScratchValueShape {
 	static ScratchValueShape forInput(Op op, int index) {
 		Slot slot = op.slot(index);
 		return switch (slot.socket()) {
-			case SLOT -> NUMBER;
 			case CHANNEL, ORDER_RESULT -> TEXT;
 			case STOCK_LINK -> STOCK_LINK;
 			case CONDITION -> BOOLEAN;
@@ -46,8 +45,9 @@ enum ScratchValueShape {
 			case VARIABLE_NAME, FIXED_NAME, CHANNEL_LABEL -> ANY;
 			case VALUE -> switch (op.operation()) {
 				case FOR_EACH, ADD, EQUALS, LESS, GREATER, LESS_EQUAL, GREATER_EQUAL, NOT_EQUALS, JOIN, PARSE_NUMBER, PICK_LIST, DEFINE_VARIABLE, SET, LIST_ADD, MAP_SET, MAP_REMOVE, MAP_GET,
-					MAP_HAS, DISPLAY, DISPLAY_LINES, SET_LINE, LIST, MAP, TO_TEXT, TO_NUMBER, TO_BOOLEAN, TO_ITEM, TO_LIST, TO_MAP -> ANY;
+					MAP_HAS, DISPLAY, DISPLAY_LINES, LIST, MAP, TO_TEXT, TO_NUMBER, TO_BOOLEAN, TO_ITEM, TO_LIST, TO_MAP -> ANY;
 				case LIST_SET -> index == 1 ? NUMBER : ANY;
+				case SET_LINE -> index == 0 ? NUMBER : ANY;
 				default -> of(slot.dataType());
 			};
 		};

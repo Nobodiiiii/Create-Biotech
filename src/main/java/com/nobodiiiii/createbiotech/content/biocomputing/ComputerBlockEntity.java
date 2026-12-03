@@ -59,7 +59,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private final ComputerWireless wireless = new ComputerWireless(this);
 	private final ComputerLogistics logistics = new ComputerLogistics();
 	private ItemStack villagerBox = ItemStack.EMPTY;
-	private ComputerLibrary villagerLibrary = ComputerLibrary.CORE;
+	private ComputerLibrary.LibrarySet villagerLibraries = ComputerLibrary.LibrarySet.CORE;
 	@Nullable
 	private VillagerAppearance villagerAppearance;
 	private final List<ComputerInputPort> inputPorts = new ArrayList<>(Collections.nCopies(ComputerIO.INPUT_PORTS, ComputerInputPort.EMPTY));
@@ -141,27 +141,27 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 		@Override
 		public boolean setStockFrequency(int slot, @Nullable UUID network) {
-			return library().includesLogistics() && logistics.bind(slot, network, ComputerBlockEntity.this::markIoChanged);
+			return libraries().includesLogistics() && logistics.bind(slot, network, ComputerBlockEntity.this::markIoChanged);
 		}
 
 		@Override
 		public long stockCount(int slot, List<String> filters) {
-			return library().includesLogistics() ? logistics.count(slot, filters) : 0;
+			return libraries().includesLogistics() ? logistics.count(slot, filters) : 0;
 		}
 
 		@Override
 		public @Nullable Map<String, Long> stockDetails(int slot, List<String> items) {
-			return library().includesLogistics() ? logistics.details(slot, items) : null;
+			return libraries().includesLogistics() ? logistics.details(slot, items) : null;
 		}
 
 		@Override
 		public long stockTotal(int slot) {
-			return library().includesLogistics() ? logistics.total(slot) : 0;
+			return libraries().includesLogistics() ? logistics.total(slot) : 0;
 		}
 
 		@Override
 		public int stockTypes(int slot) {
-			return library().includesLogistics() ? logistics.types(slot) : 0;
+			return libraries().includesLogistics() ? logistics.types(slot) : 0;
 		}
 
 		@Override
@@ -171,7 +171,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 		@Override
 		public OrderResult orderStock(int slot, String address, List<OrderEntry> items) {
-			return library().includesLogistics()
+			return libraries().includesLogistics()
 				? logistics.order(slot, address.strip(), items, currentGameTick(), ComputerBlockEntity.this::setChanged)
 				: OrderResult.NETWORK_UNAVAILABLE;
 		}
@@ -222,9 +222,9 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		return List.copyOf(outputLines);
 	}
 
-	ComputerLibrary library() {
+	ComputerLibrary.LibrarySet libraries() {
 		return getBlockState().getBlock() instanceof ComputerBlock block && block.isCreative()
-			? ComputerLibrary.ALL : villagerLibrary;
+			? ComputerLibrary.LibrarySet.ALL : villagerLibraries;
 	}
 
 	boolean mayEdit(Player player) {
@@ -251,7 +251,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		markIoChanged();
 		sendData();
 		player.displayClientMessage(Component.translatable("create_biotech.biocomputing.villager_installed",
-			Component.translatable("create_biotech.biocomputing.scratch.library." + villagerLibrary.key())), true);
+			villagerLibraries.label()), true);
 	}
 
 	ItemStack ejectVillager() {
@@ -265,7 +265,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	ItemStack takeVillagerBox() {
 		ItemStack box = villagerBox;
 		villagerBox = ItemStack.EMPTY;
-		villagerLibrary = ComputerLibrary.CORE;
+		villagerLibraries = ComputerLibrary.LibrarySet.CORE;
 		return box;
 	}
 
@@ -276,7 +276,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		if (villager == null)
 			return false;
 		villagerBox = stack.copyWithCount(1);
-		villagerLibrary = ComputerLibrary.forProfession(villager.getCompound(KEY_VILLAGER_DATA).getString("profession"));
+		villagerLibraries = ComputerLibrary.forProfession(villager.getCompound(KEY_VILLAGER_DATA).getString("profession"));
 		return true;
 	}
 
@@ -340,7 +340,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 			pendingAutoStart = false;
 			if (restartProgram != null) {
 				ComputerProgram running = restartProgram;
-				ComputerProgram.Block unavailable = running.firstUnavailableBlock(library());
+				ComputerProgram.Block unavailable = running.firstUnavailableBlock(libraries());
 				if (unavailable == null) {
 					if (showingOutputError)
 						clearOutputInternal();
