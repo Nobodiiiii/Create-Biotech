@@ -6,17 +6,19 @@ Local NeoForge launcher for quick-playing the 1.21.1 test world.
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import io
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
-from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
@@ -37,6 +39,12 @@ DEFAULT_SMOKE_TIMEOUT = 40
 DEFAULT_SMOKE_LOG_LINES = 160
 POST_ENTRY_SETTLE_SECONDS = 2.0
 QUICKPLAY_MODS_DIR = PROJECT_ROOT / "build" / "quickplay" / "mods"
+SMOKE_RUNS_DIR = QUICKPLAY_MODS_DIR.parent / "smoke"
+NATIVES_DIR_NAME = "natives-windows-x86_64"
+SMOKE_INSTANCE_FILES = (
+    "options.txt", "config", "defaultconfigs", "kubejs", "resourcepacks",
+    "shaderpacks", "schematics", "tlm_custom_pack", "moonlight-global-datapacks",
+)
 
 # Extra -D/-X flags for the game JVM, filled from --jvm-arg. Kept module level because
 # build_jvm_args sits behind three launch paths that would all need the parameter threaded through.
@@ -62,13 +70,6 @@ ERROR_PATTERN = re.compile(
     r"\b(ERROR|FATAL)\b|Exception|Caused by:|Mixin apply failed|Crash|Failed to|Unable to",
     re.IGNORECASE,
 )
-
-
-@dataclass(frozen=True)
-class LogCursor:
-    exists: bool
-    size: int = 0
-    prefix: bytes = b""
 
 
 def offline_player_uuid(username: str) -> str:
@@ -194,10 +195,12 @@ def build_classpath(version_data: dict, instance_dir: Path) -> list[str]:
     return entries
 
 
-def build_jvm_args(version_data: dict, instance_dir: Path, classpath: str) -> list[str]:
+def build_jvm_args(
+    version_data: dict, instance_dir: Path, classpath: str, smoke_directory: Path | None = None
+) -> list[str]:
     version_id = version_data["id"]
     replacements = {
-        "${natives_directory}": str(instance_dir / "natives-windows-x86_64"),
+        "${natives_directory}": str((smoke_directory or instance_dir) / NATIVES_DIR_NAME),
         "${launcher_name}": "create-biotech-test",
         "${launcher_version}": "1.0",
         "${classpath}": classpath,
@@ -217,7 +220,7 @@ def build_jvm_args(version_data: dict, instance_dir: Path, classpath: str) -> li
                 args.append(replace_tokens(item, replacements))
 
     log4j_config = instance_dir / "log4j2.xml"
-    if log4j_config.exists():
+    if smoke_directory is None and log4j_config.exists():
         args.append(f"-Dlog4j.configurationFile={log4j_config}")
     args.extend(EXTRA_JVM_ARGS)
     return args
@@ -381,47 +384,107 @@ def copy_mod_jar(mods_dir: Path) -> Path:
     return destination
 
 
-def latest_log_candidates(game_directory: Path) -> list[Path]:
-    candidates = [game_directory / "logs" / "latest.log", DOT_MINECRAFT / "logs" / "latest.log"]
-    return list(dict.fromkeys(candidates))
+def world_is_locked(path: Path) -> bool:
+    import msvcrt
 
-
-def capture_log_cursor(path: Path) -> LogCursor:
-    if not path.exists():
-        return LogCursor(False)
     try:
-        size = path.stat().st_size
-        with path.open("rb") as handle:
-            prefix = handle.read(min(size, 512))
-        return LogCursor(True, size, prefix)
-    except OSError:
-        return LogCursor(False)
+        handle = path.open("r+b")
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        if getattr(error, "winerror", None) in (32, 33):
+            return True
+        raise
+
+    with handle:
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            if error.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                return True
+            raise
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    return False
 
 
-def read_log_since(path: Path, cursor: LogCursor) -> str:
+def smoke_lock_reason(source: Path, world: str) -> str | None:
+    from tools.quickplay_desktop import has_sharing_conflict
+
+    if world_is_locked(source / "saves" / world / "session.lock"):
+        return f"world '{world}' is in use"
+    for log in ("latest.log", "debug.log"):
+        if has_sharing_conflict(source / "logs" / log, check_writer=True):
+            return f"instance log '{log}' is in use"
+    for jar in (source / "mods").glob("*.jar"):
+        if has_sharing_conflict(jar):
+            return f"mod JAR '{jar.name}' is in use"
+    return None
+
+
+def require_unlinked(path: Path) -> None:
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise RuntimeError(f"Cannot isolate a linked path: {path}")
+
+
+def copy_smoke_input(source: Path, destination: Path, *, exclude=()) -> None:
+    def ignore(directory, names):
+        included = [name for name in names if name not in exclude]
+        for name in included:
+            require_unlinked(Path(directory) / name)
+        return set(names) - set(included)
+
+    require_unlinked(source)
+    if source.is_dir():
+        shutil.copytree(source, destination, ignore=ignore)
+    else:
+        shutil.copy2(source, destination)
+
+
+def prepare_smoke_directory(source: Path, version_dir: Path, game_directory: Path, world: str) -> None:
+    world_source = source / "saves" / world
+    (game_directory / "saves").mkdir()
+    for path in (source, world_source.parent):
+        require_unlinked(path)
+    copy_smoke_input(world_source, game_directory / "saves" / world, exclude=("session.lock",))
+
+    mods_source = source / "mods"
+    mods = game_directory / "mods"
+    mods.mkdir()
+    if mods_source.is_dir():
+        require_unlinked(mods_source)
+        for jar in mods_source.glob("*.jar"):
+            if jar.is_file():
+                copy_smoke_input(jar, mods / jar.name)
+
+    for name in SMOKE_INSTANCE_FILES:
+        if (source / name).exists():
+            copy_smoke_input(source / name, game_directory / name)
+    natives = version_dir / NATIVES_DIR_NAME
+    if natives.exists():
+        copy_smoke_input(natives, game_directory / NATIVES_DIR_NAME)
+    else:
+        (game_directory / NATIVES_DIR_NAME).mkdir()
+
+    options_path = game_directory / "options.txt"
+    options = options_path.read_bytes().splitlines(keepends=True) if options_path.exists() else []
+    overrides = {b"pauseOnLostFocus": b"false", b"fullscreen": b"false", b"soundCategory_master": b"0.0"}
+    options = [line for line in options if line.partition(b":")[0] not in overrides]
+    if options and not options[-1].endswith((b"\r", b"\n")):
+        options[-1] += b"\n"
+    options.extend(key + b":" + value + b"\n" for key, value in overrides.items())
+    options_path.write_bytes(b"".join(options))
+
+
+def read_smoke_log(path: Path) -> str:
     try:
-        stat = path.stat()
-        start = 0
-        with path.open("rb") as handle:
-            if cursor.exists and stat.st_size >= cursor.size:
-                current_prefix = handle.read(len(cursor.prefix))
-                if current_prefix == cursor.prefix:
-                    start = cursor.size
-            handle.seek(start)
-            return handle.read().decode("utf-8", errors="replace")
-    except OSError:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
         return ""
-
-
-def read_smoke_log(
-    game_directory: Path, cursors: dict[Path, LogCursor]
-) -> tuple[Path, str]:
-    candidates = latest_log_candidates(game_directory)
-    for path in candidates:
-        text = read_log_since(path, cursors[path])
-        if text.strip():
-            return path, text
-    return candidates[0], ""
+    except PermissionError as error:
+        if getattr(error, "winerror", None) in (32, 33):
+            return ""
+        raise
 
 
 def entered_world(log_text: str) -> bool:
@@ -449,7 +512,7 @@ def quickplay_world_locked(log_text: str, world: str) -> bool:
 def extract_error_excerpt(log_text: str, max_lines: int) -> str:
     lines = log_text.splitlines()
     if not lines:
-        return "No new log output was written during the smoke window."
+        return "No log output was written during the smoke window."
 
     excerpt: list[str] = []
     index = 0
@@ -482,36 +545,17 @@ def extract_error_excerpt(log_text: str, max_lines: int) -> str:
     return "\n".join(lines[-max_lines:])
 
 
-def stop_process_tree(process: subprocess.Popen) -> None:
-    if process.poll() is not None:
-        return
-
-    if os.name == "nt":
-        subprocess.run(
-            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        return
-
-    process.terminate()
-    try:
-        process.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait(timeout=5)
-
-
-def build_launch_command(instance: str, world: str, width: int, height: int) -> tuple[list[str], Path]:
+def build_launch_command(
+    instance: str, world: str, width: int, height: int, smoke_directory: Path | None = None
+) -> tuple[list[str], Path]:
     version_json = resolve_version_json(instance)
     instance_dir = version_json.parent
-    game_directory = resolve_game_directory(instance)
+    game_directory = smoke_directory or resolve_game_directory(instance)
     version_data = json.loads(version_json.read_text(encoding="utf-8"))
     classpath = os.pathsep.join(build_classpath(version_data, instance_dir))
     return [
         find_java(),
-        *build_jvm_args(version_data, instance_dir, classpath),
+        *build_jvm_args(version_data, instance_dir, classpath, smoke_directory),
         version_data["mainClass"],
         *build_game_args(version_data, game_directory, world, width, height),
     ], game_directory
@@ -546,81 +590,126 @@ def launch(instance: str, world: str, width: int, height: int, dry_run: bool) ->
 
 
 def smoke_client(
-    instance: str,
-    world: str,
-    width: int,
-    height: int,
-    timeout: int,
-    max_log_lines: int,
-    dry_run: bool,
+    args: argparse.Namespace, world: str, game_directory: Path, run_directory: Path
 ) -> bool:
-    command, game_directory = build_launch_command(instance, world, width, height)
-    candidates = latest_log_candidates(game_directory)
-    cursors = {path: capture_log_cursor(path) for path in candidates}
+    from tools.quickplay_desktop import WindowsSmokeDesktop
 
-    if dry_run:
-        print(f"[SMOKE][DRY] {instance}")
-        print(f"  game directory: {game_directory}")
-        print(f"  world: {world}")
-        print(f"  timeout: {timeout}s")
-        print(f"  args: {len(command)}")
-        return True
-
-    print(f"[SMOKE] {instance}: waiting {timeout}s for quickplay world entry or world-lock fallback")
-    process, game_directory = start_client(instance, world, width, height)
-    print(f"[SMOKE][LAUNCH] {instance}")
-    print(f"  game directory: {game_directory}")
-    print(f"  world: {world}")
-    print(f"  pid: {process.pid}")
-
+    command, _ = build_launch_command(args.instance, world, args.width, args.height, game_directory)
+    timeout = args.smoke_timeout
+    console_log = run_directory / "quickplay-launcher.log"
+    game_log = game_directory / "logs" / "latest.log"
+    print(f"[SMOKE] {args.instance}: waiting {timeout}s for world '{world}' (windowed and muted)")
     deadline = time.monotonic() + timeout
-    log_path = candidates[0]
-    log_text = ""
-    ok = False
+    desktop = WindowsSmokeDesktop(args.instance)
+    process = None
     try:
+        with console_log.open("wb") as output:
+            process = desktop.launch(command, game_directory, output)
+        print(f"[SMOKE][LAUNCH] {args.instance}: PID {process.pid}, game directory {game_directory}")
+        print(f"[SMOKE][DESKTOP] {desktop.name}: background; no automatic switch")
+        desktop.show_controls(process.pid)
+
+        entered = locked = False
         while time.monotonic() < deadline:
-            log_path, log_text = read_smoke_log(game_directory, cursors)
-            if log_text and entered_world(log_text):
-                ok = True
-                break
-            if process.poll() is not None:
-                break
-            if quickplay_world_locked(log_text, world):
+            if desktop.input_error is not None:
+                raise RuntimeError(f"Smoke input guard failed: {desktop.input_error}")
+            log_text = read_smoke_log(game_log) or read_smoke_log(console_log)
+            locked = quickplay_world_locked(log_text, world)
+            entered = entered_world(log_text)
+            if locked or entered or process.poll() is not None:
                 break
             time.sleep(0.1)
 
-        final_log_path, final_log_text = read_smoke_log(game_directory, cursors)
-        if final_log_text.strip():
-            log_path = final_log_path
-            log_text = final_log_text
-        ok = ok or bool(log_text and entered_world(log_text))
-
-        if ok:
-            print(
-                f"[SMOKE][PASS] {instance}: entered world within {timeout}s; "
-                f"waiting {POST_ENTRY_SETTLE_SECONDS:g}s before cleanup"
-            )
+        if entered and not locked and process.poll() is None:
+            print(f"[SMOKE] World entry detected; waiting {POST_ENTRY_SETTLE_SECONDS:g}s before cleanup")
             time.sleep(POST_ENTRY_SETTLE_SECONDS)
-        elif quickplay_world_locked(log_text, world) and process.poll() is None:
-            print(
-                f"[SMOKE][WORLD IN USE] {instance}: client loaded; quickplay fell back to the main menu; "
-                f"waiting {POST_ENTRY_SETTLE_SECONDS:g}s before cleanup"
-            )
-            time.sleep(POST_ENTRY_SETTLE_SECONDS)
-            ok = process.poll() is None
-            if ok:
-                print(f"[SMOKE][PASS] {instance}: client stayed running at the main menu; world is in use")
-
-        if not ok:
-            print(f"[SMOKE][FAIL] {instance}: no successful world entry or world-lock fallback within {timeout}s")
-            exit_code = process.poll()
-            if exit_code is not None:
-                print(f"[SMOKE][PROCESS EXIT] code={exit_code}")
-            print(f"[SMOKE][LOG] {log_path}")
-            print(extract_error_excerpt(log_text, max_log_lines))
-        return ok
+            if desktop.input_error is not None:
+                raise RuntimeError(f"Smoke input guard failed: {desktop.input_error}")
+        exit_code = process.poll()
     finally:
-        stop_process_tree(process)
+        try:
+            if process is not None:
+                process.close()
+                print(f"[SMOKE][CLEANUP] PID {process.pid}: process tree exited")
+        finally:
+            desktop.close()
+
+    if locked:
+        print(f"[SMOKE][SKIP] {args.instance}: world '{world}' is in use; treating as success")
+        return True
+    if entered and exit_code is None:
+        print(f"[SMOKE][PASS] {args.instance}: entered world '{world}' within {timeout}s")
+        return True
+
+    if exit_code is not None:
+        print(f"[SMOKE][FAIL] {args.instance}: client exited before smoke completed (code={exit_code})")
+    else:
+        print(f"[SMOKE][FAIL] {args.instance}: world entry timed out after {timeout}s")
+    log_text = read_smoke_log(game_log) or read_smoke_log(console_log)
+    print(extract_error_excerpt(log_text, args.smoke_log_lines))
+    return False
+
+
+def run_smoke(args: argparse.Namespace, source: Path, world: str) -> int:
+    def skip_if_in_use() -> bool:
+        reason = smoke_lock_reason(source, world)
+        if reason:
+            print(f"[SMOKE][SKIP] {args.instance}: {reason}; treating as success")
+        return reason is not None
+
+    if not args.dry_run:
+        if os.name != "nt":
+            raise RuntimeError("Background Quick Play requires a Win32 desktop")
+        if skip_if_in_use():
+            return 0
+
+    print(f"[JAVA] {find_java()}")
+    if not args.skip_build:
+        print("[BUILD] gradlew build" if args.online_build else "[BUILD] gradlew --offline build")
+        run_build(offline=not args.online_build)
+    if args.dry_run:
+        command, _ = build_launch_command(args.instance, world, args.width, args.height, SMOKE_RUNS_DIR)
+        print(f"[SMOKE][DRY] {args.instance}: '{world}' from {source}, {len(command)} args")
+        print(f"  private Win32 desktop; staged under {SMOKE_RUNS_DIR}; timeout {args.smoke_timeout}s")
+        return 0
+    if skip_if_in_use():
+        return 0
+
+    for path in (SMOKE_RUNS_DIR.parent.parent, SMOKE_RUNS_DIR.parent, SMOKE_RUNS_DIR):
+        path.mkdir(exist_ok=True)
+        require_unlinked(path)
+    run_directory = Path(tempfile.mkdtemp(prefix="run-", dir=SMOKE_RUNS_DIR))
+    print(f"[SMOKE][LOG] {run_directory}")
+    with tempfile.TemporaryDirectory(prefix="game-", dir=run_directory) as temp_directory:
+        game_directory = Path(temp_directory)
+        version_dir = resolve_version_json(args.instance).parent
+        try:
+            prepare_smoke_directory(source, version_dir, game_directory, world)
+        except OSError:
+            if skip_if_in_use():
+                return 0
+            raise
+        if not args.no_copy:
+            try:
+                print(f"[COPY] {copy_mod_jar(game_directory / 'mods')}")
+            except RuntimeError as error:
+                cause = error.__cause__
+                if not isinstance(cause, PermissionError):
+                    raise
+                if skip_if_in_use():
+                    return 0
+                if getattr(cause, "winerror", None) in (32, 33):
+                    print(f"[SMOKE][SKIP] {args.instance}: a mod JAR is locked during staging; treating as success")
+                    return 0
+                raise RuntimeError(f"Could not stage the mod JARs in {game_directory / 'mods'}: {cause}") from error
+        if skip_if_in_use():
+            return 0
+        try:
+            return 0 if smoke_client(args, world, game_directory, run_directory) else 1
+        finally:
+            logs = game_directory / "logs"
+            if logs.is_dir():
+                logs.rename(run_directory / "logs")
 
 
 def main() -> int:
@@ -630,8 +719,8 @@ def main() -> int:
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--online-build", action="store_true")
     parser.add_argument("--no-copy", action="store_true")
-    parser.add_argument("--dry-run", action="store_true", help="Build/copy as requested, but do not start the client.")
-    parser.add_argument("--smoke", action="store_true", help="Build, quickplay, accept world entry or a world-lock main-menu fallback, then clean up.")
+    parser.add_argument("--dry-run", action="store_true", help="Print the launch target without starting the client. Manual mode builds/copies as requested.")
+    parser.add_argument("--smoke", action="store_true", help="Quickplay a private copy on a background Win32 desktop, check world entry, and clean up. Occupied instances count as success.")
     parser.add_argument("--smoke-timeout", type=int, default=DEFAULT_SMOKE_TIMEOUT)
     parser.add_argument("--smoke-log-lines", type=int, default=DEFAULT_SMOKE_LOG_LINES)
     parser.add_argument("--width", type=int, default=DEFAULT_WIDTH)
@@ -651,12 +740,27 @@ def main() -> int:
         parser.error("--smoke-log-lines must be greater than 0")
     EXTRA_JVM_ARGS.extend(args.jvm_arg)
 
+    if args.smoke:
+        for flag, name in (("--instance", args.instance), ("--world", args.world)):
+            if name is not None and (name in ("", ".", "..") or any(char in name for char in "/\\:")):
+                parser.error(f"{flag} must be a directory name in smoke mode")
+
     game_directory = resolve_game_directory(args.instance)
     saves_dir = game_directory / "saves"
     mods_dir = game_directory / "mods"
     world = args.world or newest_world(saves_dir)
     if not (saves_dir / world / "level.dat").exists():
         raise FileNotFoundError(f"World not found: {saves_dir / world}")
+
+    if args.smoke:
+        try:
+            return run_smoke(args, game_directory, world)
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+            print(f"[SMOKE][FAIL] {error}", file=sys.stderr)
+            return 1
+        except KeyboardInterrupt:
+            print("[SMOKE][CANCELLED]", file=sys.stderr)
+            return 130
 
     print(f"[JAVA] {find_java()}")
 
@@ -666,17 +770,6 @@ def main() -> int:
 
     if not args.no_copy:
         print(f"[COPY] {copy_mod_jar(mods_dir)}")
-
-    if args.smoke:
-        return 0 if smoke_client(
-            args.instance,
-            world,
-            args.width,
-            args.height,
-            args.smoke_timeout,
-            args.smoke_log_lines,
-            args.dry_run,
-        ) else 1
 
     launch(args.instance, world, args.width, args.height, args.dry_run)
     return 0

@@ -3,10 +3,12 @@ package com.nobodiiiii.createbiotech.mixin.client;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicHandler;
 import com.nobodiiiii.createbiotech.entity.BionicRiding;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalCapturedRenderPlan;
@@ -18,6 +20,7 @@ import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
@@ -75,5 +78,17 @@ public abstract class EntityRenderDispatcherSlimeMimicMixin {
 				poseStack, buffer, packedLight)) {
 			original.call(renderer, entity, yaw, partialTick, poseStack, buffer, packedLight);
 		}
+	}
+
+	@WrapWithCondition(
+		method = "render(Lnet/minecraft/world/entity/Entity;DDDFFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+		at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;renderShadow(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/entity/Entity;FFLnet/minecraft/world/level/LevelReader;F)V"),
+		require = 1, expect = 1)
+	private boolean createBiotech$renderMimicShadow(PoseStack poseStack, MultiBufferSource buffer,
+		Entity entity, float strength, float partialTick, LevelReader level, float radius) {
+		// The dispatcher draws the original entity's shadow separately from its hidden body.
+		return !(entity instanceof LivingEntity living && living.isDeadOrDying()
+			&& SlimeMimicHandler.usesMimicDeath(living));
 	}
 }

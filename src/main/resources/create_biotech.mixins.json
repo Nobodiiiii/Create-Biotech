@@ -99,6 +99,7 @@
     "client.JeiRecipeLayoutMixin",
     "client.JeiRecipeSlotMixin",
     "client.LivingEntityRendererMixin",
+    "client.LivingEntitySlimeMimicDeathParticlesMixin",
     "client.LogisticalStockResponsePacketMixin",
 	"client.PlayerModelBouncingMixin",
 	"client.PlayerRendererBouncingMixin",

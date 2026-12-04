@@ -210,7 +210,7 @@ tasks.register('printProjectJava') {
 def configureQuickPlayClientTask = { Exec task, boolean onlineBuild, boolean smokeRun ->
     task.group = 'mod development'
     if (smokeRun) {
-        task.description = 'Runs test.py with an offline Gradle build, quickplays the local NeoForge client, accepts world entry or a world-lock main-menu fallback, and cleans up.'
+        task.description = 'Builds offline and checks NeoForge world entry on a private Win32 desktop using an isolated copy of the configured instance and save.'
     } else {
         task.description = onlineBuild
                 ? 'Runs test.py with an online Gradle build, copies the mod jar, and quickplays the local NeoForge client.'
@@ -257,7 +257,7 @@ def configureQuickPlayClientTask = { Exec task, boolean onlineBuild, boolean smo
     }
     if (project.hasProperty('jvmArg')) {
         project.property('jvmArg').toString().split(';').findAll { !it.isEmpty() }.each {
-            command += ['--jvm-arg', it]
+            command += smokeRun ? ["--jvm-arg=${it}".toString()] : ['--jvm-arg', it]
         }
     }
 
