@@ -1,7 +1,6 @@
 package com.nobodiiiii.createbiotech.content.frogportal;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -31,12 +30,6 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** A crimson-fungus-like stomach plant that grows away from any stomach surface. */
 public class FrogStomachFungusBlock extends Block implements BonemealableBlock {
-	enum GrowthSize {
-		RANDOM,
-		SMALL,
-		LARGE
-	}
-
 	public static final MapCodec<FrogStomachFungusBlock> CODEC = simpleCodec(FrogStomachFungusBlock::new);
 	public static final DirectionProperty FACING = BlockStateProperties.FACING;
 
@@ -139,43 +132,32 @@ public class FrogStomachFungusBlock extends Block implements BonemealableBlock {
 	/** Grows a broad umbrella-shaped stomach fungus away from its supporting surface. */
 	public static boolean grow(ServerLevel level, RandomSource random, BlockPos origin,
 		Direction growthDirection) {
-		return grow(level, random, origin, growthDirection, GrowthSize.RANDOM);
-	}
-
-	static boolean grow(ServerLevel level, RandomSource random, BlockPos origin,
-		Direction growthDirection, GrowthSize growthSize) {
-		if (!isStomachSurface(level, origin.relative(growthDirection.getOpposite()), growthDirection))
-			return false;
-
-		Map<BlockPos, BlockState> structure = createGrowthStructure(origin, growthDirection, random, growthSize);
 		long spaceIndex = level.dimension().equals(FrogStomachDimensions.FROG_STOMACH)
 			? FrogStomachSpace.spaceIndexAt(origin)
 			: -1L;
-		for (BlockPos target : structure.keySet()) {
+		return grow(level, random, origin, growthDirection, FrogStomachFungusGeometry.create(random.nextLong()),
+			pos -> spaceIndex < 0 || !FrogStomachSpace.isPortalApproachProtected(spaceIndex, pos));
+	}
+
+	static boolean grow(ServerLevel level, RandomSource random, BlockPos origin,
+		Direction growthDirection, FrogStomachFungusGeometry.Structure geometry, Predicate<BlockPos> canOccupy) {
+		if (!isStomachSurface(level, origin.relative(growthDirection.getOpposite()), growthDirection))
+			return false;
+
+		Direction firstAxis = firstPerpendicularAxis(growthDirection);
+		Direction secondAxis = secondPerpendicularAxis(growthDirection);
+		BlockPos.MutableBlockPos target = new BlockPos.MutableBlockPos();
+		for (FrogStomachFungusGeometry.Cell cell : geometry.cells()) {
+			setTarget(target, origin, growthDirection, firstAxis, secondAxis, cell);
+			if (level.isOutsideBuildHeight(target) || !canOccupy.test(target))
+				return false;
 			BlockState current = level.getBlockState(target);
 			boolean replaceableOrigin = target.equals(origin)
 				&& current.is(CBBlocks.FROG_STOMACH_FUNGUS.get());
-			if ((!current.isAir() && !replaceableOrigin)
-				|| (spaceIndex >= 0 && FrogStomachSpace.isPortalApproachProtected(spaceIndex, target)))
+			if (!current.isAir() && !replaceableOrigin)
 				return false;
 		}
 
-		for (Map.Entry<BlockPos, BlockState> entry : structure.entrySet())
-			level.setBlock(entry.getKey(), entry.getValue(), Block.UPDATE_CLIENTS);
-		return true;
-	}
-
-	private static Map<BlockPos, BlockState> createGrowthStructure(BlockPos origin, Direction growthDirection,
-		RandomSource random, GrowthSize growthSize) {
-		Map<BlockPos, BlockState> structure = new LinkedHashMap<>();
-		Direction firstAxis = firstPerpendicularAxis(growthDirection);
-		Direction secondAxis = secondPerpendicularAxis(growthDirection);
-		long geometrySeed = random.nextLong();
-		FrogStomachFungusGeometry.Structure geometry = switch (growthSize) {
-			case RANDOM -> FrogStomachFungusGeometry.create(geometrySeed);
-			case SMALL -> FrogStomachFungusGeometry.createSmall(geometrySeed);
-			case LARGE -> FrogStomachFungusGeometry.createLarge(geometrySeed);
-		};
 		BlockState stem = CBBlocks.FROG_STOMACH_FUNGUS_STEM.get().defaultBlockState()
 			.setValue(BlockStateProperties.AXIS, growthDirection.getAxis());
 		BlockState gills = CBBlocks.FROG_STOMACH_FUNGUS_GILLS.get().defaultBlockState();
@@ -187,10 +169,10 @@ public class FrogStomachFungusBlock extends Block implements BonemealableBlock {
 				case CAP -> cap;
 				case FROGLIGHT -> randomFroglight(random, growthDirection);
 			};
-			structure.put(localPos(origin, growthDirection, firstAxis, secondAxis,
-				cell.first(), cell.forward(), cell.second()), state);
+			setTarget(target, origin, growthDirection, firstAxis, secondAxis, cell);
+			level.setBlock(target, state, Block.UPDATE_CLIENTS);
 		}
-		return structure;
+		return true;
 	}
 
 	private static BlockState randomFroglight(RandomSource random, Direction growthDirection) {
@@ -198,11 +180,14 @@ public class FrogStomachFungusBlock extends Block implements BonemealableBlock {
 			.setValue(BlockStateProperties.AXIS, growthDirection.getAxis());
 	}
 
-	private static BlockPos localPos(BlockPos origin, Direction growthDirection, Direction firstAxis,
-		Direction secondAxis, int first, int forward, int second) {
-		return origin.relative(firstAxis, first)
-			.relative(growthDirection, forward)
-			.relative(secondAxis, second);
+	private static void setTarget(BlockPos.MutableBlockPos target, BlockPos origin, Direction growthDirection,
+		Direction firstAxis, Direction secondAxis, FrogStomachFungusGeometry.Cell cell) {
+		target.set(origin.getX() + firstAxis.getStepX() * cell.first() + growthDirection.getStepX() * cell.forward()
+				+ secondAxis.getStepX() * cell.second(),
+			origin.getY() + firstAxis.getStepY() * cell.first() + growthDirection.getStepY() * cell.forward()
+				+ secondAxis.getStepY() * cell.second(),
+			origin.getZ() + firstAxis.getStepZ() * cell.first() + growthDirection.getStepZ() * cell.forward()
+				+ secondAxis.getStepZ() * cell.second());
 	}
 
 	private static Direction firstPerpendicularAxis(Direction growthDirection) {

@@ -1,17 +1,15 @@
 package com.nobodiiiii.createbiotech.content.frogportal;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
 
+import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -42,13 +40,10 @@ final class FrogStomachEcology {
 	private final FrogStomachTerrain terrain;
 	private final BlockState mucosa = CBBlocks.FROG_STOMACH_MUCOSA.get().defaultBlockState();
 	private final BlockState fold = CBBlocks.FROG_STOMACH_FOLD.get().defaultBlockState();
-	private final BlockState stem = CBBlocks.FROG_STOMACH_FUNGUS_STEM.get().defaultBlockState();
-	private final BlockState cap = CBBlocks.FROG_STOMACH_FUNGUS_CAP.get().defaultBlockState();
-	private final BlockState gills = CBBlocks.FROG_STOMACH_FUNGUS_GILLS.get().defaultBlockState();
 	private final BlockState secretion = CBBlocks.FROG_STOMACH_SECRETION.get().defaultBlockState();
 	private final BlockState fungus = CBBlocks.FROG_STOMACH_FUNGUS.get().defaultBlockState();
-	private final List<BlockPos> mushroomRoots = new ArrayList<>();
 	private final List<BlockPos> shore = new ArrayList<>();
+	private final List<BlockPos> waterfallSources = new ArrayList<>();
 
 	private FrogStomachEcology(ServerLevel level, BlockPos origin, FrogStomachTerrain terrain) {
 		this.level = level;
@@ -80,9 +75,8 @@ final class FrogStomachEcology {
 		BlockPos.MutableBlockPos target = new BlockPos.MutableBlockPos();
 		for (int x = 1; x < terrain.edge; x++)
 			for (int z = 1; z < terrain.edge; z++) {
-				if (!terrain.wet(x, z) && !terrain.isLanding(x, z)
-					&& (terrain.wet(x - 1, z) || terrain.wet(x + 1, z)
-						|| terrain.wet(x, z - 1) || terrain.wet(x, z + 1)))
+				if (!terrain.wet(x, z) && (terrain.wet(x - 1, z) || terrain.wet(x + 1, z)
+					|| terrain.wet(x, z - 1) || terrain.wet(x, z + 1)))
 					shore.add(new BlockPos(x, terrain.floorY(x, z), z));
 				for (int y = 1; y < terrain.top; y++) {
 					BlockState state = switch (terrain.cell(x, y, z)) {
@@ -91,6 +85,10 @@ final class FrogStomachEcology {
 						case FOLD_Y -> fold;
 						case FOLD_X -> transverseFold;
 						case WATER -> water;
+						case SPRING_WATER -> {
+							waterfallSources.add(origin.offset(x, y, z));
+							yield null;
+						}
 					};
 					if (state != null)
 						level.setBlock(target.set(origin.getX() + x, origin.getY() + y, origin.getZ() + z),
@@ -100,162 +98,82 @@ final class FrogStomachEcology {
 	}
 
 	private void startWaterfall() {
-		if (terrain.springY == 0)
-			return;
-		BlockPos spring = origin.offset(terrain.springX, terrain.springY, terrain.springZ);
-		// The pool is filled before the spring is activated. Vanilla fluid ticks extend the stream
-		// through the open, descending channel and into the pool.
-		level.setBlock(spring, Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
-		level.scheduleTick(spring, Fluids.WATER, 0);
+		// Both basins and the spillway are in place before fluid ticks start the stream.
+		for (BlockPos source : waterfallSources) {
+			level.setBlock(source, Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
+			level.scheduleTick(source, Fluids.WATER, 0);
+		}
 	}
 
 	private void generateFungi(RandomSource random) {
-		if (terrain.edge >= 27 && terrain.top >= 21) {
-			placeBankFungus(35, 25, 11, 6.0d, true, 1 + random.nextInt(2), random);
-			placeBankFungus(39, 16, 7, 3.8d, false, 1, random);
-			placeBankFungus(13, 33, 9, 4.6d, true, 1, random);
-			if (random.nextBoolean())
-				placeBankFungus(11, 40, 5, 2.9d, false, 1, random);
-		}
-		if (terrain.edge < 21 || terrain.top < 19)
-			return;
+		List<FungusSite> floorSites = new ArrayList<>();
+		for (int x = 2; x < terrain.edge - 1; x++)
+			for (int z = 2; z < terrain.edge - 1; z++)
+				if (!terrain.wet(x, z))
+					addFungusSite(floorSites, floorAnchor(x, z), Direction.UP);
+		Util.shuffle(floorSites, random);
 
-		int target = terrain.edge < 34 || terrain.top < 23 ? 2 : 3 + random.nextInt(3);
-		int startWall = random.nextInt(WALL_NORMALS.length);
-		int groups = 0;
-		for (int i = 0; i < target + WALL_NORMALS.length && groups < target; i++)
-			if (placeShelfGroup(WALL_NORMALS[(i + startWall) % WALL_NORMALS.length], random))
-				groups++;
-	}
-
-	private void placeBankFungus(double refX, double refZ, int refHeight, double refRadius, boolean buttress,
-		int lights, RandomSource random) {
-		double scale = Math.min(2.35d, Math.min(terrain.scale, terrain.verticalScale * 1.35d));
-		int jitter = Math.max(2, terrain.z(4));
-		for (int attempt = 0; attempt < 54; attempt++) {
-			int x = terrain.x(refX) + random.nextInt(-jitter, jitter + 1);
-			int z = terrain.z(refZ) + random.nextInt(-jitter, jitter + 1);
-			BlockPos base = floorAnchor(x, z);
-			if (base == null || terrain.wet(x, z) || !free(base.above()))
+		List<FungusSite> alternateSites = null;
+		int smallCount = 1 + random.nextInt(2);
+		for (int i = 0; i <= smallCount; i++) {
+			boolean large = i == 0;
+			FrogStomachFungusGeometry.Structure shape = large ? FrogStomachFungusGeometry.createLarge(random.nextLong())
+				: FrogStomachFungusGeometry.createSmall(random.nextLong());
+			if (placeMatureFungus(floorSites, shape, random))
 				continue;
-
-			double size = scale * (attempt < 30 ? 1.0d : 0.78d);
-			int height = Math.max(3, round(refHeight * size * Mth.lerp(random.nextDouble(), 0.85d, 1.16d)));
-			double rx = Math.max(2.2d, refRadius * size * Mth.lerp(random.nextDouble(), 0.90d, 1.10d));
-			double rz = rx * Mth.lerp(random.nextDouble(), 0.83d, 1.05d);
-			double leanX = Math.copySign(Mth.lerp(random.nextDouble(), 0.65d, 1.65d) * size, terrain.centerX - x);
-			double leanZ = Mth.lerp(random.nextDouble(), -1.3d, 1.3d) * size;
-			List<FrogStomachFungusGeometry.Cell> shape = FrogStomachFungusGeometry.createWild(
-				random.nextLong(), height, rx, rz, leanX, leanZ, buttress, lights);
-			if (placeBankFungus(base.above(), shape, random)) {
-				mushroomRoots.add(base);
-				return;
-			}
+			if (alternateSites == null)
+				alternateSites = alternateFungusSites(random);
+			if (placeMatureFungus(alternateSites, shape, random))
+				continue;
+			if (!placeCompactFungus(floorSites, alternateSites, large, random) && !large)
+				break;
 		}
 	}
 
-	private boolean placeBankFungus(BlockPos base, List<FrogStomachFungusGeometry.Cell> shape, RandomSource random) {
-		Map<BlockPos, BlockState> blocks = new LinkedHashMap<>();
-		for (FrogStomachFungusGeometry.Cell cell : shape) {
-			BlockPos pos = base.offset(cell.first(), cell.forward(), cell.second());
-			if (inSightline(pos) || !canDecorate(pos))
-				return false;
-			BlockState current = get(pos);
-			if (cell.part() == FrogStomachFungusGeometry.Part.STEM && cell.forward() <= 1 && isLining(current))
-				continue; // The buttresses can meet an uphill bank.
-			if (!current.isAir())
-				return false;
-			if (cell.part() == FrogStomachFungusGeometry.Part.STEM && cell.forward() == 0) {
-				BlockPos support = floorAnchor(pos.getX(), pos.getZ());
-				if (support == null || terrain.wet(pos.getX(), pos.getZ()) || pos.getY() - support.getY() > 3)
-					return false;
-				for (int y = pos.getY() - 1; y > support.getY(); y--) {
-					BlockPos root = pos.atY(y);
-					if (!free(root))
-						return false;
-					blocks.put(root, stem);
-				}
-			}
-			blocks.put(pos, switch (cell.part()) {
-				case STEM -> stem;
-				case CAP -> cap;
-				case GILLS -> gills;
-				case FROGLIGHT -> froglight(random);
-			});
-		}
-		blocks.forEach(this::set);
-		return true;
-	}
-
-	private boolean placeShelfGroup(Direction normal, RandomSource random) {
-		double scale = Math.min(1.8d, Math.min(terrain.scale, terrain.verticalScale * 1.4d));
-		int firstRadius = Math.max(2, round(Mth.lerp(random.nextDouble(), 3.3d, 4.7d) * scale));
-		int tiers = terrain.top >= 28 ? 2 + random.nextInt(2) : 2;
-		int margin = Math.max(firstRadius + 2, terrain.z(7));
-		if (margin * 2 >= terrain.edge)
-			return false;
-		for (int attempt = 0; attempt < 32; attempt++) {
-			int along = random.nextInt(margin, terrain.edge - margin + 1);
-			int y = Math.max(terrain.waterY + 4, terrain.y(Mth.lerp(random.nextDouble(), 12.0d, 19.0d)));
-			Map<BlockPos, BlockState> group = new LinkedHashMap<>();
-			for (int tier = 0; tier < tiers; tier++) {
-				int radius = Math.max(2, firstRadius - tier);
-				int reach = Math.max(2, radius - random.nextInt(2));
-				int shift = tier > 0 ? random.nextInt(-2, 3) : 0;
-				if (!addShelfTier(group, normal, along + shift, y, radius, reach))
-					break;
-				y += Math.max(3, terrain.y(Mth.lerp(random.nextDouble(), 2.6d, 3.8d)));
-				if (tier == tiers - 1) {
-					group.forEach(this::set);
-					return true;
-				}
-			}
-		}
+	private boolean placeCompactFungus(List<FungusSite> floorSites, List<FungusSite> alternateSites,
+		boolean large, RandomSource random) {
+		for (FrogStomachFungusGeometry.Structure shape : FrogStomachFungusGeometry.compactVariants(random.nextLong(), large))
+			if (placeMatureFungus(floorSites, shape, random) || placeMatureFungus(alternateSites, shape, random))
+				return true;
 		return false;
 	}
 
-	private boolean addShelfTier(Map<BlockPos, BlockState> group, Direction normal, int along, int y,
-		int radius, int reach) {
-		BlockPos wall = wallAnchor(normal, along, y);
-		if (wall == null)
-			return false;
-		BlockPos center = wall.relative(normal);
-		Direction tangent = normal.getClockWise();
-		Map<BlockPos, BlockState> tier = new LinkedHashMap<>();
-		for (FrogStomachShelfFungusGeometry.Cell cell :
-			FrogStomachShelfFungusGeometry.create(radius, reach, radius >= 4).cells()) {
-			BlockPos pos = center.relative(normal, cell.outward()).relative(tangent, cell.alongWall())
-				.above(cell.vertical());
-			if (!canDecorate(pos) || inSightline(pos) || group.containsKey(pos))
-				return false;
-			BlockState current = get(pos);
-			if (isLining(current))
-				continue;
-			if (!current.isAir())
-				return false;
-			if (cell.part() == FrogStomachShelfFungusGeometry.Part.CAP)
-				tier.put(pos, cap);
-			else if (tier.get(pos.above()) == cap)
-				tier.put(pos, gills);
-		}
+	private List<FungusSite> alternateFungusSites(RandomSource random) {
+		List<FungusSite> sites = new ArrayList<>();
+		for (int x = 2; x < terrain.edge - 1; x++)
+			for (int z = 2; z < terrain.edge - 1; z++)
+				addFungusSite(sites, ceilingAnchor(x, z), Direction.DOWN);
+		for (Direction normal : WALL_NORMALS)
+			for (int along = 2; along < terrain.edge - 1; along++)
+				for (int y = terrain.waterY + 1; y < terrain.top - 1; y++)
+					addFungusSite(sites, wallAnchor(normal, along, y), normal);
+		Util.shuffle(sites, random);
+		return sites;
+	}
 
-		// Retain only the portion joined to the anchored cap when the wall clips the ellipse.
-		ArrayDeque<BlockPos> frontier = new ArrayDeque<>();
-		frontier.add(center);
-		Map<BlockPos, BlockState> attached = new LinkedHashMap<>();
-		while (!frontier.isEmpty()) {
-			BlockPos pos = frontier.removeFirst();
-			BlockState state = tier.remove(pos);
-			if (state == null)
-				continue;
-			attached.put(pos, state);
-			for (Direction direction : Direction.values())
-				frontier.add(pos.relative(direction));
-		}
-		if (attached.size() < radius * reach || !attached.containsKey(center.relative(normal, reach - 1)))
-			return false;
-		group.putAll(attached);
-		return true;
+	private void addFungusSite(List<FungusSite> sites, @Nullable BlockPos support, Direction direction) {
+		if (support == null)
+			return;
+		BlockPos root = support.relative(direction);
+		if (fungusSpaceFree(root))
+			sites.add(new FungusSite(root, direction));
+	}
+
+	private boolean placeMatureFungus(List<FungusSite> sites, FrogStomachFungusGeometry.Structure shape,
+		RandomSource random) {
+		for (FungusSite site : sites)
+			if (fungusSpaceFree(site.root()) && FrogStomachFungusBlock.grow(level, random, origin.offset(site.root()),
+				site.direction(), shape, pos -> canGrowFungus(pos.subtract(origin))))
+				return true;
+		return false;
+	}
+
+	private boolean fungusSpaceFree(BlockPos pos) {
+		return canGrowFungus(pos) && get(pos).isAir();
+	}
+
+	private boolean canGrowFungus(BlockPos pos) {
+		return terrain.canGrowFungus(pos.getX(), pos.getY(), pos.getZ());
 	}
 
 	private void generateSecretion(RandomSource random) {
@@ -441,37 +359,18 @@ final class FrogStomachEcology {
 	}
 
 	private void generateSprouts(RandomSource random) {
-		for (BlockPos root : mushroomRoots)
-			sproutCluster(root, Math.max(2, terrain.z(4)), 4 + random.nextInt(4), random);
-		if (terrain.edge >= 23)
-			sproutCluster(new BlockPos(terrain.isletX, 0, terrain.isletZ), Math.max(1, terrain.z(2)), 3, random);
-		for (int group = 0; group < 5 && !shore.isEmpty(); group++)
-			sproutCluster(shore.get(random.nextInt(shore.size())), Math.max(1, terrain.z(2)), 2 + random.nextInt(3), random);
-		for (int side : new int[] {-1, 1}) {
-			int x = round(terrain.centerX + side * Math.max(4, terrain.horizontal(5.7d)));
-			sproutCluster(new BlockPos(x, 0, terrain.z(36)), Math.max(1, terrain.z(3)), 3, random);
-		}
-
-		for (Direction normal : WALL_NORMALS)
-			for (int group = 0; group < 2; group++) {
-				int along = random.nextInt(3, terrain.edge - 2);
-				int y = Math.max(terrain.waterY + 2, terrain.y(Mth.lerp(random.nextDouble(), 9.0d, 19.0d)));
-				for (int i = -1; i <= 1; i++)
-					placeSprout(wallAnchor(normal, along + i, y + random.nextInt(-1, 2)), normal);
-			}
-		for (int i = 0; i < Math.max(4, terrain.z(10)); i++)
-			placeSprout(ceilingAnchor(random.nextInt(3, terrain.edge - 2),
-				random.nextInt(Math.max(7, terrain.z(9)), terrain.edge - 1)), Direction.DOWN);
-	}
-
-	private void sproutCluster(BlockPos center, int radius, int count, RandomSource random) {
-		int attempts = count * 7;
-		while (attempts-- > 0 && count > 0) {
-			int x = center.getX() + random.nextInt(-radius, radius + 1);
-			int z = center.getZ() + random.nextInt(-radius, radius + 1);
-			if ((x != center.getX() || z != center.getZ()) && !terrain.wet(x, z)
-				&& placeSprout(floorAnchor(x, z), Direction.UP))
-				count--;
+		int remaining = 4 + random.nextInt(4);
+		for (int attempt = 0; attempt < 64 && remaining > 0; attempt++) {
+			int x = random.nextInt(2, terrain.edge - 1);
+			int z = random.nextInt(2, terrain.edge - 1);
+			Direction normal = random.nextBoolean() ? Direction.UP : Direction.getRandom(random);
+			BlockPos anchor = switch (normal) {
+				case UP -> floorAnchor(x, z);
+				case DOWN -> ceilingAnchor(x, z);
+				default -> wallAnchor(normal, z, random.nextInt(terrain.waterY + 2, terrain.top - 1));
+			};
+			if (placeSprout(anchor, normal))
+				remaining--;
 		}
 	}
 
@@ -557,4 +456,6 @@ final class FrogStomachEcology {
 	private static int round(double value) {
 		return (int) Math.round(value);
 	}
+
+	private record FungusSite(BlockPos root, Direction direction) {}
 }
