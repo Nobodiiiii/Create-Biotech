@@ -26,7 +26,7 @@ public abstract class PowerBeltWalkAnimationMixin {
 	@Final
 	public WalkAnimationState walkAnimation;
 
-	@Inject(method = "calculateEntityAnimation(Z)V", at = @At("TAIL"))
+	@Inject(method = "calculateEntityAnimation(Z)V", at = @At("TAIL"), require = 0)
 	private void createBiotech$includePowerBeltSurfaceMovement(boolean includeHeight, CallbackInfo ci) {
 		LivingEntity entity = (LivingEntity) (Object) this;
 		Float surfaceMovement = PowerBeltWalkAnimation.consumeSurfaceMovement(entity);

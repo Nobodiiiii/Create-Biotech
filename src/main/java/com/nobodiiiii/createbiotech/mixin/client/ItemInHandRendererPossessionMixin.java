@@ -20,7 +20,8 @@ public abstract class ItemInHandRendererPossessionMixin {
 	@WrapOperation(
 		method = { "renderMapHand", "renderPlayerArm" },
 		at = @At(value = "INVOKE",
-			target = "Lnet/minecraft/client/renderer/entity/player/PlayerRenderer;renderRightHand(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/client/player/AbstractClientPlayer;)V"))
+			target = "Lnet/minecraft/client/renderer/entity/player/PlayerRenderer;renderRightHand(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/client/player/AbstractClientPlayer;)V"),
+		require = 0)
 	private void createBiotech$renderPossessedRightArm(PlayerRenderer renderer, PoseStack poseStack,
 		MultiBufferSource buffer, int packedLight, AbstractClientPlayer player, Operation<Void> original) {
 		if (!PossessionClientRenderer.tryRenderFirstPersonArm(player, HumanoidArm.RIGHT,
@@ -31,7 +32,8 @@ public abstract class ItemInHandRendererPossessionMixin {
 	@WrapOperation(
 		method = { "renderMapHand", "renderPlayerArm" },
 		at = @At(value = "INVOKE",
-			target = "Lnet/minecraft/client/renderer/entity/player/PlayerRenderer;renderLeftHand(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/client/player/AbstractClientPlayer;)V"))
+			target = "Lnet/minecraft/client/renderer/entity/player/PlayerRenderer;renderLeftHand(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/client/player/AbstractClientPlayer;)V"),
+		require = 0)
 	private void createBiotech$renderPossessedLeftArm(PlayerRenderer renderer, PoseStack poseStack,
 		MultiBufferSource buffer, int packedLight, AbstractClientPlayer player, Operation<Void> original) {
 		if (!PossessionClientRenderer.tryRenderFirstPersonArm(player, HumanoidArm.LEFT,

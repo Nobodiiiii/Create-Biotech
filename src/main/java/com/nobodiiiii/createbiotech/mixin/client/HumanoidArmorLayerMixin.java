@@ -26,7 +26,8 @@ public abstract class HumanoidArmorLayerMixin {
 	@WrapOperation(
 		method = "renderModel(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/client/model/Model;ILnet/minecraft/resources/ResourceLocation;)V",
 		at = @At(value = "INVOKE",
-			target = "Lnet/minecraft/client/renderer/RenderType;armorCutoutNoCull(Lnet/minecraft/resources/ResourceLocation;)Lnet/minecraft/client/renderer/RenderType;"))
+			target = "Lnet/minecraft/client/renderer/RenderType;armorCutoutNoCull(Lnet/minecraft/resources/ResourceLocation;)Lnet/minecraft/client/renderer/RenderType;"),
+		require = 0)
 	private RenderType createBiotech$renderSlimeArmorTranslucently(ResourceLocation texture,
 		Operation<RenderType> original) {
 		if (texture.equals(CREATE_BIOTECH$SLIME_LAYER_1)

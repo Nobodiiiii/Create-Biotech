@@ -16,7 +16,8 @@ import net.minecraft.world.phys.Vec3;
 public abstract class PlayerRendererBouncingMixin {
 	@Inject(
 		method = "setModelProperties(Lnet/minecraft/client/player/AbstractClientPlayer;)V",
-		at = @At("TAIL"))
+		at = @At("TAIL"),
+		require = 0)
 	private void createBiotech$keepStandingPoseWhenBouncingCrouched(AbstractClientPlayer player,
 		CallbackInfo ci) {
 		if (BouncingCrouch.isActive(player))
@@ -25,7 +26,8 @@ public abstract class PlayerRendererBouncingMixin {
 
 	@ModifyReturnValue(
 		method = "getRenderOffset(Lnet/minecraft/client/player/AbstractClientPlayer;F)Lnet/minecraft/world/phys/Vec3;",
-		at = @At("RETURN"))
+		at = @At("RETURN"),
+		require = 0)
 	private Vec3 createBiotech$keepBouncingFeetGrounded(Vec3 original, AbstractClientPlayer player,
 		float partialTick) {
 		if (!BouncingCrouch.isActive(player))

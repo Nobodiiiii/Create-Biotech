@@ -72,7 +72,8 @@ public abstract class StockKeeperRequestScreenMixin {
 	protected abstract void drawItemCount(GuiGraphics graphics, int count, int customCount);
 
 	@WrapOperation(method = "refreshSearchResults",
-		at = @At(value = "INVOKE", target = "Ljava/util/List;size()I"))
+		at = @At(value = "INVOKE", target = "Ljava/util/List;size()I"),
+		require = 0)
 	private int createBiotech$groupCreatureSlots(List<?> list, Operation<Integer> original) {
 		int size = original.call(list);
 		if (size < 2 || list == displayedItems || list == currentItemSource)
@@ -116,14 +117,15 @@ public abstract class StockKeeperRequestScreenMixin {
 			cir.setReturnValue(true);
 	}
 
-	@ModifyReturnValue(method = "getHoveredIngredient", at = @At("RETURN"))
+	@ModifyReturnValue(method = "getHoveredIngredient", at = @At("RETURN"), require = 0)
 	private Optional<Pair<ItemStack, Rect2i>> createBiotech$onlyExposeStockIngredients(
 		Optional<Pair<ItemStack, Rect2i>> hovered) {
 		return hovered.filter(ingredient -> !ingredient.getFirst().isEmpty());
 	}
 
 	@WrapOperation(method = "renderItemEntry", at = @At(value = "INVOKE",
-		target = "Lnet/createmod/catnip/gui/element/GuiGameElement$GuiRenderBuilder;render(Lnet/minecraft/client/gui/GuiGraphics;)V"))
+		target = "Lnet/createmod/catnip/gui/element/GuiGameElement$GuiRenderBuilder;render(Lnet/minecraft/client/gui/GuiGraphics;)V"),
+		require = 0)
 	private void createBiotech$renderCapturedCreature(GuiRenderBuilder renderer, GuiGraphics graphics,
 		Operation<Void> original, @Local(argsOnly = true) BigItemStack entry) {
 		if (entry instanceof CapturedCreatureStockGroup group) {
@@ -135,7 +137,8 @@ public abstract class StockKeeperRequestScreenMixin {
 	}
 
 	@WrapOperation(method = "renderForeground", at = @At(value = "INVOKE",
-		target = "Lnet/minecraft/client/gui/GuiGraphics;renderTooltip(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;II)V"))
+		target = "Lnet/minecraft/client/gui/GuiGraphics;renderTooltip(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;II)V"),
+		require = 0)
 	private void createBiotech$renderCreatureGroupTooltip(GuiGraphics graphics, Font font, ItemStack stack,
 		int mouseX, int mouseY, Operation<Void> original, @Local BigItemStack entry) {
 		if (!(entry instanceof CapturedCreatureStockGroup group)) {
@@ -148,7 +151,7 @@ public abstract class StockKeeperRequestScreenMixin {
 			Component.translatable(action).withStyle(ChatFormatting.GRAY)), mouseX, mouseY);
 	}
 
-	@Inject(method = "<init>", at = @At("RETURN"))
+	@Inject(method = "<init>", at = @At("RETURN"), require = 0)
 	private void createBiotech$hideWirelessTerminalKeeper(StockKeeperRequestMenu menu, Inventory inventory,
 		Component title, CallbackInfo ci) {
 		if (!((Object) this instanceof WirelessStockKeeperRequestScreen)
@@ -194,7 +197,7 @@ public abstract class StockKeeperRequestScreenMixin {
 			cir.setReturnValue(true);
 	}
 
-	@Inject(method = "renderItemEntry", at = @At("HEAD"))
+	@Inject(method = "renderItemEntry", at = @At("HEAD"), require = 0)
 	private void createBiotech$renderZeroGaugeIcon(GuiGraphics graphics, float scale, BigItemStack entry,
 		boolean hovered, boolean renderingOrders, CallbackInfo ci) {
 		if (entry instanceof GaugeOutputBigItemStack)

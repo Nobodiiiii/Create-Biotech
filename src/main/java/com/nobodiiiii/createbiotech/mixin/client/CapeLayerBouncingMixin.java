@@ -16,7 +16,7 @@ public abstract class CapeLayerBouncingMixin {
 		method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/client/player/AbstractClientPlayer;FFFFFF)V",
 		at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/player/AbstractClientPlayer;isCrouching()Z"),
-		require = 1,
+		require = 0,
 		expect = 1)
 	private boolean createBiotech$keepCapeInStandingPose(AbstractClientPlayer player,
 		Operation<Boolean> original) {

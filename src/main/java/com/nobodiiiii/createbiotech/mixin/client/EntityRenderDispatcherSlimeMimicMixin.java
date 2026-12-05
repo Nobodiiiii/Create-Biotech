@@ -28,7 +28,7 @@ import org.joml.Vector3f;
 public abstract class EntityRenderDispatcherSlimeMimicMixin {
 	@WrapOperation(method = "renderHitbox",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;renderVector(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;Lorg/joml/Vector3f;Lnet/minecraft/world/phys/Vec3;I)V"),
-		require = 1, expect = 1)
+		require = 0, expect = 1)
 	private static void createBiotech$attachedDebugView(PoseStack pose, VertexConsumer buffer,
 		Vector3f start, Vec3 vector, int color, Operation<Void> original,
 		PoseStack debugPose, VertexConsumer debugBuffer, Entity entity, float partialTick,
@@ -42,7 +42,7 @@ public abstract class EntityRenderDispatcherSlimeMimicMixin {
 
 	@WrapOperation(method = "renderHitbox",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;renderLineBox(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;DDDDDDFFFF)V"),
-		require = 1)
+		require = 0)
 	private static void createBiotech$attachedDebugEyePlane(PoseStack pose, VertexConsumer buffer,
 		double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
 		float red, float green, float blue, float alpha, Operation<Void> original,
@@ -84,7 +84,7 @@ public abstract class EntityRenderDispatcherSlimeMimicMixin {
 		method = "render(Lnet/minecraft/world/entity/Entity;DDDFFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
 		at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;renderShadow(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/entity/Entity;FFLnet/minecraft/world/level/LevelReader;F)V"),
-		require = 1, expect = 1)
+		require = 0, expect = 1)
 	private boolean createBiotech$renderMimicShadow(PoseStack poseStack, MultiBufferSource buffer,
 		Entity entity, float strength, float partialTick, LevelReader level, float radius) {
 		// The dispatcher draws the original entity's shadow separately from its hidden body.

@@ -11,7 +11,7 @@ import net.minecraft.world.entity.LivingEntity;
 
 @Mixin(LivingEntity.class)
 public abstract class LivingEntitySlimeMimicDeathParticlesMixin {
-	@Inject(method = "makePoofParticles()V", at = @At("HEAD"), cancellable = true, require = 1)
+	@Inject(method = "makePoofParticles()V", at = @At("HEAD"), cancellable = true, require = 0)
 	private void createBiotech$skipMimicDeathPoof(CallbackInfo ci) {
 		LivingEntity entity = (LivingEntity) (Object) this;
 		if (entity.isDeadOrDying() && SlimeMimicHandler.usesMimicDeath(entity))

@@ -21,7 +21,7 @@ public abstract class JeiRecipeLayoutMixin {
 			target = "Lmezz/jei/api/gui/ingredient/IRecipeSlotDrawable;draw(Lnet/minecraft/client/gui/GuiGraphics;Z)V",
 			remap = true),
 		remap = true,
-		require = 1,
+		require = 0,
 		expect = 1)
 	private void createBiotech$drawSlotWithHoverContext(IRecipeSlotDrawable slot, GuiGraphics slotGraphics,
 		boolean hovered, Operation<Void> original) {

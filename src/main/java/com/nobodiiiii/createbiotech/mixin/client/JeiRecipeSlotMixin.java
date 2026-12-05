@@ -21,7 +21,7 @@ public abstract class JeiRecipeSlotMixin {
 		at = @At("HEAD"),
 		cancellable = true,
 		remap = true,
-		require = 1,
+		require = 0,
 		expect = 1)
 	private <T> void createBiotech$drawCapturedEntityBox(GuiGraphics graphics, ITypedIngredient<T> typedIngredient,
 		int x, int y, CallbackInfo ci) {

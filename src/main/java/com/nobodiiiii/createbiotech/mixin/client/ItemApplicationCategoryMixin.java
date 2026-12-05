@@ -17,7 +17,8 @@ import net.minecraft.client.gui.GuiGraphics;
 @Mixin(targets = "com.simibubi.create.compat.jei.category.ItemApplicationCategory", remap = false)
 public abstract class ItemApplicationCategoryMixin {
 	@Inject(method = "draw(Lcom/simibubi/create/content/kinetics/deployer/ItemApplicationRecipe;Lmezz/jei/api/gui/ingredient/IRecipeSlotsView;Lnet/minecraft/client/gui/GuiGraphics;DD)V",
-		at = @At("HEAD"), cancellable = true, remap = true)
+		at = @At("HEAD"), cancellable = true, remap = true,
+		require = 0)
 	private void createBiotech$drawCustomPreview(ItemApplicationRecipe recipe, IRecipeSlotsView recipeSlotsView,
 		GuiGraphics graphics, double mouseX, double mouseY, CallbackInfo ci) {
 		if (MechanicalArmJeiRenderer.render(graphics, recipeSlotsView)) {

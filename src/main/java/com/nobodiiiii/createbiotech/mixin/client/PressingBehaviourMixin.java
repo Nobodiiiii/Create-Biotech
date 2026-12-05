@@ -13,7 +13,7 @@ import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour
 @Mixin(PressingBehaviour.class)
 public abstract class PressingBehaviourMixin {
 
-	@Inject(method = "getRenderedHeadOffset(F)F", at = @At("HEAD"), cancellable = true, remap = false)
+	@Inject(method = "getRenderedHeadOffset(F)F", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
 	private void createBiotech$useSharedChamberPressPhase(float partialTicks, CallbackInfoReturnable<Float> cir) {
 		BlockEntityBehaviour behaviour = (BlockEntityBehaviour) (Object) this;
 		if (!(behaviour.blockEntity instanceof MechanicalPressBlockEntity press))

@@ -21,7 +21,8 @@ import net.minecraft.world.phys.Vec3;
 public abstract class FlapStuffsMixin {
 
 	@Inject(method = "renderFlaps(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;Lnet/createmod/catnip/render/SuperByteBuffer;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/core/Direction;FFI)V",
-		at = @At("HEAD"))
+		at = @At("HEAD"),
+		require = 0)
 	private static void createBiotech$applySurfaceTilt(PoseStack ms, VertexConsumer vb, SuperByteBuffer flapBuffer,
 		Vec3 pivot, Direction funnelFacing, float flapness, float zOffset, int light, CallbackInfo ci) {
 		Direction outwardNormal = BeltSurfaceRenderScope.current();
@@ -32,7 +33,8 @@ public abstract class FlapStuffsMixin {
 	}
 
 	@Inject(method = "renderFlaps(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;Lnet/createmod/catnip/render/SuperByteBuffer;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/core/Direction;FFI)V",
-		at = @At("RETURN"))
+		at = @At("RETURN"),
+		require = 0)
 	private static void createBiotech$restoreSurfaceTilt(PoseStack ms, VertexConsumer vb, SuperByteBuffer flapBuffer,
 		Vec3 pivot, Direction funnelFacing, float flapness, float zOffset, int light, CallbackInfo ci) {
 		if (BeltSurfaceRenderScope.current() != null)
@@ -40,7 +42,8 @@ public abstract class FlapStuffsMixin {
 	}
 
 	@Inject(method = "commonTransform(Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;F)Lorg/joml/Matrix4f;",
-		at = @At("HEAD"), cancellable = true)
+		at = @At("HEAD"), cancellable = true,
+		require = 0)
 	private static void createBiotech$tiltedCommonTransform(BlockPos visualPosition, Direction side, float baseZOffset,
 		CallbackInfoReturnable<Matrix4f> cir) {
 		Direction outwardNormal = BeltSurfaceRenderScope.current();

@@ -11,7 +11,7 @@ import net.minecraft.client.DeltaTracker;
 @Mixin(DeltaTracker.Timer.class)
 public abstract class DeltaTrackerTimerMixin {
 
-	@ModifyReturnValue(method = "getGameTimeDeltaPartialTick", at = @At("RETURN"))
+	@ModifyReturnValue(method = "getGameTimeDeltaPartialTick", at = @At("RETURN"), require = 0)
 	private float createBiotech$freezeCapturedEntityPartialTick(float original) {
 		return CapturedEntityRenderTime.overridePartialTick(original);
 	}

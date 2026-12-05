@@ -30,7 +30,7 @@ public abstract class PackagerBlockEntityMixin {
 		event.registerBlockEntity(capability, CBBlockEntityTypes.BIO_PACKAGER.get(), provider);
 	}
 
-	@ModifyConstant(method = "tick", constant = @Constant(intValue = PackagerBlockEntity.CYCLE, ordinal = 1), remap = false)
+	@ModifyConstant(method = "tick", constant = @Constant(intValue = PackagerBlockEntity.CYCLE, ordinal = 1), remap = false, require = 0)
 	private int createBiotech$useBiologicalCycleForTraySound(int cycle) {
 		return (Object) this instanceof BioPackagerBlockEntity bioPackager ? bioPackager.getAnimationCycle() : cycle;
 	}

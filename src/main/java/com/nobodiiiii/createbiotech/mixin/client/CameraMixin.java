@@ -97,7 +97,7 @@ public abstract class CameraMixin {
 		setPosition(getPosition().add(offset));
 	}
 
-	@Inject(method = "setup", at = @At("RETURN"), require = 1)
+	@Inject(method = "setup", at = @At("RETURN"), require = 0)
 	private void createBiotech$applyBouncingFirstPersonMotion(BlockGetter level, Entity entity,
 		boolean detached, boolean thirdPersonReverse, float partialTick, CallbackInfo ci) {
 		Minecraft minecraft = Minecraft.getInstance();

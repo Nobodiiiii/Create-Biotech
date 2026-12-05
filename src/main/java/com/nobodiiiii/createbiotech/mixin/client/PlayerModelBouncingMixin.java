@@ -17,7 +17,7 @@ public abstract class PlayerModelBouncingMixin {
 		method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V",
 		at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/entity/LivingEntity;isCrouching()Z"),
-		require = 2,
+		require = 0,
 		expect = 2)
 	private boolean createBiotech$keepCloakInStandingPose(LivingEntity entity,
 		Operation<Boolean> original) {

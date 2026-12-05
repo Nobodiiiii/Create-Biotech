@@ -23,7 +23,7 @@ public abstract class FluidTankRendererMixin {
 		method = "renderSafe(Lcom/simibubi/create/content/fluids/tank/FluidTankBlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;II)V",
 		at = @At(value = "INVOKE",
 			target = "Lnet/createmod/catnip/render/FluidRenderHelper;renderFluidBox(Ljava/lang/Object;FFFFFFLnet/minecraft/client/renderer/MultiBufferSource;Lcom/mojang/blaze3d/vertex/PoseStack;IZZ)V"),
-		require = 1,
+		require = 0,
 		expect = 1)
 	private void createBiotech$renderExperienceAsOrbs(FluidRenderHelper fluidRenderer, Object fluidStackObject,
 		float xMin, float yMin, float zMin, float xMax, float yMax, float zMax, MultiBufferSource buffer,

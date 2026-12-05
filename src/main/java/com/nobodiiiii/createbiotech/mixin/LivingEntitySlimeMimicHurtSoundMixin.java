@@ -16,7 +16,7 @@ import net.minecraft.world.entity.monster.Slime;
 @Mixin(LivingEntity.class)
 public abstract class LivingEntitySlimeMimicHurtSoundMixin {
 
-	@Inject(method = "getHurtSound", at = @At("HEAD"), cancellable = true)
+	@Inject(method = "getHurtSound", at = @At("HEAD"), cancellable = true, require = 0)
 	private void createBiotech$useSlimeHurtSoundForSlimeMimics(DamageSource damageSource,
 		CallbackInfoReturnable<SoundEvent> cir) {
 		LivingEntity entity = (LivingEntity) (Object) this;
@@ -26,7 +26,7 @@ public abstract class LivingEntitySlimeMimicHurtSoundMixin {
 		cir.setReturnValue(isLargeSlimeVoice(entity) ? SoundEvents.SLIME_HURT : SoundEvents.SLIME_HURT_SMALL);
 	}
 
-	@Inject(method = "getDeathSound", at = @At("HEAD"), cancellable = true)
+	@Inject(method = "getDeathSound", at = @At("HEAD"), cancellable = true, require = 0)
 	private void createBiotech$useSlimeDeathSoundForSlimeMimics(CallbackInfoReturnable<SoundEvent> cir) {
 		LivingEntity entity = (LivingEntity) (Object) this;
 		if (!SlimeMimicHandler.isSlimeMimic(entity))

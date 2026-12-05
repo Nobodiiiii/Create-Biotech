@@ -16,14 +16,16 @@ import net.minecraft.client.renderer.MultiBufferSource;
 public abstract class FunnelRendererMixin {
 
 	@Inject(method = "renderSafe(Lcom/simibubi/create/content/logistics/funnel/FunnelBlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;II)V",
-		at = @At("HEAD"))
+		at = @At("HEAD"),
+		require = 0)
 	private void createBiotech$pushSurface(FunnelBlockEntity be, float partialTicks, PoseStack ms,
 		MultiBufferSource buffer, int light, int overlay, CallbackInfo ci) {
 		BeltSurfaceRenderScope.push(be.getBlockState());
 	}
 
 	@Inject(method = "renderSafe(Lcom/simibubi/create/content/logistics/funnel/FunnelBlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;II)V",
-		at = @At("RETURN"))
+		at = @At("RETURN"),
+		require = 0)
 	private void createBiotech$popSurface(FunnelBlockEntity be, float partialTicks, PoseStack ms,
 		MultiBufferSource buffer, int light, int overlay, CallbackInfo ci) {
 		BeltSurfaceRenderScope.pop();

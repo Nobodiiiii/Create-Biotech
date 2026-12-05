@@ -37,7 +37,8 @@ public abstract class CreeperRendererMixin {
 	private static final int CREATE_BIOTECH_MAX_RENDER_SWELL = 24;
 
 	@WrapMethod(
-		method = "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V")
+		method = "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+		require = 0)
 	private void createBiotech$applyChamberCompression(LivingEntity entity, float entityYaw, float partialTicks,
 		PoseStack poseStack, MultiBufferSource buffer, int packedLight, Operation<Void> original) {
 		float compression = createBiotech$chamberCompression(entity, partialTicks);

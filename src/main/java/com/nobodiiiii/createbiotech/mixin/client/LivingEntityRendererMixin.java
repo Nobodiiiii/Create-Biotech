@@ -31,7 +31,7 @@ public abstract class LivingEntityRendererMixin {
 		at = @At(value = "INVOKE",
 			target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V",
 			shift = At.Shift.AFTER),
-		require = 1,
+		require = 0,
 		expect = 1)
 	private void createBiotech$applyBouncingEffect(LivingEntity entity, float entityYaw, float partialTick,
 		PoseStack poseStack, MultiBufferSource buffer, int packedLight, CallbackInfo ci) {
@@ -48,7 +48,8 @@ public abstract class LivingEntityRendererMixin {
 	}
 
 	@WrapMethod(
-		method = "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V")
+		method = "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+		require = 0)
 	private void createBiotech$applyBioPackagerReleaseAnimation(LivingEntity entity, float entityYaw,
 		float partialTick, PoseStack poseStack, MultiBufferSource buffer, int packedLight, Operation<Void> original) {
 		float progress = BioPackagerReleaseAnimationHandler.getProgress(entity, partialTick);
@@ -74,7 +75,7 @@ public abstract class LivingEntityRendererMixin {
 			target = "Lcom/mojang/blaze3d/vertex/PoseStack;scale(FFF)V",
 			ordinal = 0,
 			shift = At.Shift.AFTER),
-		require = 1,
+		require = 0,
 		expect = 1)
 	private void createBiotech$applyButterRotation(LivingEntity entity, float entityYaw, float partialTick,
 		PoseStack poseStack, MultiBufferSource buffer, int packedLight, CallbackInfo ci) {
