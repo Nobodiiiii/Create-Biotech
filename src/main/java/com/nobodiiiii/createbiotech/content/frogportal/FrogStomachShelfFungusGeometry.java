@@ -22,10 +22,15 @@ final class FrogStomachShelfFungusGeometry {
 		Random random = new Random(mixSeed(seed));
 		int longRadius = 3 + random.nextInt(4);
 		int outwardRadius = 3 + random.nextInt(longRadius - 2);
-		List<Cell> cells = new ArrayList<>();
+		return create(longRadius, outwardRadius, false);
+	}
 
+	static Structure create(int longRadius, int outwardRadius, boolean crown) {
+		List<Cell> cells = new ArrayList<>();
 		addHalfEllipse(cells, longRadius, outwardRadius, 0, Part.CAP);
 		addHalfEllipse(cells, longRadius - 1, outwardRadius - 1, -1, Part.GILLS);
+		if (crown)
+			addHalfEllipse(cells, Math.max(1, longRadius / 2), Math.max(1, outwardRadius / 2), 1, Part.CAP);
 		return new Structure(List.copyOf(cells), longRadius, outwardRadius);
 	}
 

@@ -35,6 +35,64 @@ final class FrogStomachFungusGeometry {
 		return create(seed, 5, 6);
 	}
 
+	/** A bank-grown umbrella with a flared base, a bent stem and a raised inner canopy. */
+	static List<Cell> createWild(long seed, int height, double radiusX, double radiusZ,
+		double leanX, double leanZ, boolean buttress, int lights) {
+		Random random = new Random(mixSeed(seed));
+		Map<LocalPos, Part> parts = new LinkedHashMap<>();
+		if (buttress) {
+			int rootHeight = Math.clamp(height / 3, 2, 6);
+			addOppositeBasePair(parts, true, rootHeight);
+			addOppositeBasePair(parts, false, Math.max(2, rootHeight - 1));
+		}
+		int topX = 0;
+		int topZ = 0;
+		for (int y = 0; y <= height; y++) {
+			double bend = Math.pow(y / (double) height, 1.4d);
+			int x = (int) Math.round(leanX * bend);
+			int z = (int) Math.round(leanZ * bend);
+			if (topX != x || topZ != z) {
+				put(parts, x, y - 1, topZ, Part.STEM);
+				put(parts, x, y - 1, z, Part.STEM);
+			}
+			put(parts, x, y, z, Part.STEM);
+			topX = x;
+			topZ = z;
+		}
+
+		double wave = random.nextDouble(0.0d, Math.PI * 2.0d);
+		double ripple = random.nextDouble(0.0d, Math.PI * 2.0d);
+		double dome = Math.clamp(radiusX * 0.36d, 1.55d, 4.0d);
+		int extentX = (int) Math.ceil(radiusX * 1.15d);
+		int extentZ = (int) Math.ceil(radiusZ * 1.15d);
+		List<LocalPos> lightCandidates = new ArrayList<>();
+		for (int dx = -extentX; dx <= extentX; dx++)
+			for (int dz = -extentZ; dz <= extentZ; dz++) {
+				double angle = Math.atan2(dz, dx);
+				double rim = 1.0d + 0.09d * Math.sin(angle * 3.0d + wave) + 0.05d * Math.cos(angle * 5.0d + ripple);
+				double radius = Math.hypot(dx / radiusX, dz / radiusZ) / rim;
+				if (radius > 1.0d)
+					continue;
+				int x = topX + dx;
+				int z = topZ + dz;
+				int roof = height + (int) Math.round((1.0d - radius * radius) * dome);
+				int underside = radius > 0.78d ? height - 1 : roof - 1;
+				for (int y = underside; y <= roof; y++)
+					parts.putIfAbsent(new LocalPos(x, y, z), Part.CAP);
+				if (radius > 0.78d)
+					continue;
+				LocalPos gills = new LocalPos(x, underside - 1, z);
+				if (parts.putIfAbsent(gills, Part.GILLS) == null && radius >= 0.30d)
+					lightCandidates.add(gills);
+			}
+
+		for (int i = 0; i < lights && !lightCandidates.isEmpty(); i++)
+			parts.put(lightCandidates.remove(random.nextInt(lightCandidates.size())), Part.FROGLIGHT);
+		List<Cell> cells = new ArrayList<>(parts.size());
+		parts.forEach((pos, part) -> cells.add(new Cell(pos.first(), pos.forward(), pos.second(), part)));
+		return cells;
+	}
+
 	private static Structure create(long seed, int minimumRadius, int maximumRadius) {
 		Random random = new Random(mixSeed(seed));
 		int firstRadius = minimumRadius + random.nextInt(maximumRadius - minimumRadius + 1);

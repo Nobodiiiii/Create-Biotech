@@ -2,10 +2,29 @@ package com.nobodiiiii.createbiotech.content.frogportal;
 
 import java.util.Random;
 
-/** Pure local-space geometry; each cell gives a solid rib's inward depth from the wall shell. */
+/** Pure local-space geometry for muscular folds. */
 final class FrogStomachFoldGeometry {
 
 	private FrogStomachFoldGeometry() {}
+
+	static Arch[] arches(int width, long seed) {
+		Random random = new Random(seed);
+		int count = Math.clamp((width + 6) / 12, 3, 5);
+		Arch[] arches = new Arch[count];
+		double spacing = 39.0d / count;
+		for (int i = 0; i < count; i++)
+			arches[i] = new Arch(6.2d + (i + 0.5d) * spacing + random.nextDouble(-0.9d, 0.9d),
+				random.nextDouble(0.0d, 2.0d * Math.PI), random.nextDouble(0.93d, 1.12d));
+		return arches;
+	}
+
+	record Arch(double z, double phase, double width) {
+		double strength(double referenceZ, double sweep) {
+			double distance = Math.abs(referenceZ - z - sweep) / width;
+			double t = Math.clamp((distance - 0.45d) / 2.85d, 0.0d, 1.0d);
+			return 1.0d - t * t * (3.0d - 2.0d * t);
+		}
+	}
 
 	static int[][] wallDepths(int width, int height, long seed) {
 		int[][] depths = new int[width][height];

@@ -35,9 +35,9 @@ public final class FrogStomachSpace {
 	/** Y of the room's floor shell. */
 	private static final int BASE_Y = 0;
 	private static final int PORTAL_SECTION_SIZE = 16;
-	private static final int PORTAL_SIZE = 4;
+	static final int PORTAL_SIZE = 4;
 	private static final int PORTAL_SECTION_PADDING = (PORTAL_SECTION_SIZE - PORTAL_SIZE) / 2;
-	private static final int PORTAL_CLEARANCE_DEPTH = 5;
+	static final int PORTAL_CLEARANCE_DEPTH = 5;
 	private static final int MIN_INITIAL_SLIMES = 3;
 	private static final int INITIAL_SLIME_VARIATION = 3;
 	private static final double MOUTH_ENTRY_SPEED = 0.5d;
@@ -69,19 +69,20 @@ public final class FrogStomachSpace {
 
 	/** Bottom-left block of the 4x4 tail exit, centred in the lower 16x16 wall section. */
 	public static BlockPos tailPortalPos(long index) {
-		BlockPos o = origin(index);
-		int width = width();
-		return new BlockPos(portalSectionX(o, width), o.getY() + PORTAL_SECTION_PADDING,
-			o.getZ() + width - 2);
+		return portalPos(origin(index), width(), height(), PortalType.TAIL);
 	}
 
 	/** Bottom-left block of the 4x4 mouth entrance, centred in the upper 16x16 wall section. */
 	public static BlockPos mouthPortalPos(long index) {
-		BlockPos o = origin(index);
-		int width = width();
-		return new BlockPos(portalSectionX(o, width),
-			o.getY() + height() - PORTAL_SECTION_SIZE + PORTAL_SECTION_PADDING,
-			o.getZ() + 1);
+		return portalPos(origin(index), width(), height(), PortalType.MOUTH);
+	}
+
+	static BlockPos portalPos(BlockPos origin, int width, int height, PortalType type) {
+		int x = portalSectionX(origin, width);
+		return type == PortalType.MOUTH
+			? new BlockPos(x, origin.getY() + height - PORTAL_SECTION_SIZE + PORTAL_SECTION_PADDING,
+				origin.getZ() + 1)
+			: new BlockPos(x, origin.getY() + PORTAL_SECTION_PADDING, origin.getZ() + width - 2);
 	}
 
 	/** Exact centre of the mouth portal, used by everything entering through the Giant Frog's mouth. */
@@ -212,9 +213,8 @@ public final class FrogStomachSpace {
 		int height, boolean ecologySurfaceOnly) {
 		List<BlockPos> positions = new ArrayList<>();
 		BlockPos.MutableBlockPos spawnPos = new BlockPos.MutableBlockPos();
-		int maxSpawnY = Math.min(origin.getY() + height - 2,
-			origin.getY() + FrogStomachEcology.MAX_FLOOR_SURFACE_OFFSET
-				+ FrogStomachEcology.MAX_SECRETION_GROWTH_DEPTH + 1);
+		int maxSpawnY = origin.getY() + Math.min(height - 2,
+			FrogStomachTerrain.maximumFloorY(width, height) + FrogStomachEcology.MAX_MOUND_HEIGHT + 1);
 		for (int x = origin.getX() + 1; x < origin.getX() + width - 1; x++)
 			for (int z = origin.getZ() + 1; z < origin.getZ() + width - 1; z++)
 				for (int y = origin.getY() + 1; y <= maxSpawnY; y++) {
@@ -222,7 +222,9 @@ public final class FrogStomachSpace {
 					BlockState support = level.getBlockState(spawnPos.below());
 					boolean validSupport = ecologySurfaceOnly
 						? support.is(CBBlocks.FROG_STOMACH_SECRETION.get())
-						: support.is(CBBlocks.FROG_STOMACH_WALL.get());
+						: support.is(CBBlocks.FROG_STOMACH_WALL.get())
+							|| support.is(CBBlocks.FROG_STOMACH_MUCOSA.get())
+							|| support.is(CBBlocks.FROG_STOMACH_FOLD.get());
 					if (validSupport && level.getBlockState(spawnPos).isAir()
 						&& level.getBlockState(spawnPos.above()).isAir())
 						positions.add(spawnPos.immutable());
