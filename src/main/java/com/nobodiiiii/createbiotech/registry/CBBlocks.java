@@ -432,11 +432,6 @@ public class CBBlocks {
 			() -> new Block(Block.Properties.ofFullCopy(Blocks.NETHER_WART_BLOCK)
 				.noLootTable()));
 
-	public static final DeferredHolder<Block, Block> FROG_STOMACH_FUNGUS_GILLS =
-		BLOCKS.register("frog_stomach_fungus_gills",
-			() -> new Block(Block.Properties.ofFullCopy(Blocks.MUSHROOM_STEM)
-				.noLootTable()));
-
 	// Slime-like secretion that absorbs slime experience and spreads across supported surfaces.
 	// Honey's inset collision shape is not a valid ON_GROUND spawn surface, so permit slimes explicitly.
 	public static final DeferredHolder<Block, FrogStomachSecretionBlock> FROG_STOMACH_SECRETION =

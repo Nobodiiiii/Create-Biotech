@@ -3,7 +3,7 @@
     {
       "item": "create_biotech:frog_stomach_mucosa",
       "min": 0,
-      "max": 40
+      "max": 58
     },
     {
       "item": "create_biotech:frog_stomach_fold",
@@ -24,11 +24,6 @@
       "item": "create_biotech:frog_stomach_fungus_cap",
       "min": 0,
       "max": 24
-    },
-    {
-      "item": "create_biotech:frog_stomach_fungus_gills",
-      "min": 0,
-      "max": 18
     },
     {
       "item": "create_biotech:frog_stomach_secretion",

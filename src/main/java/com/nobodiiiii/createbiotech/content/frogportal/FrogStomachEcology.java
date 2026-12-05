@@ -1,12 +1,15 @@
 package com.nobodiiiii.createbiotech.content.frogportal;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachTerrain.Cell;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
 
 import net.minecraft.Util;
@@ -28,6 +31,7 @@ final class FrogStomachEcology {
 	static final int MAX_MOUND_HEIGHT = 4;
 	private static final long ROOM_SEED_SALT = 0x6A09E667F3BCC909L;
 	private static final int EMBEDDED_CONTENT_CHANCE = 40;
+	private static final Direction[] FACES = Direction.values();
 	private static final Direction[] WALL_NORMALS = {Direction.EAST, Direction.WEST, Direction.SOUTH, Direction.NORTH};
 	private static final BlockState[] FROGLIGHTS = {
 		Blocks.OCHRE_FROGLIGHT.defaultBlockState(),
@@ -61,7 +65,8 @@ final class FrogStomachEcology {
 		room.generateTerrain();
 		RandomSource fungiRandom = RandomSource.create(random.nextLong());
 		RandomSource secretionRandom = RandomSource.create(random.nextLong());
-		room.placePyloricLamps(secretionRandom);
+		// Fixed landmarks and mature fungi get their full footprints before smaller decorations.
+		room.placePyloricLamps(secretionRandom.fork());
 		room.generateFungi(fungiRandom);
 		room.generateSecretion(secretionRandom);
 		room.generateVines(RandomSource.create(random.nextLong()));
@@ -87,7 +92,7 @@ final class FrogStomachEcology {
 						case WATER -> water;
 						case SPRING_WATER -> {
 							waterfallSources.add(origin.offset(x, y, z));
-							yield null;
+							yield water;
 						}
 					};
 					if (state != null)
@@ -98,11 +103,9 @@ final class FrogStomachEcology {
 	}
 
 	private void startWaterfall() {
-		// Both basins and the spillway are in place before fluid ticks start the stream.
-		for (BlockPos source : waterfallSources) {
-			level.setBlock(source, Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
+		// The spring and basins are part of the terrain. Start flow after the room is assembled.
+		for (BlockPos source : waterfallSources)
 			level.scheduleTick(source, Fluids.WATER, 0);
-		}
 	}
 
 	private void generateFungi(RandomSource random) {
@@ -152,28 +155,27 @@ final class FrogStomachEcology {
 	}
 
 	private void addFungusSite(List<FungusSite> sites, @Nullable BlockPos support, Direction direction) {
-		if (support == null)
+		if (support == null || !hasRoomForFungusFoot(support, direction))
 			return;
-		BlockPos root = support.relative(direction);
-		if (fungusSpaceFree(root))
-			sites.add(new FungusSite(root, direction));
+		// Every arm of the five-block base sits on the same terrain plane.
+		for (Direction side : FACES)
+			if (side.getAxis() != direction.getAxis() && !hasRoomForFungusFoot(support.relative(side), direction))
+				return;
+		sites.add(new FungusSite(support.relative(direction), direction));
+	}
+
+	private boolean hasRoomForFungusFoot(BlockPos support, Direction direction) {
+		return terrain.inside(support.getX(), support.getY(), support.getZ()) && terrainCell(support).isLining()
+			&& free(support.relative(direction));
 	}
 
 	private boolean placeMatureFungus(List<FungusSite> sites, FrogStomachFungusGeometry.Structure shape,
 		RandomSource random) {
 		for (FungusSite site : sites)
-			if (fungusSpaceFree(site.root()) && FrogStomachFungusBlock.grow(level, random, origin.offset(site.root()),
-				site.direction(), shape, pos -> canGrowFungus(pos.subtract(origin))))
+			if (free(site.root()) && FrogStomachFungusBlock.grow(level, random, origin.offset(site.root()),
+				site.direction(), shape, pos -> canDecorate(pos.subtract(origin))))
 				return true;
 		return false;
-	}
-
-	private boolean fungusSpaceFree(BlockPos pos) {
-		return canGrowFungus(pos) && get(pos).isAir();
-	}
-
-	private boolean canGrowFungus(BlockPos pos) {
-		return terrain.canGrowFungus(pos.getX(), pos.getY(), pos.getZ());
 	}
 
 	private void generateSecretion(RandomSource random) {
@@ -217,20 +219,29 @@ final class FrogStomachEcology {
 		int depth = Math.clamp(terrain.y(3), 2, MAX_MOUND_HEIGHT);
 		int left = round(terrain.centerX - spread);
 		int right = round(terrain.centerX + spread);
+		int lateralRange = Math.max(1, terrain.z(2));
 		for (int offset = 0; offset <= Math.max(2, terrain.z(7)); offset++) {
 			int z = terrain.z(42) - offset;
-			List<BlockPos> west = gelShape(left, z, Direction.UP, radius, depth, random);
-			List<BlockPos> east = gelShape(right, z, Direction.UP, radius, depth, random);
-			BlockPos westCore = closePyloricCore(west, left, z);
-			BlockPos eastCore = closePyloricCore(east, right, z);
-			if (westCore == null || eastCore == null)
-				continue;
-			west.forEach(pos -> set(pos, secretion));
-			east.forEach(pos -> set(pos, secretion));
-			set(westCore, froglight(random));
-			set(eastCore, froglight(random));
-			return;
+			for (int shift = 0; shift <= lateralRange; shift++)
+				if (placePyloricLampPair(left - shift, right + shift, z, radius, depth, random))
+					return;
 		}
+	}
+
+	private boolean placePyloricLampPair(int left, int right, int z, double radius, int depth, RandomSource random) {
+		List<BlockPos> west = gelShape(left, z, Direction.UP, radius, depth, random);
+		List<BlockPos> east = gelShape(right, z, Direction.UP, radius, depth, random);
+		if (west.isEmpty() || east.isEmpty())
+			return false;
+		BlockPos westCore = closePyloricCore(west, left, z);
+		BlockPos eastCore = closePyloricCore(east, right, z);
+		if (westCore == null || eastCore == null || !Collections.disjoint(west, east))
+			return false;
+		west.forEach(pos -> set(pos, secretion));
+		east.forEach(pos -> set(pos, secretion));
+		set(westCore, froglight(random));
+		set(eastCore, froglight(random));
+		return true;
 	}
 
 	@Nullable
@@ -242,7 +253,7 @@ final class FrogStomachEcology {
 		if (!mound.contains(core))
 			mound.add(core);
 		// A stepped bank can leave a gap in the cone. Close the lamp pocket on that side.
-		for (Direction face : Direction.values()) {
+		for (Direction face : FACES) {
 			BlockPos side = core.relative(face);
 			if (mound.contains(side) || (face != Direction.UP && isLining(get(side))))
 				continue;
@@ -266,18 +277,40 @@ final class FrogStomachEcology {
 				int px = x + dx;
 				int pz = z + dz;
 				BlockPos anchor = normal == Direction.UP ? floorAnchor(px, pz) : ceilingAnchor(px, pz);
-				if (anchor == null || normal == Direction.UP && terrain.wet(px, pz))
+				if (normal == Direction.UP && terrain.wet(px, pz))
 					continue;
+				if (anchor == null)
+					return List.of();
 				for (int step = 1; step <= length; step++) {
 					BlockPos pos = anchor.relative(normal, step);
 					double taper = (step - 1.0d) / length * (normal == Direction.UP ? 0.57d : 0.83d);
-					if (distance > radius * (1.0d - taper) + wobble || !free(pos)
-						|| normal == Direction.UP && terrain.walkwayWeight(px, pz) >= 0.65d)
+					if (distance > radius * (1.0d - taper) + wobble)
 						break;
+					if (!free(pos) || normal == Direction.UP && terrain.walkwayWeight(px, pz) >= 0.65d)
+						return List.of();
 					cells.add(pos);
 				}
 			}
-		return cells;
+		return connected(cells) ? cells : List.of();
+	}
+
+	private static boolean connected(List<BlockPos> cells) {
+		if (cells.isEmpty())
+			return false;
+		Set<BlockPos> remaining = new HashSet<>(cells);
+		ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+		BlockPos first = cells.getFirst();
+		queue.add(first);
+		remaining.remove(first);
+		while (!queue.isEmpty()) {
+			BlockPos pos = queue.removeFirst();
+			for (Direction face : FACES) {
+				BlockPos neighbour = pos.relative(face);
+				if (remaining.remove(neighbour))
+					queue.add(neighbour);
+			}
+		}
+		return remaining.isEmpty();
 	}
 
 	private void placeGel(List<BlockPos> cells, boolean embedCore, RandomSource random) {
@@ -301,7 +334,7 @@ final class FrogStomachEcology {
 		List<BlockPos> enclosed = new ArrayList<>();
 		for (BlockPos pos : cells) {
 			boolean surrounded = true;
-			for (Direction direction : Direction.values()) {
+			for (Direction direction : FACES) {
 				BlockPos neighbour = pos.relative(direction);
 				if (gel.contains(neighbour))
 					continue;
@@ -338,7 +371,7 @@ final class FrogStomachEcology {
 			while (space <= length) {
 				BlockPos next = anchor.below(space + 1);
 				if (next.getY() <= Math.max(terrain.waterY, terrain.floorY(x, z)) + 3
-					|| (inSightline(next) && z <= terrain.z(14)) || !free(next))
+					|| (inSightline(next) && z <= terrain.z(14)) || !canDecorate(next) || terrainCell(next) != Cell.AIR)
 					break;
 				space++;
 			}
@@ -346,6 +379,8 @@ final class FrogStomachEcology {
 				continue;
 			boolean lamp = space >= 3 && random.nextFloat() < 0.25f;
 			int actualLength = Math.min(length, space - (lamp ? 1 : 0));
+			if (!clearBelow(anchor, actualLength + (lamp ? 1 : 0)))
+				continue;
 			float berries = 0.34f + random.nextFloat() * 0.30f;
 			for (int i = 1; i <= actualLength; i++) {
 				boolean tip = i == actualLength;
@@ -356,6 +391,13 @@ final class FrogStomachEcology {
 				set(anchor.below(actualLength + 1), froglight(random));
 			anchors.add(anchor);
 		}
+	}
+
+	private boolean clearBelow(BlockPos anchor, int length) {
+		for (int i = 1; i <= length; i++)
+			if (!get(anchor.below(i)).isAir())
+				return false;
+		return true;
 	}
 
 	private void generateSprouts(RandomSource random) {
@@ -390,11 +432,13 @@ final class FrogStomachEcology {
 		if (!terrain.inside(x, 1, z))
 			return null;
 		BlockPos floor = new BlockPos(x, terrain.floorY(x, z), z);
-		return isLining(get(floor)) ? floor : null;
+		return terrainCell(floor).isLining() ? floor : null;
 	}
 
 	@Nullable
 	private BlockPos ceilingAnchor(int x, int z) {
+		if (!terrain.inside(x, 1, z))
+			return null;
 		return liningAnchor(new BlockPos(x, terrain.top, z), Direction.DOWN, terrain.top / 2);
 	}
 
@@ -417,9 +461,9 @@ final class FrogStomachEcology {
 		BlockPos anchor = start;
 		for (int i = 0; i < limit; i++) {
 			BlockPos next = anchor.relative(normal);
-			BlockState state = get(next);
-			if (!isLining(state))
-				return state.isAir() ? anchor : null;
+			Cell cell = terrainCell(next);
+			if (!cell.isLining())
+				return cell == Cell.AIR ? anchor : null;
 			anchor = next;
 		}
 		return null;
@@ -431,6 +475,10 @@ final class FrogStomachEcology {
 
 	private boolean canDecorate(BlockPos pos) {
 		return terrain.canDecorate(pos.getX(), pos.getY(), pos.getZ());
+	}
+
+	private Cell terrainCell(BlockPos pos) {
+		return terrain.cell(pos.getX(), pos.getY(), pos.getZ());
 	}
 
 	private boolean free(BlockPos pos) {

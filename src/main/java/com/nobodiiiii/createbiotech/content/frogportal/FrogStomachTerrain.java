@@ -12,7 +12,11 @@ import net.minecraft.world.level.levelgen.synth.SimplexNoise;
 final class FrogStomachTerrain {
 
 	enum Cell {
-		AIR, MUCOSA, FOLD_Y, FOLD_X, WATER, SPRING_WATER
+		AIR, MUCOSA, FOLD_Y, FOLD_X, WATER, SPRING_WATER;
+
+		boolean isLining() {
+			return this == MUCOSA || this == FOLD_Y || this == FOLD_X;
+		}
 	}
 
 	private static final Cell[] CELL_TYPES = Cell.values();
@@ -27,6 +31,7 @@ final class FrogStomachTerrain {
 	private final double verticalScale;
 	private final BlockPos mouth;
 	private final BlockPos tail;
+	private final double portalArchLength;
 	private final boolean waterfallOnWest;
 	private final int fallStart;
 	private final int fallEnd;
@@ -52,6 +57,7 @@ final class FrogStomachTerrain {
 		verticalScale = top / 31.0d;
 		mouth = FrogStomachSpace.portalPos(BlockPos.ZERO, width, height, PortalType.MOUTH);
 		tail = FrogStomachSpace.portalPos(BlockPos.ZERO, width, height, PortalType.TAIL);
+		portalArchLength = Math.max(FrogStomachSpace.PORTAL_CLEARANCE_DEPTH + 1, horizontal(7.5d));
 		centerX = mouth.getX() + (FrogStomachSpace.PORTAL_SIZE - 1) / 2.0d;
 		waterY = waterLevel(width, height);
 		int exitFloor = tail.getY() - 2;
@@ -286,10 +292,13 @@ final class FrogStomachTerrain {
 		if (!withFolds)
 			return field >= 0.972d ? Cell.MUCOSA : Cell.AIR;
 
+		// Leave mucosa between the ribs and the tail arch after both profiles are thickened.
+		double ribWeight = smoothstep(0.0d, horizontal(2.0d), tail.getZ() - z - portalArchLength - 1.0d);
 		double muscle = 0.0d;
-		for (int i = 0; i < arches.length; i++)
-			muscle = Math.max(muscle, arches[i].strength(sz, archBends[y][i] + column.archBow()));
-		double ribs = muscle * (0.070d + 0.075d * smoothstep(0.20d, 0.82d, column.sideRadius()));
+		if (ribWeight > 0.0d)
+			for (int i = 0; i < arches.length; i++)
+				muscle = Math.max(muscle, arches[i].strength(sz, archBends[y][i] + column.archBow()));
+		double ribs = muscle * ribWeight * (0.070d + 0.075d * smoothstep(0.20d, 0.82d, column.sideRadius()));
 		double throat = portalArch(x, y, z - mouth.getZ(), mouth, 0.17d);
 		double pylorus = portalArch(x, y, tail.getZ() - z, tail, 0.20d);
 		double crest = Math.max(ribs, Math.max(throat, pylorus));
@@ -305,17 +314,16 @@ final class FrogStomachTerrain {
 	}
 
 	private double portalArch(int x, int y, int depth, BlockPos portal, double strength) {
-		double length = Math.max(FrogStomachSpace.PORTAL_CLEARANCE_DEPTH + 1, horizontal(7.5d));
-		if (depth < 0 || depth > length)
+		if (depth < 0 || depth > portalArchLength)
 			return 0.0d;
 		double radius = Math.clamp(horizontal(5.7d), 4.0d, 10.0d);
 		double portalCy = portal.getY() + (FrogStomachSpace.PORTAL_SIZE - 1) / 2.0d;
 		double ring = Math.hypot((x - centerX) / radius,
 			(y - portalCy) / Math.clamp(4.9d * verticalScale, 3.4d, 8.0d));
 		double main = Math.max(0.0d, 1.0d - Math.abs(ring - 1.10d) / 0.45d)
-			* (1.0d - smoothstep(0.5d, length, depth));
+			* (1.0d - smoothstep(0.5d, portalArchLength, depth));
 		double outer = Math.max(0.0d, 1.0d - Math.abs(ring - 1.43d) / 0.24d)
-			* (1.0d - smoothstep(0.0d, length * 0.65d, depth)) * 0.82d;
+			* (1.0d - smoothstep(0.0d, portalArchLength * 0.65d, depth)) * 0.82d;
 		return Math.max(main, outer) * strength;
 	}
 
@@ -345,13 +353,6 @@ final class FrogStomachTerrain {
 
 	boolean canDecorate(int x, int y, int z) {
 		return inside(x, y, z) && !protectedAir(x, y, z) && !nearWaterfall(x, y, z);
-	}
-
-	boolean canGrowFungus(int x, int y, int z) {
-		if (!inside(x, y, z) || protectedAir(x, y, z))
-			return false;
-		FallColumn fall = columns[x][z].fall();
-		return fall == null || !fall.channel() || y > springY + 1;
 	}
 
 	boolean inside(int x, int y, int z) {

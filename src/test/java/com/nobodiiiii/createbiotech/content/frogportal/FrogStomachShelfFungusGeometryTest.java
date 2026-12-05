@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class FrogStomachShelfFungusGeometryTest {
 
 	@Test
-	void shelfFungiAreStandardWallAttachedHalfEllipsesWithInsetGills() {
+	void shelfFungiAreStandardWallAttachedHalfEllipsesWithInsetMucosa() {
 		for (long seed = 0; seed < 256; seed++) {
 			FrogStomachShelfFungusGeometry.Structure fungus =
 				FrogStomachShelfFungusGeometry.create(seed);
@@ -24,8 +24,8 @@ class FrogStomachShelfFungusGeometryTest {
 			Map<Position, FrogStomachShelfFungusGeometry.Part> parts = new HashMap<>();
 			int maximumCapAlong = 0;
 			int maximumCapOutward = 0;
-			int maximumGillAlong = 0;
-			int maximumGillOutward = 0;
+			int maximumMucosaAlong = 0;
+			int maximumMucosaOutward = 0;
 			for (FrogStomachShelfFungusGeometry.Cell cell : fungus.cells()) {
 				assertTrue(cell.outward() >= 0, "A shelf fungus must only grow away from its wall");
 				Position position = new Position(cell.alongWall(), cell.outward(), cell.vertical());
@@ -36,24 +36,24 @@ class FrogStomachShelfFungusGeometryTest {
 					maximumCapOutward = Math.max(maximumCapOutward, cell.outward());
 				} else {
 					assertEquals(-1, cell.vertical());
-					maximumGillAlong = Math.max(maximumGillAlong, Math.abs(cell.alongWall()));
-					maximumGillOutward = Math.max(maximumGillOutward, cell.outward());
+					maximumMucosaAlong = Math.max(maximumMucosaAlong, Math.abs(cell.alongWall()));
+					maximumMucosaOutward = Math.max(maximumMucosaOutward, cell.outward());
 				}
 			}
 
 			assertEquals(fungus.longRadius(), maximumCapAlong);
 			assertEquals(fungus.outwardRadius(), maximumCapOutward);
-			assertEquals(fungus.longRadius() - 1, maximumGillAlong);
-			assertEquals(fungus.outwardRadius() - 1, maximumGillOutward);
+			assertEquals(fungus.longRadius() - 1, maximumMucosaAlong);
+			assertEquals(fungus.outwardRadius() - 1, maximumMucosaOutward);
 			assertStandardHalfEllipse(parts, fungus.longRadius(), fungus.outwardRadius(), 0,
 				FrogStomachShelfFungusGeometry.Part.CAP);
 			assertStandardHalfEllipse(parts, fungus.longRadius() - 1, fungus.outwardRadius() - 1, -1,
-				FrogStomachShelfFungusGeometry.Part.GILLS);
+				FrogStomachShelfFungusGeometry.Part.MUCOSA);
 			parts.forEach((position, part) -> {
-				if (part == FrogStomachShelfFungusGeometry.Part.GILLS)
+				if (part == FrogStomachShelfFungusGeometry.Part.MUCOSA)
 					assertEquals(FrogStomachShelfFungusGeometry.Part.CAP,
 						parts.get(new Position(position.alongWall(), position.outward(), 0)),
-						"Every gill must sit exactly one block below the cap");
+						"Every mucosa block must sit exactly one block below the cap");
 			});
 		}
 	}

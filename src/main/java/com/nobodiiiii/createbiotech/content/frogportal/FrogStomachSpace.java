@@ -173,11 +173,7 @@ public final class FrogStomachSpace {
 					}
 				}
 
-		if (generateEcology)
-			FrogStomachEcology.generate(level, index, o, width, height);
-
-		// Keep the full 6x6 framed area clear for five blocks in front, while preserving vines.
-		// The mouth field is installed again below after generated terrain is removed from its opening.
+		// Prepare both approaches before filling the room around them.
 		clearPortalAccess(level, index, PortalType.TAIL);
 		clearPortalAccess(level, index, PortalType.MOUTH);
 
@@ -190,8 +186,10 @@ public final class FrogStomachSpace {
 		if (level.getBlockState(legacyPortal).is(CBBlocks.FROG_DIGESTIVE_TRACT.get()))
 			level.setBlock(legacyPortal, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
 
-		if (generateEcology)
+		if (generateEcology) {
+			FrogStomachEcology.generate(level, index, o, width, height);
 			spawnInitialSlimes(level, o, width, height);
+		}
 	}
 
 	private static void spawnInitialSlimes(ServerLevel level, BlockPos origin, int width, int height) {

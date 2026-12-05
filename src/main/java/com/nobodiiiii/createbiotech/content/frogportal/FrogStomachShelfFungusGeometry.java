@@ -9,7 +9,7 @@ final class FrogStomachShelfFungusGeometry {
 
 	enum Part {
 		CAP,
-		GILLS
+		MUCOSA
 	}
 
 	record Cell(int alongWall, int outward, int vertical, Part part) {}
@@ -28,7 +28,7 @@ final class FrogStomachShelfFungusGeometry {
 	static Structure create(int longRadius, int outwardRadius, boolean crown) {
 		List<Cell> cells = new ArrayList<>();
 		addHalfEllipse(cells, longRadius, outwardRadius, 0, Part.CAP);
-		addHalfEllipse(cells, longRadius - 1, outwardRadius - 1, -1, Part.GILLS);
+		addHalfEllipse(cells, longRadius - 1, outwardRadius - 1, -1, Part.MUCOSA);
 		if (crown)
 			addHalfEllipse(cells, Math.max(1, longRadius / 2), Math.max(1, outwardRadius / 2), 1, Part.CAP);
 		return new Structure(List.copyOf(cells), longRadius, outwardRadius);

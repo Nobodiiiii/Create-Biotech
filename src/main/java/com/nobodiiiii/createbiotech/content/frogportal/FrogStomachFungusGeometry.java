@@ -13,7 +13,7 @@ final class FrogStomachFungusGeometry {
 
 	enum Part {
 		STEM,
-		GILLS,
+		MUCOSA,
 		CAP,
 		FROGLIGHT
 	}
@@ -83,7 +83,7 @@ final class FrogStomachFungusGeometry {
 
 		generateUmbrellaCap(parts, stemHeight, firstRadius, secondRadius, crownHeight);
 		List<LocalPos> lightCandidates = firstRadius >= 4 && secondRadius >= 4
-			? lineCapInteriorWithGills(parts, stemHeight)
+			? lineCapInterior(parts, stemHeight)
 			: new ArrayList<>();
 
 		int lightCount = Math.min(3, Math.max(1, (firstRadius + secondRadius) / 4));
@@ -129,7 +129,7 @@ final class FrogStomachFungusGeometry {
 		}
 	}
 
-	private static List<LocalPos> lineCapInteriorWithGills(Map<LocalPos, Part> parts, int stemHeight) {
+	private static List<LocalPos> lineCapInterior(Map<LocalPos, Part> parts, int stemHeight) {
 		List<LocalPos> exposedInnerFaces = new ArrayList<>();
 		List<LocalPos> capBlocks = parts.entrySet()
 			.stream()
@@ -143,7 +143,7 @@ final class FrogStomachFungusGeometry {
 			boolean centralCavity = Math.abs(inner.first()) + Math.abs(inner.second()) <= 1;
 			if (centralCavity || parts.containsKey(inner))
 				continue;
-			parts.put(inner, Part.GILLS);
+			parts.put(inner, Part.MUCOSA);
 			exposedInnerFaces.add(inner);
 		}
 		return exposedInnerFaces;

@@ -11,7 +11,8 @@ final class FrogStomachFoldGeometry {
 		Random random = new Random(seed);
 		int count = Math.clamp((width + 6) / 12, 3, 5);
 		Arch[] arches = new Arch[count];
-		double spacing = 39.0d / count;
+		// Leave more room between the last transverse fold and the exit.
+		double spacing = 34.0d / count;
 		for (int i = 0; i < count; i++)
 			arches[i] = new Arch(6.2d + (i + 0.5d) * spacing + random.nextDouble(-0.9d, 0.9d),
 				random.nextDouble(0.0d, 2.0d * Math.PI), random.nextDouble(0.93d, 1.12d));
