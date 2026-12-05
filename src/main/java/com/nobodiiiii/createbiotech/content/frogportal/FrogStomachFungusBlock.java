@@ -161,7 +161,8 @@ public class FrogStomachFungusBlock extends Block implements BonemealableBlock {
 		BlockState stem = CBBlocks.FROG_STOMACH_FUNGUS_STEM.get().defaultBlockState()
 			.setValue(BlockStateProperties.AXIS, growthDirection.getAxis());
 		BlockState mucosa = CBBlocks.FROG_STOMACH_MUCOSA.get().defaultBlockState();
-		BlockState cap = CBBlocks.FROG_STOMACH_FUNGUS_CAP.get().defaultBlockState();
+		BlockState cap = CBBlocks.FROG_STOMACH_FUNGUS_CAP.get().defaultBlockState()
+			.setValue(BlockStateProperties.AXIS, growthDirection.getAxis());
 		for (FrogStomachFungusGeometry.Cell cell : geometry.cells()) {
 			BlockState state = switch (cell.part()) {
 				case STEM -> stem;

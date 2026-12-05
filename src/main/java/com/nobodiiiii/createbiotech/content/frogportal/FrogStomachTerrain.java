@@ -32,12 +32,14 @@ final class FrogStomachTerrain {
 	private final BlockPos mouth;
 	private final BlockPos tail;
 	private final double portalArchLength;
+	private final double ribLimit;
 	private final boolean waterfallOnWest;
 	private final int fallStart;
 	private final int fallEnd;
 	private final int springY;
 	private final int springZ;
-	private final int springPoolSize;
+	private final int springOutlets;
+	private final int springJoinHeight;
 	private final double fallRadius;
 	private final double fallPhase;
 	private final double fallBedExponent;
@@ -58,6 +60,7 @@ final class FrogStomachTerrain {
 		mouth = FrogStomachSpace.portalPos(BlockPos.ZERO, width, height, PortalType.MOUTH);
 		tail = FrogStomachSpace.portalPos(BlockPos.ZERO, width, height, PortalType.TAIL);
 		portalArchLength = Math.max(FrogStomachSpace.PORTAL_CLEARANCE_DEPTH + 1, horizontal(7.5d));
+		ribLimit = tail.getZ() - portalArchLength - 1.0d;
 		centerX = mouth.getX() + (FrogStomachSpace.PORTAL_SIZE - 1) / 2.0d;
 		waterY = waterLevel(width, height);
 		int exitFloor = tail.getY() - 2;
@@ -66,12 +69,11 @@ final class FrogStomachTerrain {
 		int southBank = approachStart - dryRun;
 
 		waterfallOnWest = random.nextBoolean();
-		int summit = Math.max(2, z(Mth.lerp(random.nextDouble(), 4.6d, 6.1d)));
+		fallStart = Math.max(3, z(Mth.lerp(random.nextDouble(), 4.6d, 6.1d)));
 		springY = width >= 24 && height >= 21
 			? Math.clamp(y(Mth.lerp(random.nextDouble(), 16.3d, 18.2d)), waterY + 5,
 				Math.min(top - 5, waterY + Math.max(7, z(18))))
 			: 0;
-		springZ = z(Mth.lerp(random.nextDouble(), 17.0d, 20.2d));
 		fallRadius = Math.max(3.0d, horizontal(Mth.lerp(random.nextDouble(), 6.1d, 7.4d)));
 		fallPhase = random.nextDouble() * 2.0d * Math.PI;
 		fallBedExponent = Mth.lerp(random.nextDouble(), 1.35d, 1.65d);
@@ -86,10 +88,11 @@ final class FrogStomachTerrain {
 		terrainNoise = new SimplexNoise(random);
 		shoreNoise = new SimplexNoise(random);
 		liningNoise = new SimplexNoise(random);
-		arches = FrogStomachFoldGeometry.arches(width, random.nextLong());
-		springPoolSize = springY == 0 ? 0 : 1 + random.nextInt(9);
-		int poolDepth = (springPoolSize + 2) / 3;
-		fallStart = Math.max(summit, poolDepth + 1); // Leave room for the pool and its back rim.
+		arches = FrogStomachFoldGeometry.arches(Math.min(40.2d, (ribLimit - 0.5d) / scale + 1.0d), random.nextLong());
+		FrogStomachFoldGeometry.Arch middle = arches[arches.length / 2];
+		springZ = z(middle.z() + middle.bend(springY / verticalScale) + archBow(fallStart));
+		springOutlets = springY == 0 ? 0 : random.nextInt(1, 4);
+		springJoinHeight = Math.max(3, y(4));
 		fallEnd = springY == 0 ? fallStart
 			: fallStart + Math.min(Math.max(3, z(8)), (springY - waterY) * 3 / 2);
 
@@ -99,7 +102,7 @@ final class FrogStomachTerrain {
 			double referenceY = y / verticalScale;
 			domeHeight[y] = Math.pow(Math.max(0.0d, (referenceY - 14.5d) / 15.6d), 2.3d);
 			for (int i = 0; i < arches.length; i++)
-				archBends[y][i] = 1.6d * Math.sin((referenceY - 6.0d) * 0.14d + arches[i].phase());
+				archBends[y][i] = arches[i].bend(referenceY);
 		}
 
 		columns = new Column[width][width];
@@ -131,8 +134,8 @@ final class FrogStomachTerrain {
 				Column column = columns[x][z];
 				int floor = column.wet() ? waterY : column.floor();
 				for (int y = floor + 1; y < top; y++)
-					if (!nearWaterfall(x, y, z) && !protectedAir(x, y, z))
-						wallProfile[profileIndex(x, y, z)] = (byte) liningCell(x, y, z, true).ordinal();
+					if (!inWatercourse(column, y) && !protectedAir(x, y, z))
+						wallProfile[profileIndex(x, y, z)] = (byte) liningCell(x, y, z).ordinal();
 			}
 	}
 
@@ -190,17 +193,19 @@ final class FrogStomachTerrain {
 		double nx = Math.abs((x - edge / 2.0d) / horizontal(22.4d));
 		double nz = Math.abs((z - edge / 2.0d) / horizontal(22.4d));
 		double domeBase = Math.pow(Math.pow(nx, 3.4d) + Math.pow(nz, 3.4d), 2.6d / 3.4d);
-		return new Column(floor, wet && floor < waterY, fall, domeBase,
-			1.5d * Math.cos((x / scale - 23.5d) * 0.09d), nx);
+		return new Column(floor, wet && floor < waterY, fall, domeBase, archBow(x), nx);
 	}
 
 	private FallColumn waterfallColumn(int x, int z, int floor) {
 		if (springY == 0)
 			return null;
 		int inward = fromWaterSide(x);
-		if (inSpringPool(inward, z))
+		boolean outlet = inOutletRow(z);
+		if (inward == fallStart && outlet)
 			return new FallColumn(springY - 1, true);
-		if (onSpringPoolRim(inward, z))
+		if (inward == fallStart - 1 && outlet)
+			return new FallColumn(Math.max(floor, springY + 1), false);
+		if (inward == fallStart && (inOutletRow(z - 1) || inOutletRow(z + 1)))
 			return new FallColumn(Math.max(floor, springY), false);
 
 		double progress = Math.clamp((inward - fallStart) / (double) (fallEnd - fallStart), 0.0d, 1.0d);
@@ -213,7 +218,7 @@ final class FrogStomachTerrain {
 		double bell = Math.pow(Math.max(0.0d, 1.0d - (side / fallRadius) * (side / fallRadius)), 1.65d);
 		double valleyWidth = Math.max(0.9d, horizontal(1.15d + 1.0d * progress));
 		int bed = waterY - 1 + Mth.floor((springY - waterY) * Math.pow(1.0d - progress, fallBedExponent));
-		if (inward >= fallStart && side <= valleyWidth) {
+		if (inward > fallStart && (side <= valleyWidth || inward == fallStart + 1 && outlet)) {
 			// Every successive cross-section overlaps its neighbour and leads downhill into the bay.
 			return new FallColumn(bed < waterY ? Math.min(floor, bed) : bed, true);
 		}
@@ -226,39 +231,60 @@ final class FrogStomachTerrain {
 		return new FallColumn(Math.max(floor, slope), false);
 	}
 
-	private boolean inSpringPool(int inward, int z) {
-		int row = fallStart - inward;
-		int lateral = z - springZ;
-		// Fill rows from the outlet back, adding the centre of each row before its sides.
-		int offset = lateral == 0 ? 0 : lateral < 0 ? 1 : 2;
-		return row >= 0 && Math.abs(lateral) <= 1 && row * 3 + offset < springPoolSize;
+	private boolean inOutletRow(int z) {
+		int first = springZ - springOutlets / 2;
+		return z >= first && z < first + springOutlets;
 	}
 
-	private boolean onSpringPoolRim(int inward, int z) {
-		if (inward == fallStart + 1 && z == springZ)
+	private boolean inWatercourse(Column column, int y) {
+		return column.fall() != null && column.fall().channel() && y <= springY + 1;
+	}
+
+	private Cell waterfallFill(int y, int z) {
+		double height = (y - waterY) / (double) (springY - waterY);
+		double edge = smoothstep(0.0d, fallRadius, Math.abs(z - springZ));
+		double transition = 0.30d + 0.47d * edge
+			+ 0.10d * liningNoise.getValue(z / horizontal(3.0d), y / (verticalScale * 4.0d));
+		return height >= transition ? Cell.FOLD_Y : Cell.MUCOSA;
+	}
+
+	private boolean alongSpringJoin(int x, int y, int z, Column column) {
+		int rise = y - springY;
+		if (springY == 0 || rise < 1 || rise > springJoinHeight || fromWaterSide(x) > fallStart + z(4))
 			return false;
-		return inSpringPool(inward - 1, z) || inSpringPool(inward + 1, z)
-			|| inSpringPool(inward, z - 1) || inSpringPool(inward, z + 1);
+		int middle = arches.length / 2;
+		double progress = (rise - 1.0d) / (springJoinHeight - 1.0d);
+		double crest = horizontal(arches[middle].z() + archBends[y][middle] + column.archBow());
+		double outletCenter = springOutlets == 2 ? springZ - 0.5d : springZ;
+		double center = Mth.lerp(progress, outletCenter, crest);
+		double width = Math.max(1.15d, horizontal(Mth.lerp(progress, 2.1d, 1.35d)));
+		return Math.abs(z - center) <= width;
 	}
 
 	Cell cell(int x, int y, int z) {
 		Column column = columns[x][z];
 		if (protectedAir(x, y, z))
 			return Cell.AIR;
-		if (x == 1 || x == edge - 1 || z == 1 || z == edge - 1 || y == top - 1 || y <= column.floor())
+		if (x == 1 || x == edge - 1 || z == 1 || z == edge - 1 || y == top - 1)
 			return Cell.MUCOSA;
+		if (y <= column.floor())
+			return column.fall() != null && y > waterY ? waterfallFill(y, z) : Cell.MUCOSA;
 		if (y <= waterY && column.wet())
 			return Cell.WATER;
-		if (nearWaterfall(x, y, z)) {
-			if (y == springY && inSpringPool(fromWaterSide(x), z))
+		// Taper the blocks over the outlets into the wall along the same bend as the middle fold.
+		boolean springJoin = alongSpringJoin(x, y, z, column);
+		if (springJoin && fromWaterSide(x) <= fallStart)
+			return Cell.FOLD_Y;
+		if (inWatercourse(column, y)) {
+			if (y == springY && fromWaterSide(x) == fallStart && inOutletRow(z))
 				return Cell.SPRING_WATER;
-			return column.fall().channel() && y <= springY + 1 ? Cell.AIR : liningCell(x, y, z, false);
+			return Cell.AIR;
 		}
 
 		// Back the original wall and fold profile with mucosa. Move its exposed surface one block
 		// into the cavity, using the fold material where a crest reaches the new surface.
 		if (wallProfile[profileIndex(x, y, z)] != Cell.AIR.ordinal())
-			return Cell.MUCOSA;
+			return springJoin ? Cell.FOLD_Y : Cell.MUCOSA;
 		Cell lining = Cell.AIR;
 		for (Direction face : FACES) {
 			Cell neighbour = CELL_TYPES[wallProfile[profileIndex(x + face.getStepX(), y + face.getStepY(),
@@ -268,14 +294,14 @@ final class FrogStomachTerrain {
 			if (neighbour == Cell.MUCOSA)
 				lining = neighbour;
 		}
-		return lining;
+		return springJoin && lining == Cell.MUCOSA ? Cell.FOLD_Y : lining;
 	}
 
 	private int profileIndex(int x, int y, int z) {
 		return (x * (edge + 1) + z) * (top + 1) + y;
 	}
 
-	private Cell liningCell(int x, int y, int z, boolean withFolds) {
+	private Cell liningCell(int x, int y, int z) {
 		if (y >= y(30))
 			return Cell.MUCOSA;
 		Column column = columns[x][z];
@@ -289,11 +315,8 @@ final class FrogStomachTerrain {
 		double sz = z / scale;
 		double field = Math.pow(base, 0.4d) + liningNoise.getValue(sx / 10.5d, sy / 9.5d, sz / 10.5d) * 0.054d
 			+ liningNoise.getValue(sx / 5.2d + 7.1d, sy / 5.2d - 3.3d, sz / 5.2d + 5.9d) * 0.019d;
-		if (!withFolds)
-			return field >= 0.972d ? Cell.MUCOSA : Cell.AIR;
-
 		// Leave mucosa between the ribs and the tail arch after both profiles are thickened.
-		double ribWeight = smoothstep(0.0d, horizontal(2.0d), tail.getZ() - z - portalArchLength - 1.0d);
+		double ribWeight = smoothstep(0.0d, horizontal(2.0d), ribLimit - z);
 		double muscle = 0.0d;
 		if (ribWeight > 0.0d)
 			for (int i = 0; i < arches.length; i++)
@@ -390,6 +413,10 @@ final class FrogStomachTerrain {
 
 	double horizontal(double reference) {
 		return reference * scale;
+	}
+
+	private double archBow(int x) {
+		return 1.5d * Math.cos((x / scale - 23.5d) * 0.09d);
 	}
 
 	private int fromWaterSide(int x) {

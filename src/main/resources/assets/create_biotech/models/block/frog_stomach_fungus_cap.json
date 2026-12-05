@@ -1,6 +1,7 @@
 {
-  "parent": "minecraft:block/cube_all",
+  "parent": "minecraft:block/cube_column",
   "textures": {
-    "all": "create_biotech:block/frog_stomach_fungus_cap"
+    "side": "create_biotech:block/frog_stomach_fungus_cap",
+    "end": "create_biotech:block/frog_stomach_fungus_cap_top"
   }
 }

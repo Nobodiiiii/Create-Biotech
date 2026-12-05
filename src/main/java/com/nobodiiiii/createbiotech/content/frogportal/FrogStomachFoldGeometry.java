@@ -5,21 +5,27 @@ import java.util.Random;
 /** Pure local-space geometry for muscular folds. */
 final class FrogStomachFoldGeometry {
 
+	private static final int ARCH_COUNT = 3;
+	private static final double ENTRANCE_MARGIN = 6.2d;
+
 	private FrogStomachFoldGeometry() {}
 
-	static Arch[] arches(int width, long seed) {
+	static Arch[] arches(double end, long seed) {
 		Random random = new Random(seed);
-		int count = Math.clamp((width + 6) / 12, 3, 5);
-		Arch[] arches = new Arch[count];
-		// Leave more room between the last transverse fold and the exit.
-		double spacing = 34.0d / count;
-		for (int i = 0; i < count; i++)
-			arches[i] = new Arch(6.2d + (i + 0.5d) * spacing + random.nextDouble(-0.9d, 0.9d),
-				random.nextDouble(0.0d, 2.0d * Math.PI), random.nextDouble(0.93d, 1.12d));
+		Arch[] arches = new Arch[ARCH_COUNT];
+		double spacing = (end - ENTRANCE_MARGIN) / ARCH_COUNT;
+		double scale = Math.min(1.0d, spacing / 11.0d);
+		for (int i = 0; i < ARCH_COUNT; i++)
+			arches[i] = new Arch(ENTRANCE_MARGIN + (i + 0.5d) * spacing,
+				random.nextDouble(0.0d, 2.0d * Math.PI), random.nextDouble(0.93d, 1.12d) * scale, scale);
 		return arches;
 	}
 
-	record Arch(double z, double phase, double width) {
+	record Arch(double z, double phase, double width, double bendScale) {
+		double bend(double referenceY) {
+			return 1.6d * bendScale * Math.sin((referenceY - 6.0d) * 0.14d + phase);
+		}
+
 		double strength(double referenceZ, double sweep) {
 			double distance = Math.abs(referenceZ - z - sweep) / width;
 			double t = Math.clamp((distance - 0.45d) / 2.85d, 0.0d, 1.0d);

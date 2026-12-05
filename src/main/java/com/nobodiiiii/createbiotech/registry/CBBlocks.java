@@ -427,9 +427,9 @@ public class CBBlocks {
 			() -> new RotatedPillarBlock(Block.Properties.ofFullCopy(Blocks.CRIMSON_STEM)
 				.noLootTable()));
 
-	public static final DeferredHolder<Block, Block> FROG_STOMACH_FUNGUS_CAP =
+	public static final DeferredHolder<Block, RotatedPillarBlock> FROG_STOMACH_FUNGUS_CAP =
 		BLOCKS.register("frog_stomach_fungus_cap",
-			() -> new Block(Block.Properties.ofFullCopy(Blocks.NETHER_WART_BLOCK)
+			() -> new RotatedPillarBlock(Block.Properties.ofFullCopy(Blocks.NETHER_WART_BLOCK)
 				.noLootTable()));
 
 	// Slime-like secretion that absorbs slime experience and spreads across supported surfaces.
