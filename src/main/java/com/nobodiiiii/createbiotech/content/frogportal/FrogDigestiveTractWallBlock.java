@@ -46,7 +46,7 @@ public class FrogDigestiveTractWallBlock extends Block {
 		// North-facing bottom socket. Roll in the wall plane first, then turn towards the room.
 		for (Direction facing : Direction.Plane.HORIZONTAL) {
 			for (Part part : Part.values()) {
-				if (part.isCorner())
+				if (!part.hasSocket())
 					continue;
 				int roll = part.roll;
 				int yaw = (facing.get2DDataValue() + 2) % 4;
@@ -100,7 +100,7 @@ public class FrogDigestiveTractWallBlock extends Block {
 	@Override
 	protected ItemInteractionResult useItemOn(ItemStack heldItem, BlockState state, Level level, BlockPos pos,
 		Player player, InteractionHand hand, BlockHitResult hit) {
-		if (state.getValue(PART).isCorner() || !heldItem.is(Items.SLIME_BALL) || state.getValue(HAS_SLIME))
+		if (!state.getValue(PART).hasSocket() || !heldItem.is(Items.SLIME_BALL) || state.getValue(HAS_SLIME))
 			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 		if (level.isClientSide)
 			return ItemInteractionResult.SUCCESS;
@@ -119,7 +119,7 @@ public class FrogDigestiveTractWallBlock extends Block {
 	@Override
 	protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
 		Part part = state.getValue(PART);
-		if (part.isCorner())
+		if (!part.hasSocket())
 			return Shapes.block();
 		int direction = state.getValue(FACING).get2DDataValue();
 		return (state.getValue(HAS_SLIME) ? FILLED_OUTLINES : EMPTY_SHAPES)[direction][part.roll];
@@ -135,7 +135,7 @@ public class FrogDigestiveTractWallBlock extends Block {
 	protected VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) {
 		Part part = state.getValue(PART);
 		// The translucent gel leaves the recessed wall visible and does not occlude adjacent faces.
-		return part.isCorner() ? Shapes.block() : EMPTY_SHAPES[state.getValue(FACING).get2DDataValue()][part.roll];
+		return part.hasSocket() ? EMPTY_SHAPES[state.getValue(FACING).get2DDataValue()][part.roll] : Shapes.block();
 	}
 
 	@Override
@@ -150,7 +150,7 @@ public class FrogDigestiveTractWallBlock extends Block {
 
 	@Override
 	protected int getAnalogOutputSignal(BlockState state, Level level, BlockPos pos) {
-		return !state.getValue(PART).isCorner() && state.getValue(HAS_SLIME) ? 15 : 0;
+		return state.getValue(PART).hasSocket() && state.getValue(HAS_SLIME) ? 15 : 0;
 	}
 
 	@Override
@@ -185,7 +185,9 @@ public class FrogDigestiveTractWallBlock extends Block {
 	public enum Part implements StringRepresentable {
 		BOTTOM("bottom", 0), LEFT("left", 3), TOP("top", 2), RIGHT("right", 1),
 		CORNER_BL("corner_bl", -1), CORNER_BR("corner_br", -1),
-		CORNER_TL("corner_tl", -1), CORNER_TR("corner_tr", -1);
+		CORNER_TL("corner_tl", -1), CORNER_TR("corner_tr", -1),
+		PLAIN_BOTTOM("plain_bottom", -1), PLAIN_LEFT("plain_left", -1),
+		PLAIN_TOP("plain_top", -1), PLAIN_RIGHT("plain_right", -1);
 
 		private final String name;
 		private final int roll;
@@ -195,14 +197,23 @@ public class FrogDigestiveTractWallBlock extends Block {
 			this.roll = roll;
 		}
 
+		public boolean hasSocket() {
+			return roll >= 0;
+		}
+
 		public boolean isCorner() {
-			return roll < 0;
+			return switch (this) {
+				case CORNER_BL, CORNER_BR, CORNER_TL, CORNER_TR -> true;
+				default -> false;
+			};
 		}
 
 		private Part mirror() {
 			return switch (this) {
 				case LEFT -> RIGHT;
 				case RIGHT -> LEFT;
+				case PLAIN_LEFT -> PLAIN_RIGHT;
+				case PLAIN_RIGHT -> PLAIN_LEFT;
 				case CORNER_BL -> CORNER_BR;
 				case CORNER_BR -> CORNER_BL;
 				case CORNER_TL -> CORNER_TR;

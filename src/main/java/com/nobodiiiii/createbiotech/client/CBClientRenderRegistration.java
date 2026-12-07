@@ -14,6 +14,7 @@ import com.nobodiiiii.createbiotech.content.dingdongchicken.DingDongChickenRende
 import com.nobodiiiii.createbiotech.content.creeperblastchamber.BlastProofChainDriveRenderer;
 import com.nobodiiiii.createbiotech.content.creeperblastchamber.CreeperBlastChamberRenderer;
 import com.nobodiiiii.createbiotech.content.fixedcarrotfishingrod.FixedCarrotFishingRodRenderer;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogTailOpeningRenderer;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastHotAirBalloonAssemblyStationRenderer;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastHotAirBalloonEntityRenderer;
 import com.nobodiiiii.createbiotech.content.honeycombgauge.HoneycombGaugeClusterRenderer;
@@ -105,6 +106,7 @@ final class CBClientRenderRegistration {
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.BUTTER_CAT_ENGINE.get(), ButterCatEngineRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.ALLAY_PORT.get(), AllayPortRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.GIANT_FROG.get(), GiantFrogRenderer::new);
+		event.registerBlockEntityRenderer(CBBlockEntityTypes.FROG_TAIL_OPENING.get(), FrogTailOpeningRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.TABLE_CLOTH.get(), TableClothRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.ASURINE_DOOR.get(), SlidingDoorRenderer::new);
 		event.registerEntityRenderer(CBEntityTypes.GHAST_HOT_AIR_BALLOON.get(),

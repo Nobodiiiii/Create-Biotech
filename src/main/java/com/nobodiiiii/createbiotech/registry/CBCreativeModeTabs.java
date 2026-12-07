@@ -232,6 +232,7 @@ public class CBCreativeModeTabs {
 			visible(CBItems.GIANT_FROG_FACTORY.get()),
 			searchOnly(CBItems.FROG_STOMACH_WALL.get()),
 			visible(CBItems.FROG_STOMACH_MUCOSA.get()),
+			searchOnly(CBItems.FROG_STOMACH_SEALED_MUCOSA.get()),
 			visible(CBItems.FROG_STOMACH_FOLD.get()),
 			visible(CBItems.FROG_STOMACH_FUNGUS.get()),
 			visible(CBItems.FROG_STOMACH_FUNGUS_STEM.get()),

@@ -338,6 +338,9 @@ public class CBItems {
 	public static final DeferredHolder<Item, Item> FROG_STOMACH_MUCOSA = ITEMS.register("frog_stomach_mucosa",
 		() -> new BlockItem(CBBlocks.FROG_STOMACH_MUCOSA.get(), new Item.Properties()));
 
+	public static final DeferredHolder<Item, Item> FROG_STOMACH_SEALED_MUCOSA = ITEMS.register("frog_stomach_sealed_mucosa",
+		() -> new BlockItem(CBBlocks.FROG_STOMACH_SEALED_MUCOSA.get(), new Item.Properties()));
+
 	public static final DeferredHolder<Item, Item> FROG_STOMACH_FUNGUS = ITEMS.register("frog_stomach_fungus",
 		() -> new BlockItem(CBBlocks.FROG_STOMACH_FUNGUS.get(), new Item.Properties()));
 

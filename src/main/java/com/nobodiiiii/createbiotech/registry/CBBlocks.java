@@ -30,7 +30,9 @@ import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachFungusBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachFoldBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSecretionBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachMucosaBlock;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSealedMucosaBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachWallBlock;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogTailOpeningBlock;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogBlock;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastHotAirBalloonAssemblyStationBlock;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastHelmBlock;
@@ -76,6 +78,7 @@ import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.TransparentBlock;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -411,6 +414,14 @@ public class CBBlocks {
 				.strength(0.8f)
 				.sound(SoundType.SLIME_BLOCK)));
 
+	public static final DeferredHolder<Block, FrogStomachSealedMucosaBlock> FROG_STOMACH_SEALED_MUCOSA =
+		BLOCKS.register("frog_stomach_sealed_mucosa",
+			() -> new FrogStomachSealedMucosaBlock(Block.Properties.ofFullCopy(Blocks.PINK_CONCRETE)
+				.strength(-1.0f, 3600000.0f)
+				.sound(SoundType.SLIME_BLOCK)
+				.pushReaction(PushReaction.BLOCK)
+				.noLootTable()));
+
 	public static final DeferredHolder<Block, FrogStomachFoldBlock> FROG_STOMACH_FOLD =
 		BLOCKS.register("frog_stomach_fold",
 			() -> new FrogStomachFoldBlock(Block.Properties.ofFullCopy(Blocks.PINK_CONCRETE)
@@ -467,6 +478,14 @@ public class CBBlocks {
 				.strength(-1.0f, 3600000.0f)
 				.mapColor(MapColor.COLOR_RED)
 				.sound(SoundType.SLIME_BLOCK)
+				.noLootTable()));
+
+	public static final DeferredHolder<Block, FrogTailOpeningBlock> FROG_TAIL_OPENING =
+		BLOCKS.register("frog_tail_opening",
+			() -> new FrogTailOpeningBlock(Block.Properties.of()
+				.strength(-1.0f, 3600000.0f)
+				.pushReaction(PushReaction.BLOCK)
+				.noOcclusion()
 				.noLootTable()));
 
 	public static final DeferredHolder<Block, ButterCatEngineBlock> CUTE_CAT_ON_SHAFT =

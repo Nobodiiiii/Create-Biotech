@@ -191,6 +191,70 @@
     {
       "when": {"facing": "west", "part": "corner_tr"},
       "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_corner_tr", "y": 270}
+    },
+    {
+      "when": {"facing": "north", "part": "plain_bottom"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_bottom"}
+    },
+    {
+      "when": {"facing": "north", "part": "plain_top"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_top"}
+    },
+    {
+      "when": {"facing": "north", "part": "plain_left"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_left"}
+    },
+    {
+      "when": {"facing": "north", "part": "plain_right"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_right"}
+    },
+    {
+      "when": {"facing": "east", "part": "plain_bottom"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_bottom", "y": 90}
+    },
+    {
+      "when": {"facing": "east", "part": "plain_top"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_top", "y": 90}
+    },
+    {
+      "when": {"facing": "east", "part": "plain_left"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_left", "y": 90}
+    },
+    {
+      "when": {"facing": "east", "part": "plain_right"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_right", "y": 90}
+    },
+    {
+      "when": {"facing": "south", "part": "plain_bottom"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_bottom", "y": 180}
+    },
+    {
+      "when": {"facing": "south", "part": "plain_top"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_top", "y": 180}
+    },
+    {
+      "when": {"facing": "south", "part": "plain_left"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_left", "y": 180}
+    },
+    {
+      "when": {"facing": "south", "part": "plain_right"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_right", "y": 180}
+    },
+    {
+      "when": {"facing": "west", "part": "plain_bottom"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_bottom", "y": 270}
+    },
+    {
+      "when": {"facing": "west", "part": "plain_top"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_top", "y": 270}
+    },
+    {
+      "when": {"facing": "west", "part": "plain_left"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_left", "y": 270}
+    },
+    {
+      "when": {"facing": "west", "part": "plain_right"},
+      "apply": {"model": "create_biotech:block/frog_digestive_tract_wall_plain_right", "y": 270}
     }
   ]
 }

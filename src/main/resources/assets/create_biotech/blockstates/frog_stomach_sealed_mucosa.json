@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "mode=sealed": { "model": "create_biotech:block/frog_stomach_mucosa" },
+    "mode=opening": { "model": "create_biotech:block/frog_tail_opening" },
+    "mode=opening_valve": { "model": "create_biotech:block/frog_tail_opening" }
+  }
+}

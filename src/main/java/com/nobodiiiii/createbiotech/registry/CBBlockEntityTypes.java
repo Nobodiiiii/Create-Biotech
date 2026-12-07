@@ -15,6 +15,7 @@ import com.nobodiiiii.createbiotech.content.experience.ExperiencePumpBlockEntity
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultBlockEntity;
 import com.nobodiiiii.createbiotech.content.fixedcarrotfishingrod.FixedCarrotFishingRodBlockEntity;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractBlockEntity;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogTailOpeningBlockEntity;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogBlockEntity;
 import com.nobodiiiii.createbiotech.content.fluid.NetherPortalFluidBlockEntity;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastHotAirBalloonAssemblyStationBlockEntity;
@@ -258,6 +259,12 @@ public class CBBlockEntityTypes {
 		FROG_DIGESTIVE_TRACT = BLOCK_ENTITY_TYPES.register("frog_digestive_tract",
 			() -> BlockEntityType.Builder
 				.of(FrogDigestiveTractBlockEntity::new, CBBlocks.FROG_DIGESTIVE_TRACT.get())
+				.build(null));
+
+	public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<FrogTailOpeningBlockEntity>>
+		FROG_TAIL_OPENING = BLOCK_ENTITY_TYPES.register("frog_tail_opening",
+			() -> BlockEntityType.Builder
+				.of(FrogTailOpeningBlockEntity::new, CBBlocks.FROG_TAIL_OPENING.get())
 				.build(null));
 
 	public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ButterCatEngineBlockEntity>>
