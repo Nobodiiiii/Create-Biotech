@@ -1,0 +1,56 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "create_biotech:block/frog_digestive_tract_wall_edge",
+    "edge": "create_biotech:block/frog_digestive_tract_wall_edge",
+    "side": "create_biotech:block/frog_digestive_tract_wall_side",
+    "back": "create_biotech:block/frog_digestive_tract_wall_bottom",
+    "hole": "create_biotech:block/frog_digestive_tract_wall_hole",
+    "lip": "create_biotech:block/frog_digestive_tract_wall_top"
+  },
+  "elements": [
+    {
+      "from": [0, 0, 5],
+      "to": [16, 16, 16],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 16], "texture": "#hole", "rotation": 180},
+        "south": {"uv": [0, 0, 16, 16], "texture": "#back", "rotation": 180, "cullface": "south"},
+        "up": {"uv": [0, 0, 16, 11], "texture": "#side", "rotation": 180, "cullface": "up"},
+        "down": {"uv": [0, 5, 16, 16], "texture": "#lip", "rotation": 180, "cullface": "down"},
+        "east": {"uv": [5, 0, 16, 16], "texture": "#side", "rotation": 180, "cullface": "east"},
+        "west": {"uv": [0, 0, 11, 16], "texture": "#side", "rotation": 180, "cullface": "west"}
+      }
+    },
+    {
+      "from": [0, 5, 0],
+      "to": [16, 16, 5],
+      "faces": {
+        "north": {"uv": [0, 5, 16, 16], "texture": "#edge", "rotation": 180, "cullface": "north"},
+        "down": {"uv": [0, 0, 16, 5], "texture": "#hole", "rotation": 180},
+        "up": {"uv": [0, 11, 16, 16], "texture": "#side", "rotation": 180, "cullface": "up"},
+        "east": {"uv": [0, 5, 5, 16], "texture": "#side", "rotation": 180, "cullface": "east"},
+        "west": {"uv": [11, 5, 16, 16], "texture": "#side", "rotation": 180, "cullface": "west"}
+      }
+    },
+    {
+      "from": [11, 0, 0],
+      "to": [16, 5, 5],
+      "faces": {
+        "north": {"uv": [11, 0, 16, 5], "texture": "#edge", "rotation": 180, "cullface": "north"},
+        "down": {"uv": [0, 0, 5, 5], "texture": "#lip", "rotation": 180, "cullface": "down"},
+        "east": {"uv": [0, 0, 5, 5], "texture": "#side", "rotation": 180, "cullface": "east"},
+        "west": {"uv": [11, 0, 16, 5], "texture": "#hole", "rotation": 180}
+      }
+    },
+    {
+      "from": [0, 0, 0],
+      "to": [5, 5, 5],
+      "faces": {
+        "north": {"uv": [0, 0, 5, 5], "texture": "#edge", "rotation": 180, "cullface": "north"},
+        "down": {"uv": [11, 0, 16, 5], "texture": "#lip", "rotation": 180, "cullface": "down"},
+        "west": {"uv": [11, 0, 16, 5], "texture": "#side", "rotation": 180, "cullface": "west"},
+        "east": {"uv": [0, 0, 5, 5], "texture": "#hole", "rotation": 180}
+      }
+    }
+  ]
+}

@@ -1,36 +1,22 @@
 {
   "parent": "minecraft:block/block",
   "render_type": "minecraft:translucent",
+  "ambientocclusion": false,
   "textures": {
-    "particle": "create_biotech:block/frog_digestive_tract_wall_side",
-    "bottom": "create_biotech:block/frog_digestive_tract_wall_bottom",
-    "top": "create_biotech:block/frog_digestive_tract_wall_top",
-    "side": "create_biotech:block/frog_digestive_tract_wall_side",
+    "particle": "create_biotech:block/frog_digestive_tract_eye",
     "eye": "create_biotech:block/frog_digestive_tract_eye"
   },
   "elements": [
     {
-      "from": [0, 0, 0],
-      "to": [16, 13, 16],
+      "from": [5, 11, -1],
+      "to": [11, 17, 5],
       "faces": {
-        "down": {"uv": [0, 0, 16, 16], "texture": "#bottom", "cullface": "down"},
-        "up": {"uv": [0, 0, 16, 16], "texture": "#top"},
-        "north": {"uv": [0, 3, 16, 16], "texture": "#side", "cullface": "north"},
-        "south": {"uv": [0, 3, 16, 16], "texture": "#side", "cullface": "south"},
-        "west": {"uv": [0, 3, 16, 16], "texture": "#side", "cullface": "west"},
-        "east": {"uv": [0, 3, 16, 16], "texture": "#side", "cullface": "east"}
-      }
-    },
-    {
-      "from": [4, 13, 4],
-      "to": [12, 21, 12],
-      "faces": {
-        "down": {"uv": [0, 0, 16, 16], "texture": "#eye"},
-        "up": {"uv": [0, 0, 16, 16], "texture": "#eye"},
-        "north": {"uv": [0, 0, 16, 16], "texture": "#eye"},
-        "south": {"uv": [0, 0, 16, 16], "texture": "#eye"},
-        "west": {"uv": [0, 0, 16, 16], "texture": "#eye"},
-        "east": {"uv": [0, 0, 16, 16], "texture": "#eye"}
+        "north": {"uv": [5, 5, 11, 11], "texture": "#eye"},
+        "south": {"uv": [5, 5, 11, 11], "texture": "#eye"},
+        "up": {"uv": [5, 5, 11, 11], "texture": "#eye"},
+        "down": {"uv": [5, 5, 11, 11], "texture": "#eye"},
+        "east": {"uv": [5, 5, 11, 11], "texture": "#eye"},
+        "west": {"uv": [5, 5, 11, 11], "texture": "#eye"}
       }
     }
   ]

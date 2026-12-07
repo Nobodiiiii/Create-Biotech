@@ -24,6 +24,7 @@ import com.nobodiiiii.createbiotech.content.experience.ExperiencePumpBlock;
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultBlock;
 import com.nobodiiiii.createbiotech.content.fixedcarrotfishingrod.FixedCarrotFishingRodBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractBlock;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractValveBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractWallBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachFungusBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachFoldBlock;
@@ -457,6 +458,14 @@ public class CBBlocks {
 			() -> new FrogDigestiveTractWallBlock(Block.Properties.ofFullCopy(Blocks.END_PORTAL_FRAME)
 				.strength(-1.0f, 3600000.0f)
 				.mapColor(MapColor.COLOR_ORANGE)
+				.sound(SoundType.SLIME_BLOCK)
+				.noLootTable()));
+
+	public static final DeferredHolder<Block, FrogDigestiveTractValveBlock> FROG_DIGESTIVE_TRACT_VALVE =
+		BLOCKS.register("frog_digestive_tract_valve",
+			() -> new FrogDigestiveTractValveBlock(Block.Properties.of()
+				.strength(-1.0f, 3600000.0f)
+				.mapColor(MapColor.COLOR_RED)
 				.sound(SoundType.SLIME_BLOCK)
 				.noLootTable()));
 

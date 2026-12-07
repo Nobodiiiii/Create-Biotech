@@ -24,6 +24,7 @@ public final class MachineCreatureModels {
 	private static final ModelSpec SPIDER_EYES = SPIDER.withModelId(CreateBiotech.asResource("spider_eyes"));
 	private static final ModelSpec SQUID = MachineCreatureModelData.squid();
 	private static final ModelSpec FROG = MachineCreatureModelData.frog();
+	private static final ModelSpec FROG_CASING = FROG.withModelId(CreateBiotech.asResource("frog_casing"));
 	private static final ModelSpec EVOKER = MachineCreatureModelData.evoker();
 	private static final ModelSpec ALLAY = MachineCreatureModelData.allay();
 	private static final ModelSpec ALLAY_HAT = MachineCreatureModelData.allayHat();
@@ -37,7 +38,7 @@ public final class MachineCreatureModels {
 	private static final ModelSpec CREEPER_POWER = MachineCreatureModelData.creeperPower();
 	private static final ModelSpec BOOK = MachineCreatureModelData.book();
 
-	private static final List<ModelSpec> ALL = List.of(SPIDER, SPIDER_EYES, SQUID, FROG, EVOKER,
+	private static final List<ModelSpec> ALL = List.of(SPIDER, SPIDER_EYES, SQUID, FROG, FROG_CASING, EVOKER,
 		ALLAY, ALLAY_HAT, CHICKEN, SALMON, SHULKER, SLIME_INNER, SLIME_OUTER, MAGMA_CUBE, CREEPER,
 		CREEPER_POWER, BOOK);
 
@@ -57,6 +58,10 @@ public final class MachineCreatureModels {
 
 	public static MachineCreatureModel frog() {
 		return new MachineCreatureModel(FROG);
+	}
+
+	static MachineCreatureModel frogCasing() {
+		return new MachineCreatureModel(FROG_CASING);
 	}
 
 	public static MachineCreatureModel evoker() {

@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "side": "create_biotech:block/frog_digestive_tract_wall_side",
+    "back": "create_biotech:block/frog_digestive_tract_wall_bottom",
+    "particle": "create_biotech:block/frog_digestive_tract_wall_corner",
+    "corner": "create_biotech:block/frog_digestive_tract_wall_corner"
+  },
+  "elements": [
+    {
+      "from": [0, 0, 0],
+      "to": [16, 16, 16],
+      "faces": {
+        "north": {"uv": [0, 0, 16, 16], "texture": "#corner", "rotation": 180, "cullface": "north"},
+        "south": {"uv": [0, 0, 16, 16], "texture": "#back", "rotation": 180, "cullface": "south"},
+        "east": {"uv": [0, 0, 16, 16], "texture": "#side", "rotation": 180, "cullface": "east"},
+        "west": {"uv": [0, 0, 16, 16], "texture": "#side", "rotation": 180, "cullface": "west"},
+        "down": {"uv": [0, 0, 16, 16], "texture": "#side", "rotation": 180, "cullface": "down"},
+        "up": {"uv": [0, 0, 16, 16], "texture": "#side", "rotation": 180, "cullface": "up"}
+      }
+    }
+  ]
+}

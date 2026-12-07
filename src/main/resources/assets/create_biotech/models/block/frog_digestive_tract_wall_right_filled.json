@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:translucent",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "create_biotech:block/frog_digestive_tract_eye",
+    "eye": "create_biotech:block/frog_digestive_tract_eye"
+  },
+  "elements": [
+    {
+      "from": [11, 5, -1],
+      "to": [17, 11, 5],
+      "faces": {
+        "north": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 270},
+        "south": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 90},
+        "east": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 90},
+        "west": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 90},
+        "down": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 90},
+        "up": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 90}
+      }
+    }
+  ]
+}

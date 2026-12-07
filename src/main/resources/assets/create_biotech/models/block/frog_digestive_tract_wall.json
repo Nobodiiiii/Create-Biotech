@@ -1,22 +1,55 @@
 {
   "parent": "minecraft:block/block",
   "textures": {
-    "particle": "create_biotech:block/frog_digestive_tract_wall_side",
-    "bottom": "create_biotech:block/frog_digestive_tract_wall_bottom",
-    "top": "create_biotech:block/frog_digestive_tract_wall_top",
-    "side": "create_biotech:block/frog_digestive_tract_wall_side"
+    "particle": "create_biotech:block/frog_digestive_tract_wall_edge",
+    "edge": "create_biotech:block/frog_digestive_tract_wall_edge",
+    "side": "create_biotech:block/frog_digestive_tract_wall_side",
+    "back": "create_biotech:block/frog_digestive_tract_wall_bottom",
+    "hole": "create_biotech:block/frog_digestive_tract_wall_hole",
+    "lip": "create_biotech:block/frog_digestive_tract_wall_top"
   },
   "elements": [
     {
-      "from": [0, 0, 0],
-      "to": [16, 13, 16],
+      "from": [0, 0, 5],
+      "to": [16, 16, 16],
       "faces": {
-        "down": {"uv": [0, 0, 16, 16], "texture": "#bottom", "cullface": "down"},
-        "up": {"uv": [0, 0, 16, 16], "texture": "#top"},
-        "north": {"uv": [0, 3, 16, 16], "texture": "#side", "cullface": "north"},
-        "south": {"uv": [0, 3, 16, 16], "texture": "#side", "cullface": "south"},
-        "west": {"uv": [0, 3, 16, 16], "texture": "#side", "cullface": "west"},
-        "east": {"uv": [0, 3, 16, 16], "texture": "#side", "cullface": "east"}
+        "north": {"uv": [0, 0, 16, 16], "texture": "#hole"},
+        "south": {"uv": [0, 0, 16, 16], "texture": "#back", "cullface": "south"},
+        "down": {"uv": [0, 0, 16, 11], "texture": "#side", "cullface": "down"},
+        "up": {"uv": [0, 5, 16, 16], "texture": "#lip", "cullface": "up"},
+        "west": {"uv": [5, 0, 16, 16], "texture": "#side", "cullface": "west"},
+        "east": {"uv": [0, 0, 11, 16], "texture": "#side", "cullface": "east"}
+      }
+    },
+    {
+      "from": [0, 0, 0],
+      "to": [16, 11, 5],
+      "faces": {
+        "north": {"uv": [0, 5, 16, 16], "texture": "#edge", "cullface": "north"},
+        "up": {"uv": [0, 0, 16, 5], "texture": "#hole"},
+        "down": {"uv": [0, 11, 16, 16], "texture": "#side", "cullface": "down"},
+        "west": {"uv": [0, 5, 5, 16], "texture": "#side", "cullface": "west"},
+        "east": {"uv": [11, 5, 16, 16], "texture": "#side", "cullface": "east"}
+      }
+    },
+    {
+      "from": [0, 11, 0],
+      "to": [5, 16, 5],
+      "faces": {
+        "north": {"uv": [11, 0, 16, 5], "texture": "#edge", "cullface": "north"},
+        "up": {"uv": [0, 0, 5, 5], "texture": "#lip", "cullface": "up"},
+        "west": {"uv": [0, 0, 5, 5], "texture": "#side", "cullface": "west"},
+        "east": {"uv": [11, 0, 16, 5], "texture": "#hole"}
+      }
+    },
+    {
+      "from": [11, 11, 0],
+      "to": [16, 16, 5],
+      "faces": {
+        "north": {"uv": [0, 0, 5, 5], "texture": "#edge", "cullface": "north"},
+        "up": {"uv": [11, 0, 16, 5], "texture": "#lip", "cullface": "up"},
+        "east": {"uv": [11, 0, 16, 5], "texture": "#side", "cullface": "east"},
+        "west": {"uv": [0, 0, 5, 5], "texture": "#hole"}
       }
     }
   ]

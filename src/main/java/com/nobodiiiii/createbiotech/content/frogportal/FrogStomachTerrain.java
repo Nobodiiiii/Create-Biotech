@@ -93,7 +93,7 @@ final class FrogStomachTerrain {
 			for (int z = arch.startZ(); z < arch.endZ(); z++)
 				ribStrength[z] = arch.strength(z);
 		springArch = arches.length == 0 ? null : arches[(arches.length - 1) / 2];
-		springZ = springArch == null ? (mouth.getZ() + tail.getZ()) / 2 : springArch.centerZ();
+		springZ = springArch == null ? (mouth.getZ() + tail.getZ()) / 2 : Mth.floor(springArch.centerZ());
 		springOutlets = springY == 0 ? 0 : random.nextInt(1, 4);
 		springJoinHeight = Math.max(3, y(4));
 		fallEnd = springY == 0 ? fallStart
@@ -257,7 +257,7 @@ final class FrogStomachTerrain {
 			return false;
 		double progress = (rise - 1.0d) / (springJoinHeight - 1.0d);
 		double outletCenter = springOutlets == 2 ? springZ - 0.5d : springZ;
-		double center = Mth.lerp(progress, outletCenter, (springArch.startZ() + springArch.endZ() - 1) * 0.5d);
+		double center = Mth.lerp(progress, outletCenter, springArch.centerZ());
 		double width = Math.max(1.15d, horizontal(Mth.lerp(progress, 2.1d, 1.35d)));
 		return Math.abs(z - center) <= width;
 	}
@@ -293,13 +293,10 @@ final class FrogStomachTerrain {
 		for (Direction face : FACES) {
 			Cell neighbour = CELL_TYPES[wallProfile[profileIndex(x + face.getStepX(), y + face.getStepY(),
 				z + face.getStepZ())]];
-			if (neighbour == Cell.FOLD_X || neighbour == Cell.FOLD_Y) {
-				if (canReceiveFold)
-					return neighbour;
+			if (canReceiveFold && (neighbour == Cell.FOLD_X || neighbour == Cell.FOLD_Y))
+				return neighbour;
+			if (neighbour.isLining())
 				lining = Cell.MUCOSA;
-			}
-			if (neighbour == Cell.MUCOSA)
-				lining = neighbour;
 		}
 		return springJoin && lining == Cell.MUCOSA ? Cell.FOLD_Y : lining;
 	}

@@ -1,0 +1,12 @@
+{
+  "variants": {
+    "axis=x,quadrant=bottom_left": {"model": "create_biotech:block/frog_digestive_tract_valve_bottom_left"},
+    "axis=z,quadrant=bottom_left": {"model": "create_biotech:block/frog_digestive_tract_valve_bottom_left", "y": 90},
+    "axis=x,quadrant=bottom_right": {"model": "create_biotech:block/frog_digestive_tract_valve_bottom_right"},
+    "axis=z,quadrant=bottom_right": {"model": "create_biotech:block/frog_digestive_tract_valve_bottom_right", "y": 90},
+    "axis=x,quadrant=top_left": {"model": "create_biotech:block/frog_digestive_tract_valve_top_left"},
+    "axis=z,quadrant=top_left": {"model": "create_biotech:block/frog_digestive_tract_valve_top_left", "y": 90},
+    "axis=x,quadrant=top_right": {"model": "create_biotech:block/frog_digestive_tract_valve_top_right"},
+    "axis=z,quadrant=top_right": {"model": "create_biotech:block/frog_digestive_tract_valve_top_right", "y": 90}
+  }
+}

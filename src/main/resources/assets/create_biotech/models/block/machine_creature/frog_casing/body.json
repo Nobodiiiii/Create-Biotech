@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "render_type": "minecraft:cutout",
+  "textures": {"particle":"#casing","casing":"create_biotech:block/biotech_casing_connected"},
+  "elements": [
+    {"from":[0,-2.0,-8.0],"to":[3.5,1.0,-5.5],"faces":{"down":{"uv":[11.75,5.25,10.0,4.0],"texture":"#casing"},"up":{"uv":[9.75,6.0,8.0,4.75],"texture":"#casing"},"north":{"uv":[2.0,3.5,0.25,2.0],"texture":"#casing"},"east":{"uv":[1.25,5.5,0,4.0],"texture":"#casing"}}},
+    {"from":[0,-2.0,-5.5],"to":[3.5,1.0,-1.5],"faces":{"down":{"uv":[5.75,12.0,4.0,10.0],"texture":"#casing"},"up":{"uv":[5.75,12.0,4.0,10.0],"texture":"#casing"},"east":{"uv":[2.0,7.5,0,6.0],"texture":"#casing"}}},
+    {"from":[0,-2.0,-1.5],"to":[3.5,1.0,1.0],"faces":{"down":{"uv":[9.75,6.0,8.0,4.75],"texture":"#casing"},"up":{"uv":[11.75,5.25,10.0,4.0],"texture":"#casing"},"south":{"uv":[1.75,5.5,0,4.0],"texture":"#casing"},"east":{"uv":[2.0,3.5,0.75,2.0],"texture":"#casing"}}},
+    {"from":[-3.5,-2.0,-8.0],"to":[0,1.0,-5.5],"faces":{"down":{"uv":[12.0,3.25,10.25,2.0],"texture":"#casing"},"up":{"uv":[10.0,4.0,8.25,2.75],"texture":"#casing"},"north":{"uv":[1.75,5.5,0,4.0],"texture":"#casing"},"west":{"uv":[2.0,3.5,0.75,2.0],"texture":"#casing"}}},
+    {"from":[-3.5,-2.0,-5.5],"to":[0,1.0,-1.5],"faces":{"down":{"uv":[6.0,10.0,4.25,8.0],"texture":"#casing"},"up":{"uv":[6.0,10.0,4.25,8.0],"texture":"#casing"},"west":{"uv":[2.0,7.5,0,6.0],"texture":"#casing"}}},
+    {"from":[-3.5,-2.0,-1.5],"to":[0,1.0,1.0],"faces":{"down":{"uv":[10.0,4.0,8.25,2.75],"texture":"#casing"},"up":{"uv":[12.0,3.25,10.25,2.0],"texture":"#casing"},"south":{"uv":[2.0,3.5,0.25,2.0],"texture":"#casing"},"west":{"uv":[1.25,5.5,0,4.0],"texture":"#casing"}}}
+  ]
+}

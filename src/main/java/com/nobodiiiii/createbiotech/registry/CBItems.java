@@ -363,6 +363,10 @@ public class CBItems {
 		ITEMS.register("frog_digestive_tract_wall",
 			() -> new BlockItem(CBBlocks.FROG_DIGESTIVE_TRACT_WALL.get(), new Item.Properties()));
 
+	public static final DeferredHolder<Item, Item> FROG_DIGESTIVE_TRACT_VALVE =
+		ITEMS.register("frog_digestive_tract_valve",
+			() -> new BlockItem(CBBlocks.FROG_DIGESTIVE_TRACT_VALVE.get(), new Item.Properties()));
+
 	public static final DeferredHolder<Item, Item> ALLAY_PORT = ITEMS.register("allay_port",
 		() -> new AllayPortItem(CBBlocks.ALLAY_PORT.get(), new Item.Properties()));
 

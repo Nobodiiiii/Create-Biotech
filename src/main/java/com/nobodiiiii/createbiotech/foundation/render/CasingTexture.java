@@ -50,14 +50,6 @@ public record CasingTexture(TextureAtlasSprite sprite, @Nullable CTType type) {
 		return entry == null ? null : entry.getCasing();
 	}
 
-	/** Converts coordinates in a single 16px tile to FaceBakery's 0–16 sprite coordinates. */
-	float[] atlasUv(int tile, float u0, float v0, float u1, float v1) {
-		int sheet = type == null ? 1 : type.getSheetSize();
-		int x = tile % sheet * 16;
-		int y = tile / sheet * 16;
-		return new float[] { (x + u0) / sheet, (y + v0) / sheet, (x + u1) / sheet, (y + v1) / sheet };
-	}
-
 	/** Maps the original face's UV orientation onto one casing tile. */
 	public BakedQuad retexture(BakedQuad quad, int tile) {
 		int[] vertices = quad.getVertices().clone();

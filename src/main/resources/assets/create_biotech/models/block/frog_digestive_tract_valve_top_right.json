@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "create_biotech:block/frog_digestive_tract_valve",
+    "leaf": "create_biotech:block/frog_digestive_tract_valve",
+    "rim": "create_biotech:block/frog_digestive_tract_wall_top"
+  },
+  "elements": [
+    {
+      "from": [0, 0, 6],
+      "to": [16, 16, 10],
+      "faces": {
+        "north": {"uv": [16, 0, 0, 16], "texture": "#leaf"},
+        "south": {"uv": [0, 0, 16, 16], "texture": "#leaf"},
+        "up": {"uv": [0, 0, 16, 4], "texture": "#rim", "cullface": "up"},
+        "down": {"uv": [0, 0, 16, 4], "texture": "#rim", "cullface": "down"},
+        "west": {"uv": [0, 0, 4, 16], "texture": "#rim", "cullface": "west"},
+        "east": {"uv": [0, 0, 4, 16], "texture": "#rim", "cullface": "east"}
+      }
+    }
+  ]
+}

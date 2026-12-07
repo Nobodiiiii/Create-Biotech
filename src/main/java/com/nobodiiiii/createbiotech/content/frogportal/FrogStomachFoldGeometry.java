@@ -33,8 +33,8 @@ final class FrogStomachFoldGeometry {
 	}
 
 	record Arch(int startZ, int endZ) {
-		int centerZ() {
-			return (startZ + endZ - 1) / 2;
+		double centerZ() {
+			return (startZ + endZ - 1) * 0.5d;
 		}
 
 		boolean contains(int z) {
@@ -43,7 +43,7 @@ final class FrogStomachFoldGeometry {
 
 		double strength(int z) {
 			double halfWidth = (endZ - startZ - 1) * 0.5d;
-			double distance = Math.abs(z - startZ - halfWidth) / halfWidth;
+			double distance = Math.abs(z - centerZ()) / halfWidth;
 			return 1.0d - 0.35d * distance * distance;
 		}
 	}
