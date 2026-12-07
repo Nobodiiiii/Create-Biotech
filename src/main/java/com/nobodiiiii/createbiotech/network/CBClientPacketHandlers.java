@@ -4,6 +4,7 @@ import com.nobodiiiii.createbiotech.content.surgery.stats.BionicStatsPacket;
 
 import com.nobodiiiii.createbiotech.client.BionicTraitDonorIndex;
 import com.nobodiiiii.createbiotech.client.BionicTraitClientRules;
+import com.nobodiiiii.createbiotech.client.FrogStomachWallModel;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket;
 import com.nobodiiiii.createbiotech.entity.ai.BionicHeadDataPacket;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTraitDonorsPacket;
@@ -15,6 +16,7 @@ import com.nobodiiiii.createbiotech.content.dingdongchicken.DingDongChickenVoice
 import com.nobodiiiii.createbiotech.content.endermanstockkeeper.GaugeCraftPreviewPacket;
 import com.nobodiiiii.createbiotech.content.endermanstockkeeper.GaugeCraftJobsPacket;
 import com.nobodiiiii.createbiotech.content.endermanstockkeeper.GaugeCraftTreePacket;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachCasingPacket;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogEatPacket;
 import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltEntityAnimationPacket;
 import com.nobodiiiii.createbiotech.content.shulkerpackager.ShulkerPackagerPlacementPacket;
@@ -26,6 +28,7 @@ import com.nobodiiiii.createbiotech.content.allay.logistics.courier.hud.AllayCou
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableReleaseGeometryPacket;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicAttackActionPacket;
 
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -50,6 +53,9 @@ final class CBClientPacketHandlers {
 			allayCourierHud.handle(player);
 		} else if (packet instanceof GiantFrogEatPacket giantFrogEat) {
 			giantFrogEat.handle(player);
+		} else if (packet instanceof FrogStomachCasingPacket frogStomachCasing) {
+			if (player != null && player.level() instanceof ClientLevel level)
+				FrogStomachWallModel.update(level, frogStomachCasing);
 		} else if (packet instanceof SonicDogCannonFirePacket sonicDogCannonFire) {
 			sonicDogCannonFire.handle(player);
 		} else if (packet instanceof SonicDogCannonChargeSoundPacket sonicDogCannonChargeSound) {

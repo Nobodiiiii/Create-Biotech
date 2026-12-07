@@ -5,16 +5,30 @@ import java.util.List;
 import com.mojang.serialization.MapCodec;
 import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
+import com.nobodiiiii.createbiotech.registry.CBBlocks;
 import com.nobodiiiii.createbiotech.registry.CBDataComponents;
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.AllTags;
+import com.simibubi.create.content.equipment.wrench.IWrenchable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
@@ -22,9 +36,11 @@ import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -37,12 +53,13 @@ import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifecycle.Part {
+public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifecycle.Part, IWrenchable {
 	public static final MapCodec<GiantFrogBlock> CODEC = simpleCodec(GiantFrogBlock::new);
 	public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
 	public static final IntegerProperty X_OFFSET = IntegerProperty.create("x", 0, 2);
@@ -120,9 +137,56 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 
 		if (level.isClientSide)
 			return;
-		Long index = stack.get(CBDataComponents.FROG_STOMACH_SPACE.get());
-		if (index != null && level.getBlockEntity(pos) instanceof GiantFrogBlockEntity frog)
-			frog.setSpaceIndex(index);
+		if (level.getBlockEntity(pos) instanceof GiantFrogBlockEntity frog) {
+			ResourceLocation casingId = stack.get(CBDataComponents.GIANT_FROG_CASING.get());
+			if (state.is(CBBlocks.GIANT_FROG_FACTORY.get()) && casingId != null)
+				BuiltInRegistries.BLOCK.getOptional(casingId).ifPresent(frog::setCasing);
+			Long index = stack.get(CBDataComponents.FROG_STOMACH_SPACE.get());
+			if (index != null)
+				frog.setSpaceIndex(index);
+		}
+	}
+
+	@Override
+	protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
+		Player player, InteractionHand hand, BlockHitResult hit) {
+		if (state.is(CBBlocks.GIANT_FROG_FACTORY.get()) && !player.isShiftKeyDown() && player.mayBuild()
+			&& stack.getItem() instanceof BlockItem item
+			&& (AllTags.AllBlockTags.CASING.matches(stack) || AllBlocks.ITEM_VAULT.isIn(stack))
+			&& level.getBlockEntity(getMainPos(pos, state)) instanceof GiantFrogBlockEntity frog
+			&& frog.getBlockState().is(this) && frog.getCasing() == null) {
+			if (level instanceof ServerLevel serverLevel) {
+				frog.setCasing(item.getBlock());
+				BlockState casingState = item.getBlock().defaultBlockState();
+				SoundType sound = casingState.getSoundType(level, pos, player);
+				level.playSound(null, pos, sound.getPlaceSound(), SoundSource.BLOCKS,
+					(sound.getVolume() + 1.0f) / 2.0f, sound.getPitch() * 0.8f);
+				serverLevel.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, casingState),
+					hit.getLocation().x, hit.getLocation().y, hit.getLocation().z, 16, .2, .2, .2, .08);
+			}
+			return ItemInteractionResult.sidedSuccess(level.isClientSide);
+		}
+		return super.useItemOn(stack, state, level, pos, player, hand, hit);
+	}
+
+	@Override
+	public InteractionResult onWrenched(BlockState state, UseOnContext context) {
+		return InteractionResult.PASS;
+	}
+
+	@Override
+	public InteractionResult onSneakWrenched(BlockState state, UseOnContext context) {
+		Level level = context.getLevel();
+		BlockPos pos = context.getClickedPos();
+		if (!state.is(CBBlocks.GIANT_FROG_FACTORY.get())
+			|| !(level.getBlockEntity(getMainPos(pos, state)) instanceof GiantFrogBlockEntity frog)
+			|| !frog.getBlockState().is(this) || frog.getCasing() == null)
+			return InteractionResult.PASS;
+		if (!level.isClientSide) {
+			level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, pos, Block.getId(frog.getCasing().defaultBlockState()));
+			frog.setCasing(null);
+		}
+		return InteractionResult.sidedSuccess(level.isClientSide);
 	}
 
 	@Override
@@ -244,7 +308,7 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 		// frog is bound to, which lives in the block entity rather than in a component.
 		List<ItemStack> drops = super.getDrops(state, builder);
 		if (builder.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof GiantFrogBlockEntity frog)
-			drops.forEach(stack -> addSpaceIndex(stack, frog));
+			drops.forEach(stack -> addFrogComponents(stack, frog));
 		return drops;
 	}
 
@@ -395,13 +459,18 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 	private static ItemStack createDropStack(BlockGetter level, BlockPos mainPos) {
 		ItemStack stack = new ItemStack(level.getBlockState(mainPos).getBlock());
 		if (level.getBlockEntity(mainPos) instanceof GiantFrogBlockEntity frog)
-			addSpaceIndex(stack, frog);
+			addFrogComponents(stack, frog);
 		return stack;
 	}
 
-	private static void addSpaceIndex(ItemStack stack, GiantFrogBlockEntity frog) {
-		if (frog.hasSpace() && stack.getItem() instanceof GiantFrogItem)
+	private static void addFrogComponents(ItemStack stack, GiantFrogBlockEntity frog) {
+		if (!(stack.getItem() instanceof GiantFrogItem))
+			return;
+		if (frog.hasSpace())
 			stack.set(CBDataComponents.FROG_STOMACH_SPACE.get(), frog.getSpaceIndex());
+		Block casing = frog.getCasing();
+		if (casing != null)
+			stack.set(CBDataComponents.GIANT_FROG_CASING.get(), BuiltInRegistries.BLOCK.getKey(casing));
 	}
 
 	public static BlockPos getMainPos(BlockPos pos, BlockState state) {

@@ -15,6 +15,7 @@ import net.createmod.catnip.render.SuperByteBuffer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.InventoryMenu;
@@ -105,9 +106,14 @@ public final class MachineCreatureModel {
 		renderToBuffer(poseStack, buffer.getBuffer(renderType()), packedLight, packedOverlay, color);
 	}
 
+	public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, int packedOverlay, int color,
+		Map<PartialModel, List<BakedQuad>> replacementParts) {
+		root.render(poseStack, buffer.getBuffer(renderType()), packedLight, packedOverlay, color, replacementParts);
+	}
+
 	public void renderToBuffer(PoseStack poseStack, VertexConsumer buffer, int packedLight,
 		int packedOverlay, int color) {
-		root.render(poseStack, buffer, packedLight, packedOverlay, color);
+		root.render(poseStack, buffer, packedLight, packedOverlay, color, Map.of());
 	}
 
 	/** Draws baked parts with an entity shader and a standalone texture instead of the block atlas. */
@@ -260,24 +266,34 @@ public final class MachineCreatureModel {
 		}
 
 		public void render(PoseStack poseStack, VertexConsumer buffer, int packedLight, int packedOverlay) {
-			render(poseStack, buffer, packedLight, packedOverlay, -1);
+			render(poseStack, buffer, packedLight, packedOverlay, -1, Map.of());
 		}
 
 		private void render(PoseStack poseStack, VertexConsumer buffer, int packedLight,
-			int packedOverlay, int color) {
+			int packedOverlay, int color, Map<PartialModel, List<BakedQuad>> replacementParts) {
 			if (!visible)
 				return;
 			poseStack.pushPose();
 			translateAndRotate(poseStack);
 			if (!skipDraw && partial != null) {
-				SuperByteBuffer geometry = CachedBuffers.partial(partial, Blocks.AIR.defaultBlockState())
-					.light(packedLight)
-					.overlay(packedOverlay)
-					.color(color);
-				geometry.renderInto(poseStack, buffer);
+				List<BakedQuad> replacement = replacementParts.get(partial);
+				if (replacement == null) {
+					SuperByteBuffer geometry = CachedBuffers.partial(partial, Blocks.AIR.defaultBlockState())
+						.light(packedLight)
+						.overlay(packedOverlay)
+						.color(color);
+					geometry.renderInto(poseStack, buffer);
+				} else {
+					float red = (color >> 16 & 0xFF) / 255f;
+					float green = (color >> 8 & 0xFF) / 255f;
+					float blue = (color & 0xFF) / 255f;
+					float alpha = (color >>> 24) / 255f;
+					for (BakedQuad quad : replacement)
+						buffer.putBulkData(poseStack.last(), quad, red, green, blue, alpha, packedLight, packedOverlay);
+				}
 			}
 			for (Part child : children)
-				child.render(poseStack, buffer, packedLight, packedOverlay, color);
+				child.render(poseStack, buffer, packedLight, packedOverlay, color, replacementParts);
 			poseStack.popPose();
 		}
 	}

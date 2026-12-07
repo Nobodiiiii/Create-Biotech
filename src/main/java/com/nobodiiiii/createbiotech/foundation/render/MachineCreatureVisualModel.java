@@ -8,8 +8,10 @@ import com.mojang.blaze3d.vertex.PoseStack;
 
 import dev.engine_room.flywheel.api.instance.Instance;
 import dev.engine_room.flywheel.api.instance.InstancerProvider;
+import dev.engine_room.flywheel.api.model.Model;
 import dev.engine_room.flywheel.lib.instance.InstanceTypes;
 import dev.engine_room.flywheel.lib.instance.TransformedInstance;
+import dev.engine_room.flywheel.lib.model.baked.PartialModel;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 
 /** Flywheel instances for every baked block-model part in one creature pose. */
@@ -22,13 +24,21 @@ public final class MachineCreatureVisualModel {
 	private int color = -1;
 
 	public MachineCreatureVisualModel(InstancerProvider instancerProvider, MachineCreatureModel model) {
+		this(instancerProvider, model, Map.of());
+	}
+
+	public MachineCreatureVisualModel(InstancerProvider instancerProvider, MachineCreatureModel model,
+		Map<PartialModel, Model> replacementParts) {
 		this.model = model;
 		for (MachineCreatureModel.Part part : model.parts()) {
-			if (part.partial() == null)
+			PartialModel partial = part.partial();
+			if (partial == null)
 				continue;
+			Model geometry = replacementParts.get(partial);
+			if (geometry == null)
+				geometry = MachineCreatureRenderTypes.partial(partial, model.doubleSided());
 			instances.put(part, instancerProvider
-				.instancer(InstanceTypes.TRANSFORMED,
-					MachineCreatureRenderTypes.partial(part.partial(), model.doubleSided()))
+				.instancer(InstanceTypes.TRANSFORMED, geometry)
 				.createInstance());
 		}
 	}

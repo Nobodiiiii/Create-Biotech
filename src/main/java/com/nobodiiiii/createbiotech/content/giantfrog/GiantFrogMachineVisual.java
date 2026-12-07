@@ -4,6 +4,7 @@ import java.util.function.Consumer;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import com.nobodiiiii.createbiotech.foundation.render.GiantFrogCasingModel;
 import com.nobodiiiii.createbiotech.foundation.render.MachineCreatureModels;
 import com.nobodiiiii.createbiotech.foundation.render.MachineCreatureVisualModel;
 
@@ -13,17 +14,21 @@ import dev.engine_room.flywheel.api.visualization.VisualizationContext;
 import dev.engine_room.flywheel.lib.visual.AbstractBlockEntityVisual;
 import dev.engine_room.flywheel.lib.visual.SimpleDynamicVisual;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Block;
 
 public class GiantFrogMachineVisual extends AbstractBlockEntityVisual<GiantFrogBlockEntity>
 	implements SimpleDynamicVisual {
 
 	private static final float LIVING_ENTITY_MODEL_Y_OFFSET = -1.501f;
-	private final MachineCreatureVisualModel frog;
+	private MachineCreatureVisualModel frog;
+	private Block casing;
 
 	public GiantFrogMachineVisual(VisualizationContext context, GiantFrogBlockEntity blockEntity,
 		float partialTick) {
 		super(context, blockEntity, partialTick);
-		frog = new MachineCreatureVisualModel(instancerProvider(), MachineCreatureModels.frog());
+		casing = blockEntity.getCasing();
+		frog = new MachineCreatureVisualModel(instancerProvider(), MachineCreatureModels.frog(),
+			GiantFrogCasingModel.models(casing));
 		updatePose(partialTick);
 		updateLight(partialTick);
 	}
@@ -52,6 +57,15 @@ public class GiantFrogMachineVisual extends AbstractBlockEntityVisual<GiantFrogB
 		if (!GiantFrogBlock.isMain(blockState)) {
 			frog.hide();
 			return;
+		}
+		Block installed = blockEntity.getCasing();
+		if (installed != casing) {
+			MachineCreatureVisualModel updated = new MachineCreatureVisualModel(instancerProvider(), frog.model(),
+				GiantFrogCasingModel.models(installed));
+			frog.delete();
+			frog = updated;
+			casing = installed;
+			updateLight(partialTick);
 		}
 		boolean beltConnected = blockEntity.isMouthHeldOpenByBelt();
 		boolean tongue = blockEntity.isTongueAnimating() && !beltConnected;

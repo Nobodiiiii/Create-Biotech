@@ -2,9 +2,13 @@ package com.nobodiiiii.createbiotech.content.giantfrog;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractBehaviour;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachCasingPacket;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachDimensions;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSavedData;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSpace;
@@ -23,8 +27,10 @@ import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -38,6 +44,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -67,6 +74,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	private boolean hasSpace;
 	private long spaceIndex = -1L;
 	private boolean frogLocationRecorded;
+	private Block casing;
 	private PendingEat pendingEat;
 	private TransportedItemStack beltTransferItem;
 	private int beltTransferAge;
@@ -324,6 +332,20 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		return spaceIndex;
 	}
 
+	@Nullable
+	public Block getCasing() {
+		return casing;
+	}
+
+	public void setCasing(@Nullable Block casing) {
+		if (this.casing == casing)
+			return;
+		this.casing = casing;
+		if (level instanceof ServerLevel serverLevel)
+			recordFrogLocation(serverLevel.getServer());
+		notifyUpdate();
+	}
+
 	public void setSpaceIndex(long index) {
 		spaceIndex = index;
 		hasSpace = true;
@@ -335,8 +357,12 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	private void recordFrogLocation(MinecraftServer server) {
 		if (!hasSpace || !(level instanceof ServerLevel serverLevel) || !GiantFrogBlock.isMain(getBlockState()))
 			return;
-		FrogStomachSavedData.get(server)
-			.setFrogLocation(spaceIndex, serverLevel.dimension(), worldPosition, getFacing(getBlockState()));
+		FrogStomachSavedData data = FrogStomachSavedData.get(server);
+		ResourceLocation casingId = casing == null ? null : BuiltInRegistries.BLOCK.getKey(casing);
+		ResourceLocation previousCasing = data.getCasing(spaceIndex);
+		data.setFrogLocation(spaceIndex, serverLevel.dimension(), worldPosition, getFacing(getBlockState()), casingId);
+		if (!Objects.equals(previousCasing, casingId))
+			FrogStomachCasingPacket.broadcast(server, spaceIndex, casingId);
 		frogLocationRecorded = true;
 	}
 
@@ -618,6 +644,8 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			return;
 		tag.putBoolean("HasSpace", hasSpace);
 		tag.putLong("SpaceIndex", spaceIndex);
+		if (casing != null)
+			tag.putString("Casing", BuiltInRegistries.BLOCK.getKey(casing).toString());
 		if (hasActiveBeltTransfer()) {
 			tag.put("BeltTransferItem", beltTransferItem.serializeNBT(registries));
 			tag.putInt("BeltTransferAge", beltTransferAge);
@@ -632,6 +660,10 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			return;
 		hasSpace = tag.getBoolean("HasSpace");
 		spaceIndex = tag.getLong("SpaceIndex");
+		ResourceLocation casingId = tag.contains("Casing") ? ResourceLocation.tryParse(tag.getString("Casing")) : null;
+		casing = casingId == null || !getBlockState().is(CBBlocks.GIANT_FROG_FACTORY.get())
+			? null
+			: BuiltInRegistries.BLOCK.getOptional(casingId).orElse(null);
 		frogLocationRecorded = false;
 		if (tag.contains("BeltTransferItem")) {
 			beltTransferItem = TransportedItemStack.read(tag.getCompound("BeltTransferItem"), registries);

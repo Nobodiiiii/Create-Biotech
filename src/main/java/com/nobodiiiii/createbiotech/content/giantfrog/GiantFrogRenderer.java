@@ -3,6 +3,7 @@ package com.nobodiiiii.createbiotech.content.giantfrog;
 import com.mojang.math.Axis;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.nobodiiiii.createbiotech.foundation.render.BlockEntityModelElement;
+import com.nobodiiiii.createbiotech.foundation.render.GiantFrogCasingModel;
 import com.nobodiiiii.createbiotech.foundation.render.MachineCreatureModel;
 import com.nobodiiiii.createbiotech.foundation.render.MachineCreatureModels;
 import com.simibubi.create.content.kinetics.belt.transport.TransportedItemStack;
@@ -63,14 +64,11 @@ public class GiantFrogRenderer implements BlockEntityRenderer<GiantFrogBlockEnti
 				.packedLight(packedLight)
 				.render(poseStack, buffer, (modelPose, modelBuffer, light) -> {
 					modelPose.translate(0.0f, LIVING_ENTITY_MODEL_Y_OFFSET, 0.0f);
-					renderFrogModel(modelPose, modelBuffer, light);
+					frogModel.render(modelPose, modelBuffer, light, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF,
+						GiantFrogCasingModel.quads(blockEntity.getCasing()));
 				});
 
 		renderBeltTransferItem(blockEntity, partialTick, poseStack, buffer, packedLight, packedOverlay, facing);
-	}
-
-	private void renderFrogModel(PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
-		frogModel.render(poseStack, buffer, packedLight, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
 	}
 
 	private void renderBeltTransferItem(GiantFrogBlockEntity blockEntity, float partialTick, PoseStack poseStack,

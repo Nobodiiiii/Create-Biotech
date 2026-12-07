@@ -61,8 +61,9 @@ public class FrogStomachSavedData extends SavedData {
 		return returnPoints.get(new ReturnKey(uuid, spaceIndex));
 	}
 
-	public void setFrogLocation(long spaceIndex, ResourceKey<Level> dimension, BlockPos pos, Direction facing) {
-		FrogLocation location = new FrogLocation(dimension, pos.immutable(), facing);
+	public void setFrogLocation(long spaceIndex, ResourceKey<Level> dimension, BlockPos pos, Direction facing,
+		@Nullable ResourceLocation casing) {
+		FrogLocation location = new FrogLocation(dimension, pos.immutable(), facing, casing);
 		if (location.equals(frogLocations.put(spaceIndex, location)))
 			return;
 		setDirty();
@@ -71,6 +72,12 @@ public class FrogStomachSavedData extends SavedData {
 	@Nullable
 	public FrogLocation getFrogLocation(long spaceIndex) {
 		return frogLocations.get(spaceIndex);
+	}
+
+	@Nullable
+	public ResourceLocation getCasing(long spaceIndex) {
+		FrogLocation location = getFrogLocation(spaceIndex);
+		return location == null ? null : location.casing();
 	}
 
 	@Override
@@ -96,6 +103,8 @@ public class FrogStomachSavedData extends SavedData {
 			frogTag.putString("Dimension", entry.getValue().dimension().location().toString());
 			frogTag.putLong("Pos", entry.getValue().pos().asLong());
 			frogTag.putString("Facing", entry.getValue().facing().getSerializedName());
+			if (entry.getValue().casing() != null)
+				frogTag.putString("Casing", entry.getValue().casing().toString());
 			frogs.add(frogTag);
 		}
 		tag.put("FrogLocations", frogs);
@@ -133,7 +142,10 @@ public class FrogStomachSavedData extends SavedData {
 				if (facing == null || facing.getAxis().isVertical())
 					continue;
 				data.frogLocations.put(frogTag.getLong("SpaceIndex"),
-					new FrogLocation(dimension, BlockPos.of(frogTag.getLong("Pos")), facing));
+					new FrogLocation(dimension, BlockPos.of(frogTag.getLong("Pos")), facing,
+						frogTag.contains("Casing", Tag.TAG_STRING)
+							? ResourceLocation.tryParse(frogTag.getString("Casing"))
+							: null));
 			} catch (IllegalArgumentException ignored) {}
 		}
 		return data;
@@ -153,5 +165,6 @@ public class FrogStomachSavedData extends SavedData {
 
 	public record Location(ResourceKey<Level> dimension, Vec3 pos) {}
 
-	public record FrogLocation(ResourceKey<Level> dimension, BlockPos pos, Direction facing) {}
+	public record FrogLocation(ResourceKey<Level> dimension, BlockPos pos, Direction facing,
+		@Nullable ResourceLocation casing) {}
 }

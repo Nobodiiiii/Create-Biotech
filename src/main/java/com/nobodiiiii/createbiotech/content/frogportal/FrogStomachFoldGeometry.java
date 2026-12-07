@@ -5,31 +5,46 @@ import java.util.Random;
 /** Pure local-space geometry for muscular folds. */
 final class FrogStomachFoldGeometry {
 
-	private static final int ARCH_COUNT = 3;
-	private static final double ENTRANCE_MARGIN = 6.2d;
+	private static final int FOLD_WIDTH = 4;
+	private static final int MIN_GAP = 4;
 
 	private FrogStomachFoldGeometry() {}
 
-	static Arch[] arches(double end, long seed) {
-		Random random = new Random(seed);
-		Arch[] arches = new Arch[ARCH_COUNT];
-		double spacing = (end - ENTRANCE_MARGIN) / ARCH_COUNT;
-		double scale = Math.min(1.0d, spacing / 11.0d);
-		for (int i = 0; i < ARCH_COUNT; i++)
-			arches[i] = new Arch(ENTRANCE_MARGIN + (i + 0.5d) * spacing,
-				random.nextDouble(0.0d, 2.0d * Math.PI), random.nextDouble(0.93d, 1.12d) * scale, scale);
+	static Arch[] arches(int startZ, int endZ) {
+		int length = endZ - startZ;
+		int count = Math.max(0, (length - MIN_GAP) / (FOLD_WIDTH + MIN_GAP));
+		Arch[] arches = new Arch[count];
+		if (count == 0)
+			return arches;
+
+		int free = length - count * FOLD_WIDTH;
+		int gap = free / (count + 1);
+		int extra = free % (count + 1);
+		int start = startZ + gap;
+		// Put indivisible columns into paired folds so every gap stays the same width.
+		for (int i = 0; i < count; i++) {
+			boolean wider = i < extra / 2 || i >= count - extra / 2
+				|| extra % 2 != 0 && i == (count - 1) / 2;
+			int end = start + FOLD_WIDTH + (wider ? 1 : 0);
+			arches[i] = new Arch(start, end);
+			start = end + gap;
+		}
 		return arches;
 	}
 
-	record Arch(double z, double phase, double width, double bendScale) {
-		double bend(double referenceY) {
-			return 1.6d * bendScale * Math.sin((referenceY - 6.0d) * 0.14d + phase);
+	record Arch(int startZ, int endZ) {
+		int centerZ() {
+			return (startZ + endZ - 1) / 2;
 		}
 
-		double strength(double referenceZ, double sweep) {
-			double distance = Math.abs(referenceZ - z - sweep) / width;
-			double t = Math.clamp((distance - 0.45d) / 2.85d, 0.0d, 1.0d);
-			return 1.0d - t * t * (3.0d - 2.0d * t);
+		boolean contains(int z) {
+			return z >= startZ && z < endZ;
+		}
+
+		double strength(int z) {
+			double halfWidth = (endZ - startZ - 1) * 0.5d;
+			double distance = Math.abs(z - startZ - halfWidth) / halfWidth;
+			return 1.0d - 0.35d * distance * distance;
 		}
 	}
 

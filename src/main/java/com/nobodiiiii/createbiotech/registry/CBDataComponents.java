@@ -10,6 +10,7 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalToolSource;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.DyeColor;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -36,6 +37,11 @@ public final class CBDataComponents {
 		COMPONENTS.registerComponentType("frog_stomach_space",
 			builder -> builder.persistent(Codec.LONG)
 				.networkSynchronized(ByteBufCodecs.VAR_LONG));
+
+	public static final Supplier<DataComponentType<ResourceLocation>> GIANT_FROG_CASING =
+		COMPONENTS.registerComponentType("giant_frog_casing",
+			builder -> builder.persistent(ResourceLocation.CODEC)
+				.networkSynchronized(ResourceLocation.STREAM_CODEC));
 
 	/** Versioned packed entries recording the Big Dog Sonic Cannon upgrades in installation order. */
 	public static final Supplier<DataComponentType<Integer>> SONIC_DOG_CANNON_UPGRADES =

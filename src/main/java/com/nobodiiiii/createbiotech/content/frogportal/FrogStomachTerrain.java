@@ -31,8 +31,7 @@ final class FrogStomachTerrain {
 	private final double verticalScale;
 	private final BlockPos mouth;
 	private final BlockPos tail;
-	private final double portalArchLength;
-	private final double ribLimit;
+	private final int portalProtectionDepth;
 	private final boolean waterfallOnWest;
 	private final int fallStart;
 	private final int fallEnd;
@@ -46,10 +45,10 @@ final class FrogStomachTerrain {
 	private final SimplexNoise terrainNoise;
 	private final SimplexNoise shoreNoise;
 	private final SimplexNoise liningNoise;
-	private final FrogStomachFoldGeometry.Arch[] arches;
+	private final FrogStomachFoldGeometry.Arch springArch;
 	private final Column[][] columns;
 	private final double[] domeHeight;
-	private final double[][] archBends;
+	private final double[] ribStrength;
 	private final byte[] wallProfile;
 
 	FrogStomachTerrain(int width, int height, RandomSource random) {
@@ -59,8 +58,7 @@ final class FrogStomachTerrain {
 		verticalScale = top / 31.0d;
 		mouth = FrogStomachSpace.portalPos(BlockPos.ZERO, width, height, PortalType.MOUTH);
 		tail = FrogStomachSpace.portalPos(BlockPos.ZERO, width, height, PortalType.TAIL);
-		portalArchLength = Math.max(FrogStomachSpace.PORTAL_CLEARANCE_DEPTH + 1, horizontal(7.5d));
-		ribLimit = tail.getZ() - portalArchLength - 1.0d;
+		portalProtectionDepth = Math.max(FrogStomachSpace.PORTAL_CLEARANCE_DEPTH + 1, Mth.ceil(horizontal(7.5d)));
 		centerX = mouth.getX() + (FrogStomachSpace.PORTAL_SIZE - 1) / 2.0d;
 		waterY = waterLevel(width, height);
 		int exitFloor = tail.getY() - 2;
@@ -88,21 +86,23 @@ final class FrogStomachTerrain {
 		terrainNoise = new SimplexNoise(random);
 		shoreNoise = new SimplexNoise(random);
 		liningNoise = new SimplexNoise(random);
-		arches = FrogStomachFoldGeometry.arches(Math.min(40.2d, (ribLimit - 0.5d) / scale + 1.0d), random.nextLong());
-		FrogStomachFoldGeometry.Arch middle = arches[arches.length / 2];
-		springZ = z(middle.z() + middle.bend(springY / verticalScale) + archBow(fallStart));
+		FrogStomachFoldGeometry.Arch[] arches = FrogStomachFoldGeometry.arches(
+			mouth.getZ() + portalProtectionDepth + 1, tail.getZ() - portalProtectionDepth);
+		ribStrength = new double[width];
+		for (FrogStomachFoldGeometry.Arch arch : arches)
+			for (int z = arch.startZ(); z < arch.endZ(); z++)
+				ribStrength[z] = arch.strength(z);
+		springArch = arches.length == 0 ? null : arches[(arches.length - 1) / 2];
+		springZ = springArch == null ? (mouth.getZ() + tail.getZ()) / 2 : springArch.centerZ();
 		springOutlets = springY == 0 ? 0 : random.nextInt(1, 4);
 		springJoinHeight = Math.max(3, y(4));
 		fallEnd = springY == 0 ? fallStart
 			: fallStart + Math.min(Math.max(3, z(8)), (springY - waterY) * 3 / 2);
 
 		domeHeight = new double[height];
-		archBends = new double[height][arches.length];
 		for (int y = 1; y < top; y++) {
 			double referenceY = y / verticalScale;
 			domeHeight[y] = Math.pow(Math.max(0.0d, (referenceY - 14.5d) / 15.6d), 2.3d);
-			for (int i = 0; i < arches.length; i++)
-				archBends[y][i] = arches[i].bend(referenceY);
 		}
 
 		columns = new Column[width][width];
@@ -193,7 +193,7 @@ final class FrogStomachTerrain {
 		double nx = Math.abs((x - edge / 2.0d) / horizontal(22.4d));
 		double nz = Math.abs((z - edge / 2.0d) / horizontal(22.4d));
 		double domeBase = Math.pow(Math.pow(nx, 3.4d) + Math.pow(nz, 3.4d), 2.6d / 3.4d);
-		return new Column(floor, wet && floor < waterY, fall, domeBase, archBow(x), nx);
+		return new Column(floor, wet && floor < waterY, fall, domeBase, nx);
 	}
 
 	private FallColumn waterfallColumn(int x, int z, int floor) {
@@ -241,6 +241,8 @@ final class FrogStomachTerrain {
 	}
 
 	private Cell waterfallFill(int y, int z) {
+		if (ribStrength[z] == 0.0d)
+			return Cell.MUCOSA;
 		double height = (y - waterY) / (double) (springY - waterY);
 		double edge = smoothstep(0.0d, fallRadius, Math.abs(z - springZ));
 		double transition = 0.30d + 0.47d * edge
@@ -248,15 +250,14 @@ final class FrogStomachTerrain {
 		return height >= transition ? Cell.FOLD_Y : Cell.MUCOSA;
 	}
 
-	private boolean alongSpringJoin(int x, int y, int z, Column column) {
+	private boolean alongSpringJoin(int x, int y, int z) {
 		int rise = y - springY;
-		if (springY == 0 || rise < 1 || rise > springJoinHeight || fromWaterSide(x) > fallStart + z(4))
+		if (springY == 0 || springArch == null || !springArch.contains(z) || rise < 1 || rise > springJoinHeight
+			|| fromWaterSide(x) > fallStart + z(4))
 			return false;
-		int middle = arches.length / 2;
 		double progress = (rise - 1.0d) / (springJoinHeight - 1.0d);
-		double crest = horizontal(arches[middle].z() + archBends[y][middle] + column.archBow());
 		double outletCenter = springOutlets == 2 ? springZ - 0.5d : springZ;
-		double center = Mth.lerp(progress, outletCenter, crest);
+		double center = Mth.lerp(progress, outletCenter, (springArch.startZ() + springArch.endZ() - 1) * 0.5d);
 		double width = Math.max(1.15d, horizontal(Mth.lerp(progress, 2.1d, 1.35d)));
 		return Math.abs(z - center) <= width;
 	}
@@ -271,8 +272,8 @@ final class FrogStomachTerrain {
 			return column.fall() != null && y > waterY ? waterfallFill(y, z) : Cell.MUCOSA;
 		if (y <= waterY && column.wet())
 			return Cell.WATER;
-		// Taper the blocks over the outlets into the wall along the same bend as the middle fold.
-		boolean springJoin = alongSpringJoin(x, y, z, column);
+		// Taper the blocks over the outlets within the middle fold.
+		boolean springJoin = alongSpringJoin(x, y, z);
 		if (springJoin && fromWaterSide(x) <= fallStart)
 			return Cell.FOLD_Y;
 		if (inWatercourse(column, y)) {
@@ -285,12 +286,18 @@ final class FrogStomachTerrain {
 		// into the cavity, using the fold material where a crest reaches the new surface.
 		if (wallProfile[profileIndex(x, y, z)] != Cell.AIR.ordinal())
 			return springJoin ? Cell.FOLD_Y : Cell.MUCOSA;
+		// Keep axial gaps clear when the exposed lining is expanded by one block.
+		boolean canReceiveFold = ribStrength[z] > 0.0d || z - mouth.getZ() <= portalProtectionDepth
+			|| tail.getZ() - z <= portalProtectionDepth;
 		Cell lining = Cell.AIR;
 		for (Direction face : FACES) {
 			Cell neighbour = CELL_TYPES[wallProfile[profileIndex(x + face.getStepX(), y + face.getStepY(),
 				z + face.getStepZ())]];
-			if (neighbour == Cell.FOLD_X || neighbour == Cell.FOLD_Y)
-				return neighbour;
+			if (neighbour == Cell.FOLD_X || neighbour == Cell.FOLD_Y) {
+				if (canReceiveFold)
+					return neighbour;
+				lining = Cell.MUCOSA;
+			}
 			if (neighbour == Cell.MUCOSA)
 				lining = neighbour;
 		}
@@ -315,13 +322,7 @@ final class FrogStomachTerrain {
 		double sz = z / scale;
 		double field = Math.pow(base, 0.4d) + liningNoise.getValue(sx / 10.5d, sy / 9.5d, sz / 10.5d) * 0.054d
 			+ liningNoise.getValue(sx / 5.2d + 7.1d, sy / 5.2d - 3.3d, sz / 5.2d + 5.9d) * 0.019d;
-		// Leave mucosa between the ribs and the tail arch after both profiles are thickened.
-		double ribWeight = smoothstep(0.0d, horizontal(2.0d), ribLimit - z);
-		double muscle = 0.0d;
-		if (ribWeight > 0.0d)
-			for (int i = 0; i < arches.length; i++)
-				muscle = Math.max(muscle, arches[i].strength(sz, archBends[y][i] + column.archBow()));
-		double ribs = muscle * ribWeight * (0.070d + 0.075d * smoothstep(0.20d, 0.82d, column.sideRadius()));
+		double ribs = ribStrength[z] * (0.070d + 0.075d * smoothstep(0.20d, 0.82d, column.sideRadius()));
 		double throat = portalArch(x, y, z - mouth.getZ(), mouth, 0.17d);
 		double pylorus = portalArch(x, y, tail.getZ() - z, tail, 0.20d);
 		double crest = Math.max(ribs, Math.max(throat, pylorus));
@@ -339,16 +340,16 @@ final class FrogStomachTerrain {
 	}
 
 	private double portalArch(int x, int y, int depth, BlockPos portal, double strength) {
-		if (depth < 0 || depth > portalArchLength)
+		if (depth < 0 || depth > portalProtectionDepth)
 			return 0.0d;
 		double radius = Math.clamp(horizontal(5.7d), 4.0d, 10.0d);
 		double portalCy = portal.getY() + (FrogStomachSpace.PORTAL_SIZE - 1) / 2.0d;
 		double ring = Math.hypot((x - centerX) / radius,
 			(y - portalCy) / Math.clamp(4.9d * verticalScale, 3.4d, 8.0d));
 		double main = Math.max(0.0d, 1.0d - Math.abs(ring - 1.10d) / 0.45d)
-			* (1.0d - smoothstep(0.5d, portalArchLength, depth));
+			* (1.0d - smoothstep(0.5d, portalProtectionDepth, depth));
 		double outer = Math.max(0.0d, 1.0d - Math.abs(ring - 1.43d) / 0.24d)
-			* (1.0d - smoothstep(0.0d, portalArchLength * 0.65d, depth)) * 0.82d;
+			* (1.0d - smoothstep(0.0d, portalProtectionDepth * 0.65d, depth)) * 0.82d;
 		return Math.max(main, outer) * strength;
 	}
 
@@ -413,10 +414,6 @@ final class FrogStomachTerrain {
 		return reference * scale;
 	}
 
-	private double archBow(int x) {
-		return 1.5d * Math.cos((x / scale - 23.5d) * 0.09d);
-	}
-
 	private int fromWaterSide(int x) {
 		return waterfallOnWest ? x : edge - x;
 	}
@@ -436,6 +433,5 @@ final class FrogStomachTerrain {
 
 	private record FallColumn(int floor, boolean channel) {}
 
-	private record Column(int floor, boolean wet, FallColumn fall, double domeBase, double archBow,
-		double sideRadius) {}
+	private record Column(int floor, boolean wet, FallColumn fall, double domeBase, double sideRadius) {}
 }

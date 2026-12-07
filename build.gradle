@@ -147,6 +147,12 @@ sourceSets.main.resources {
     exclude '.cache/'
 }
 
+tasks.named('processResources', ProcessResources) {
+    from('art/giant_frog_factory.bbmodel') {
+        into 'assets/create_biotech/blockbench'
+    }
+}
+
 apply from: 'gradle/compact-resources.gradle'
 
 def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {

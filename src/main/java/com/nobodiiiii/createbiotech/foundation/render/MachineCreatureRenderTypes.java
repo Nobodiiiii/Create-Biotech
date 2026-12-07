@@ -12,6 +12,7 @@ import dev.engine_room.flywheel.lib.model.baked.PartialModel;
 import dev.engine_room.flywheel.lib.util.RendererReloadCache;
 import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.resources.model.BakedModel;
 
 /** Block-atlas materials that preserve creature alpha masks and optional double-sided geometry. */
 final class MachineCreatureRenderTypes {
@@ -50,7 +51,11 @@ final class MachineCreatureRenderTypes {
 	}
 
 	private static RendererReloadCache<PartialModel, Model> partials(boolean doubleSided) {
-		return new RendererReloadCache<>(partial -> new BakedModelBuilder(partial.get())
+		return new RendererReloadCache<>(partial -> bake(partial.get(), doubleSided));
+	}
+
+	static Model bake(BakedModel model, boolean doubleSided) {
+		return new BakedModelBuilder(model)
 			.materialFunc((renderType, shaded, ao) -> {
 				var material = ModelUtil.getMaterial(renderType, shaded, ao);
 				if (material == null)
@@ -62,7 +67,7 @@ final class MachineCreatureRenderTypes {
 						.mipmap(false);
 				return builder.build();
 			})
-			.build());
+			.build();
 	}
 
 	static Model partial(PartialModel partial, boolean doubleSided) {

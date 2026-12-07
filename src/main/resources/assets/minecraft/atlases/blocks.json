@@ -126,6 +126,10 @@
     },
     {
       "type": "single",
+      "resource": "create_biotech:block/giant_frog_factory_eye"
+    },
+    {
+      "type": "single",
       "resource": "minecraft:entity/shulker/shulker"
     },
     {

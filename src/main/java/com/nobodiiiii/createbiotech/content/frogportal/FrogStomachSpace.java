@@ -14,6 +14,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -109,8 +110,26 @@ public final class FrogStomachSpace {
 
 	/** Returns the room containing {@code pos}, or {@code -1} when it lies in a grid gap. */
 	static long spaceIndexAt(BlockPos pos) {
-		int width = width();
+		return spaceIndexAt(pos, width());
+	}
+
+	public static long spaceIndexAt(BlockPos pos, int width) {
 		return spaceIndexAt(pos, width, width + GAP);
+	}
+
+	static long spaceIndexInChunk(ChunkPos chunk) {
+		// Every room and every gap is at least one chunk wide. If a room overlaps
+		// this chunk, one of the chunk's corners is in that room and only that room.
+		int width = width();
+		BlockPos.MutableBlockPos corner = new BlockPos.MutableBlockPos();
+		for (int x : new int[] { chunk.getMinBlockX(), chunk.getMaxBlockX() }) {
+			for (int z : new int[] { chunk.getMinBlockZ(), chunk.getMaxBlockZ() }) {
+				long index = spaceIndexAt(corner.set(x, BASE_Y, z), width);
+				if (index >= 0)
+					return index;
+			}
+		}
+		return -1;
 	}
 
 	private static long spaceIndexAt(BlockPos pos, int width, int spacing) {
