@@ -330,10 +330,12 @@ final class FrogStomachTerrain {
 			return Cell.AIR;
 		if (crest < 0.044d || field >= 1.12d)
 			return Cell.MUCOSA;
-		boolean crown = sy >= 23.0d && column.sideRadius() < 0.76d
-			|| throat > ribs && topOfArch(x, y, mouth)
-			|| pylorus > ribs && topOfArch(x, y, tail);
-		return crown ? Cell.FOLD_X : Cell.FOLD_Y;
+		int mouthY = y - mouth.getY();
+		boolean acrossPortal = Math.abs(x - centerX) <= Math.max(3, z(4))
+			&& (throat > ribs && (mouthY < 0 || mouthY >= FrogStomachSpace.PORTAL_SIZE)
+				|| pylorus > ribs && y >= tail.getY() + FrogStomachSpace.PORTAL_SIZE);
+		boolean across = sy >= 23.0d && column.sideRadius() < 0.76d || acrossPortal;
+		return across ? Cell.FOLD_X : Cell.FOLD_Y;
 	}
 
 	private double portalArch(int x, int y, int depth, BlockPos portal, double strength) {
@@ -348,10 +350,6 @@ final class FrogStomachTerrain {
 		double outer = Math.max(0.0d, 1.0d - Math.abs(ring - 1.43d) / 0.24d)
 			* (1.0d - smoothstep(0.0d, portalArchLength * 0.65d, depth)) * 0.82d;
 		return Math.max(main, outer) * strength;
-	}
-
-	private boolean topOfArch(int x, int y, BlockPos portal) {
-		return y >= portal.getY() + FrogStomachSpace.PORTAL_SIZE && Math.abs(x - centerX) <= Math.max(3, z(4));
 	}
 
 	private boolean protectedAir(int x, int y, int z) {

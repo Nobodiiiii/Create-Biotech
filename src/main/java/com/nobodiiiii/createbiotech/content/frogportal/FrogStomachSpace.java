@@ -109,14 +109,28 @@ public final class FrogStomachSpace {
 
 	/** Returns the room containing {@code pos}, or {@code -1} when it lies in a grid gap. */
 	static long spaceIndexAt(BlockPos pos) {
-		int spacing = width() + GAP;
+		int width = width();
+		return spaceIndexAt(pos, width, width + GAP);
+	}
+
+	private static long spaceIndexAt(BlockPos pos, int width, int spacing) {
 		long col = Math.floorDiv(pos.getX(), spacing);
 		long row = Math.floorDiv(pos.getZ(), spacing);
 		if (col < 0 || col >= ROW || row < 0)
 			return -1L;
 		int localX = Math.floorMod(pos.getX(), spacing);
 		int localZ = Math.floorMod(pos.getZ(), spacing);
-		return localX < width() && localZ < width() ? row * ROW + col : -1L;
+		return localX < width && localZ < width ? row * ROW + col : -1L;
+	}
+
+	/** Returns local coordinates within the outer room bounds, including the shell. */
+	@Nullable
+	public static BlockPos localPos(BlockPos pos, int width, int height) {
+		int spacing = width + GAP;
+		int localY = pos.getY() - BASE_Y;
+		if (localY < 0 || localY >= height || spaceIndexAt(pos, width, spacing) < 0)
+			return null;
+		return new BlockPos(Math.floorMod(pos.getX(), spacing), localY, Math.floorMod(pos.getZ(), spacing));
 	}
 
 	@Nullable

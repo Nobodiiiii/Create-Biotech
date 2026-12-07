@@ -176,6 +176,7 @@ public class CreateBiotechClient {
 		});
 		event.registerReloadListener(SlimeBeltHelper.LISTENER);
 		event.registerReloadListener(MagmaBeltHelper.LISTENER);
+		event.registerReloadListener((ResourceManagerReloadListener) FrogStomachWallColors::reload);
 	}
 
 	@SuppressWarnings({"rawtypes", "unchecked"})
@@ -191,8 +192,15 @@ public class CreateBiotechClient {
 	}
 
 	@SubscribeEvent
+	public static void registerBlockColors(RegisterColorHandlersEvent.Block event) {
+		event.register((state, level, pos, tintIndex) -> FrogStomachWallColors.blockColor(level, pos, tintIndex),
+			CBBlocks.FROG_STOMACH_WALL.get());
+	}
+
+	@SubscribeEvent
 	public static void registerItemColors(RegisterColorHandlersEvent.Item event) {
 		CBClientRenderRegistration.registerItemColors(event);
+		event.register((stack, tintIndex) -> FrogStomachWallColors.itemColor(), CBItems.FROG_STOMACH_WALL.get());
 	}
 
 	@SubscribeEvent

@@ -1,0 +1,14 @@
+{
+  "replace": false,
+  "values": [
+    "create_biotech:frog_stomach_wall",
+    "create_biotech:frog_stomach_mucosa",
+    "create_biotech:frog_stomach_fold",
+    "create_biotech:frog_stomach_fungus",
+    "create_biotech:frog_stomach_fungus_stem",
+    "create_biotech:frog_stomach_fungus_cap",
+    "create_biotech:frog_stomach_secretion",
+    "create_biotech:frog_digestive_tract",
+    "create_biotech:frog_digestive_tract_wall"
+  ]
+}
