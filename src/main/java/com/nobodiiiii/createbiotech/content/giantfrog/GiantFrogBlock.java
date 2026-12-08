@@ -3,6 +3,8 @@ package com.nobodiiiii.createbiotech.content.giantfrog;
 import java.util.List;
 import java.util.stream.Stream;
 
+import javax.annotation.Nullable;
+
 import com.mojang.serialization.MapCodec;
 import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
@@ -23,6 +25,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -56,7 +59,6 @@ import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -262,6 +264,24 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 	}
 
 	@Override
+	public SoundType getSoundType(BlockState state, LevelReader level, BlockPos pos, @Nullable Entity entity) {
+		Block casing = getCasing(state, level, pos);
+		return casing == null ? super.getSoundType(state, level, pos, entity)
+			: casing.defaultBlockState().getSoundType(level, pos, entity);
+	}
+
+	@Override
+	public boolean addLandingEffects(BlockState state, ServerLevel level, BlockPos pos, BlockState landedOn,
+		LivingEntity entity, int count) {
+		Block casing = getCasing(state, level, pos);
+		if (casing == null)
+			return false;
+		level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, casing.defaultBlockState()).setPos(pos),
+			entity.getX(), entity.getY(), entity.getZ(), count, 0.0, 0.0, 0.0, 0.15);
+		return true;
+	}
+
+	@Override
 	public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
 		return getBodyShape(state);
 	}
@@ -312,12 +332,6 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 		if (builder.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof GiantFrogBlockEntity frog)
 			drops.forEach(stack -> addFrogComponents(stack, frog));
 		return drops;
-	}
-
-	@Override
-	public ItemStack getCloneItemStack(BlockState state, HitResult target, LevelReader level, BlockPos pos,
-		Player player) {
-		return createDropStack(level, getMainPos(pos, state));
 	}
 
 	public static AABB getBodyBounds(BlockPos pos) {
@@ -463,13 +477,6 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 		return mainPos.relative(facing.getOpposite(), CENTER_OFFSET + 1);
 	}
 
-	private static ItemStack createDropStack(BlockGetter level, BlockPos mainPos) {
-		ItemStack stack = new ItemStack(level.getBlockState(mainPos).getBlock());
-		if (level.getBlockEntity(mainPos) instanceof GiantFrogBlockEntity frog)
-			addFrogComponents(stack, frog);
-		return stack;
-	}
-
 	private static void addFrogComponents(ItemStack stack, GiantFrogBlockEntity frog) {
 		if (!(stack.getItem() instanceof GiantFrogItem))
 			return;
@@ -483,6 +490,15 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 	public static BlockPos getMainPos(BlockPos pos, BlockState state) {
 		return pos.offset(CENTER_OFFSET - state.getValue(X_OFFSET), -state.getValue(Y_OFFSET),
 			CENTER_OFFSET - state.getValue(Z_OFFSET));
+	}
+
+	@Nullable
+	public static Block getCasing(BlockState state, BlockGetter level, BlockPos pos) {
+		if (state.is(CBBlocks.GIANT_FROG_FACTORY.get())
+			&& level.getBlockEntity(getMainPos(pos, state)) instanceof GiantFrogBlockEntity frog
+			&& frog.getBlockState().is(state.getBlock()) && isMain(frog.getBlockState()))
+			return frog.getCasing();
+		return null;
 	}
 
 	private static VoxelShape getBodyShape(BlockState state) {

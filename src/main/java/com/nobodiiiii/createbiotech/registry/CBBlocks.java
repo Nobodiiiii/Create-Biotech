@@ -386,10 +386,15 @@ public class CBBlocks {
 	public static final Map<DyeColor, DeferredHolder<Block, BufferPadBlock>> BUFFER_PADS = registerBufferPads();
 	public static final DeferredHolder<Block, BufferPadBlock> BUFFER_PAD = BUFFER_PADS.get(DyeColor.RED);
 
+	private static final SoundType SLIME_WITH_MUD_STEPS = new DeferredSoundType(
+		SoundType.SLIME_BLOCK.getVolume(), SoundType.SLIME_BLOCK.getPitch(),
+		SoundType.SLIME_BLOCK::getBreakSound, SoundType.MUD::getStepSound, SoundType.SLIME_BLOCK::getPlaceSound,
+		SoundType.SLIME_BLOCK::getHitSound, SoundType.SLIME_BLOCK::getFallSound);
+
 	public static final DeferredHolder<Block, GiantFrogBlock> GIANT_FROG =
 		BLOCKS.register("giant_frog",
 			() -> new GiantFrogBlock(Block.Properties.of()
-				.sound(SoundType.SLIME_BLOCK)
+				.sound(SLIME_WITH_MUD_STEPS)
 				.strength(1.0f)
 				.mapColor(MapColor.COLOR_GREEN)
 				.noOcclusion()));
@@ -397,7 +402,7 @@ public class CBBlocks {
 	public static final DeferredHolder<Block, GiantFrogBlock> GIANT_FROG_FACTORY =
 		BLOCKS.register("giant_frog_factory",
 			() -> new GiantFrogBlock(Block.Properties.of()
-				.sound(SoundType.SLIME_BLOCK)
+				.sound(SLIME_WITH_MUD_STEPS)
 				.strength(1.0f)
 				.mapColor(MapColor.COLOR_GREEN)
 				.noOcclusion()));
@@ -430,18 +435,13 @@ public class CBBlocks {
 				.sound(SoundType.COPPER)
 				.noLootTable()));
 
-	private static final SoundType FROG_STOMACH_TISSUE_SOUND = new DeferredSoundType(
-		SoundType.SLIME_BLOCK.getVolume(), SoundType.SLIME_BLOCK.getPitch(),
-		SoundType.SLIME_BLOCK::getBreakSound, SoundType.MUD::getStepSound, SoundType.SLIME_BLOCK::getPlaceSound,
-		SoundType.SLIME_BLOCK::getHitSound, SoundType.SLIME_BLOCK::getFallSound);
-
 	// Pink living terrain lining the floor, ceiling, and walls of every new stomach room.
 	public static final DeferredHolder<Block, FrogStomachMucosaBlock> FROG_STOMACH_MUCOSA =
 		BLOCKS.register("frog_stomach_mucosa",
 			() -> new FrogStomachMucosaBlock(Block.Properties.ofFullCopy(Blocks.DIRT)
 				.mapColor(DyeColor.PINK)
 				.instrument(NoteBlockInstrument.BASEDRUM)
-				.sound(FROG_STOMACH_TISSUE_SOUND)));
+				.sound(SLIME_WITH_MUD_STEPS)));
 
 	public static final DeferredHolder<Block, FrogStomachSealedMucosaBlock> FROG_STOMACH_SEALED_MUCOSA =
 		BLOCKS.register("frog_stomach_sealed_mucosa",
@@ -456,7 +456,7 @@ public class CBBlocks {
 			() -> new FrogStomachFoldBlock(Block.Properties.ofFullCopy(Blocks.DIRT)
 				.mapColor(DyeColor.PINK)
 				.instrument(NoteBlockInstrument.BASEDRUM)
-				.sound(FROG_STOMACH_TISSUE_SOUND)));
+				.sound(SLIME_WITH_MUD_STEPS)));
 
 	// Six-way stomach plant with a dedicated mature structure palette.
 	public static final DeferredHolder<Block, FrogStomachFungusBlock> FROG_STOMACH_FUNGUS =

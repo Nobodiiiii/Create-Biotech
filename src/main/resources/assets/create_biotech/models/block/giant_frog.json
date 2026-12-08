@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:block/block",
   "textures": {
-    "particle": "create_biotech:block/frog_stomach_wall"
+    "particle": "create_biotech:block/frog_stomach_wall_white"
   }
 }

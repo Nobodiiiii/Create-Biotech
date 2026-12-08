@@ -195,6 +195,7 @@ public class CreateBiotechClient {
 	public static void registerBlockColors(RegisterColorHandlersEvent.Block event) {
 		event.register((state, level, pos, tintIndex) -> FrogStomachWallColors.blockColor(level, pos, tintIndex),
 			CBBlocks.FROG_STOMACH_WALL.get());
+		event.register(GiantFrogParticleModel::particleColor, CBBlocks.GIANT_FROG.get(), CBBlocks.GIANT_FROG_FACTORY.get());
 	}
 
 	@SubscribeEvent

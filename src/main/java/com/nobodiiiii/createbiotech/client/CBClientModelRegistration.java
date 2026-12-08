@@ -196,6 +196,7 @@ final class CBClientModelRegistration {
 		customBlockModels.register(CreateBiotech.asResource("frog_digestive_tract"), FrogDigestiveTractModel::new);
 		customBlockModels.register(CreateBiotech.asResource("frog_digestive_tract_wall"), FrogDigestiveTractWallModel::new);
 		customBlockModels.register(CreateBiotech.asResource("frog_stomach_wall"), FrogStomachWallModel::new);
+		customBlockModels.register(CreateBiotech.asResource("giant_frog_factory"), GiantFrogParticleModel::new);
 		customBlockModels.register(CreateBiotech.asResource("frog_portal_casing"), FrogPortalModel::new);
 		customBlockModels.register(CreateBiotech.asResource("frog_portal_frame"), FrogPortalModel::new);
 		customBlockModels.register(CreateBiotech.asResource("frog_portal_bars"), FrogPortalModel::new);
