@@ -116,7 +116,7 @@ public final class FrogStomachSpace {
 			portal.getY() + PORTAL_SIZE / 2.0d + MOUTH_ENTRY_Y_OFFSET, portal.getZ() + 0.5d);
 	}
 
-	private static BlockPos savedPortalPos(ServerLevel level, long index, PortalType type) {
+	static BlockPos savedPortalPos(ServerLevel level, long index, PortalType type) {
 		FrogStomachRoom room = FrogStomachSavedData.get(level.getServer()).getRoom(index);
 		return room == null ? portalPos(origin(index), width(), height(), type)
 			: portalPos(room.origin(), room.width(), room.height(), type);

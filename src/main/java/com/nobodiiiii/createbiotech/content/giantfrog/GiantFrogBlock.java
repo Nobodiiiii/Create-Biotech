@@ -1,6 +1,7 @@
 package com.nobodiiiii.createbiotech.content.giantfrog;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 import com.mojang.serialization.MapCodec;
 import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
@@ -30,6 +31,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
@@ -444,6 +446,11 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 
 	public static BlockPos getMouthInputPos(BlockPos mainPos, BlockState state) {
 		return mainPos.relative(state.getValue(FACING));
+	}
+
+	public static Stream<ChunkPos> getFootprintChunks(BlockPos mainPos) {
+		return ChunkPos.rangeClosed(new ChunkPos(mainPos.offset(-CENTER_OFFSET, 0, -CENTER_OFFSET)),
+			new ChunkPos(mainPos.offset(CENTER_OFFSET, 0, CENTER_OFFSET)));
 	}
 
 	/** The air block one block beyond the front edge of the frog's mouth. */

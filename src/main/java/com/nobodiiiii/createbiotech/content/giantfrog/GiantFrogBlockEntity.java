@@ -8,6 +8,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractBehaviour;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogPortalBeltTransfer;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachCasingPacket;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachChunkTicket;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachDimensions;
@@ -84,6 +85,8 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	private int beltTransferAge;
 	private int previousBeltTransferAge;
 	private int beltTransferDuration = DEFAULT_BELT_TRANSFER_TICKS;
+	private boolean beltTransferRoomReady;
+	private int nextMouthBeltSlot;
 
 	public GiantFrogBlockEntity(BlockPos pos, BlockState state) {
 		super(CBBlockEntityTypes.GIANT_FROG.get(), pos, state);
@@ -306,7 +309,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		BlockPos beltPos = GiantFrogBlock.getMouthInputPos(worldPosition, getBlockState())
 			.relative(facing);
 		Direction requiredMovement = facing.getOpposite();
-		return isBeltMovingToward(level, beltPos, requiredMovement);
+		return hasActiveBeltTransfer() || isBeltMovingToward(level, beltPos, requiredMovement);
 	}
 
 	public float getTongueAnimationAge(float partialTicks) {
@@ -437,22 +440,27 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	}
 
 	private boolean canAcceptBeltInput(Direction side) {
-		if (!GiantFrogBlock.isMouthInputPart(getBlockState()) || side != getFacing(getBlockState()).getOpposite())
-			return false;
-		GiantFrogBlockEntity mainFrog = getMainFrog();
-		return mainFrog != null && !mainFrog.hasActiveBeltTransfer() && mainFrog.pendingEat == null;
+		return isMouthInputSide(side) && getMainFrog() != null;
 	}
 
 	private boolean isBeltTransferOccupied(Direction side) {
-		if (!GiantFrogBlock.isMouthInputPart(getBlockState()) || side != getFacing(getBlockState()).getOpposite())
+		if (!isMouthInputSide(side))
 			return false;
 		GiantFrogBlockEntity mainFrog = getMainFrog();
-		return mainFrog == null || mainFrog.hasActiveBeltTransfer() || mainFrog.pendingEat != null;
+		return mainFrog == null || mainFrog.isBusyAtMouth();
+	}
+
+	private boolean isMouthInputSide(Direction side) {
+		return GiantFrogBlock.isMouthInputPart(getBlockState()) && side == getFacing(getBlockState()).getOpposite();
+	}
+
+	private boolean isBusyAtMouth() {
+		return hasActiveBeltTransfer() || pendingEat != null;
 	}
 
 	private ItemStack handleBeltInsertion(TransportedItemStack transported, Direction side, boolean simulate) {
-		GiantFrogBlockEntity mainFrog = getMainFrog();
-		if (mainFrog == null || mainFrog.hasActiveBeltTransfer())
+		GiantFrogBlockEntity mainFrog = isMouthInputSide(side) ? getMainFrog() : null;
+		if (mainFrog == null || mainFrog.isBusyAtMouth())
 			return transported.stack;
 		if (simulate)
 			return ItemStack.EMPTY;
@@ -479,16 +487,20 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			return;
 
 		previousBeltTransferAge = beltTransferAge;
-		beltTransferAge++;
-		setChanged();
+		if (beltTransferAge < beltTransferDuration) {
+			beltTransferAge++;
+			setChanged();
+		}
 		if (beltTransferAge < beltTransferDuration)
 			return;
 
-		ItemStack transferred = beltTransferItem.stack.copy();
-		clearBeltTransfer();
-		ItemStack remainder = insertItemIntoStomach(transferred, false);
-		if (!remainder.isEmpty())
-			dropBeltTransferRemainder(remainder);
+		ItemStack remainder = insertBeltTransferIntoStomach();
+		if (ItemStack.matches(remainder, beltTransferItem.stack))
+			return;
+		if (remainder.isEmpty())
+			clearBeltTransfer();
+		else
+			beltTransferItem.stack = remainder;
 		setChanged();
 		sendData();
 	}
@@ -509,11 +521,8 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		if (!hasActiveBeltTransfer())
 			return;
 		previousBeltTransferAge = beltTransferAge;
-		if (beltTransferAge < beltTransferDuration) {
+		if (beltTransferAge < beltTransferDuration)
 			beltTransferAge++;
-			return;
-		}
-		clearBeltTransfer();
 	}
 
 	private void clearBeltTransfer() {
@@ -521,6 +530,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		beltTransferAge = 0;
 		previousBeltTransferAge = 0;
 		beltTransferDuration = DEFAULT_BELT_TRANSFER_TICKS;
+		beltTransferRoomReady = false;
 	}
 
 	private int getBeltTransferDuration() {
@@ -580,29 +590,33 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			.add(sideways.scale(sideOffset));
 	}
 
-	private ItemStack insertItemIntoStomach(ItemStack stack, boolean simulate) {
-		if (stack.isEmpty())
-			return ItemStack.EMPTY;
-		if (simulate)
-			return ItemStack.EMPTY;
+	private ItemStack insertBeltTransferIntoStomach() {
+		ItemStack stack = beltTransferItem.stack;
 		if (!(level instanceof ServerLevel serverLevel))
 			return stack;
 
 		MinecraftServer server = serverLevel.getServer();
 		ServerLevel frogLevel = server.getLevel(FrogStomachDimensions.FROG_STOMACH);
-		if (frogLevel == null)
-			return stack;
+		if (frogLevel == null || !beltTransferRoomReady && ensureRoom(server, frogLevel) < 0) {
+			dropBeltTransferRemainder(stack);
+			return ItemStack.EMPTY;
+		}
+		beltTransferRoomReady = true;
 
-		long index = ensureRoom(server, frogLevel);
-		if (index < 0)
-			return stack;
-		Vec3 entryPos = FrogStomachSpace.mouthEntryPos(frogLevel, index);
+		FrogPortalBeltTransfer.MouthTransfer transfer =
+			FrogPortalBeltTransfer.insertAtMouth(frogLevel, spaceIndex, beltTransferItem, nextMouthBeltSlot);
+		if (transfer != null) {
+			nextMouthBeltSlot = transfer.nextSlot();
+			return transfer.remainder();
+		}
+
+		Vec3 entryPos = FrogStomachSpace.mouthEntryPos(frogLevel, spaceIndex);
 		ItemEntity item = new ItemEntity(frogLevel, entryPos.x, entryPos.y, entryPos.z, stack.copy());
 		item.setDeltaMovement(FrogStomachSpace.itemMouthEntryVelocity());
 		item.setPortalCooldown();
 		item.setDefaultPickUpDelay();
 		if (!frogLevel.addFreshEntity(item))
-			return stack;
+			dropBeltTransferRemainder(stack);
 
 		return ItemStack.EMPTY;
 	}
@@ -733,6 +747,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			? null
 			: BuiltInRegistries.BLOCK.getOptional(casingId).orElse(null);
 		frogLocationRecorded = false;
+		beltTransferRoomReady = false;
 		if (tag.contains("BeltTransferItem")) {
 			beltTransferItem = TransportedItemStack.read(tag.getCompound("BeltTransferItem"), registries);
 			beltTransferAge = tag.getInt("BeltTransferAge");
