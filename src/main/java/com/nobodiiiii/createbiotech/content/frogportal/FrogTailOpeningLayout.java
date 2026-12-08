@@ -77,13 +77,11 @@ final class FrogTailOpeningLayout {
 
 	static BlockState valveState(boolean positiveX, boolean upper) {
 		return CBBlocks.FROG_DIGESTIVE_TRACT_VALVE.get().defaultBlockState()
-			.setValue(FrogDigestiveTractBehaviour.AXIS, Direction.Axis.X)
 			.setValue(FrogDigestiveTractValveBlock.QUADRANT, Quadrant.at(positiveX, upper));
 	}
 
 	static BlockState portalState() {
-		return CBBlocks.FROG_DIGESTIVE_TRACT.get().defaultBlockState()
-			.setValue(FrogDigestiveTractBehaviour.AXIS, Direction.Axis.X);
+		return CBBlocks.FROG_DIGESTIVE_TRACT.get().defaultBlockState();
 	}
 
 	record MovingFrame(int x, int y, int dx, int dy, Part part) {

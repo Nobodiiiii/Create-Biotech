@@ -400,12 +400,6 @@ final class FrogStomachTerrain {
 		return walkwayLateralWeight(x - centerX, scale) * longitudinal;
 	}
 
-	/** At the tail wall the old walkway had reached its full width. */
-	static boolean isTailWalkwayColumn(int portalXOffset, int roomWidth) {
-		double distance = portalXOffset - (FrogStomachSpace.PORTAL_SIZE - 1) / 2.0d;
-		return walkwayLateralWeight(distance, (roomWidth - 1) / 47.0d) >= WALKWAY_CLEARANCE_THRESHOLD;
-	}
-
 	private static double walkwayLateralWeight(double distance, double scale) {
 		double width = Math.max(2.5d, 2.6d * scale);
 		return 1.0d - smoothstep(width, width + Math.max(1.1d, 3.4d * scale), Math.abs(distance));

@@ -8,8 +8,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-import javax.annotation.Nullable;
-
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogBlock;
 
@@ -42,25 +40,19 @@ public final class FrogStomachChunkTicket {
 	private final ChunkPos firstChunk;
 	private final ChunkPos lastChunk;
 
-	public FrogStomachChunkTicket(ServerLevel level, long spaceIndex, @Nullable FrogStomachRoom room) {
+	public FrogStomachChunkTicket(ServerLevel level, long spaceIndex, FrogStomachRoom room) {
 		this.level = level;
 		this.spaceIndex = spaceIndex;
-		BlockPos origin = FrogStomachSpace.origin(spaceIndex);
-		int edge = FrogStomachSpace.width() - 1;
-		firstChunk = room == null ? new ChunkPos(origin) : room.firstChunk();
-		lastChunk = room == null ? new ChunkPos(origin.offset(edge, 0, edge)) : room.lastChunk();
+		firstChunk = room.firstChunk();
+		lastChunk = room.lastChunk();
 		ServerChunkCache chunks = level.getChunkSource();
 		ChunkPos.rangeClosed(firstChunk, lastChunk)
 			.forEach(pos -> chunks.addRegionTicket(TYPE, pos, TICKING_DISTANCE, owner, true));
 		ACTIVE_TICKETS.merge(level, 1, Integer::sum);
 	}
 
-	public long spaceIndex() {
-		return spaceIndex;
-	}
-
-	public boolean matches(long index, @Nullable FrogStomachRoom room) {
-		return spaceIndex() == index && (room == null || firstChunk.equals(room.firstChunk()) && lastChunk.equals(room.lastChunk()));
+	public boolean matches(long index) {
+		return spaceIndex == index;
 	}
 
 	public void release() {
@@ -116,8 +108,7 @@ public final class FrogStomachChunkTicket {
 				continue;
 			BlockPos pos = player.blockPosition();
 			long index = FrogStomachSpace.spaceIndexAt(stomach, pos);
-			if (index < 0 || data.getRoom(index) == null && (pos.getY() < 0 || pos.getY() >= FrogStomachSpace.height())
-				|| !occupiedRooms.add(index))
+			if (index < 0 || !occupiedRooms.add(index))
 				continue;
 			FrogStomachSavedData.FrogLocation frog = data.getFrogLocation(index);
 			if (frog == null)

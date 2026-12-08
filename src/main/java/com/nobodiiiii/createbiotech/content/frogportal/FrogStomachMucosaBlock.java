@@ -19,7 +19,7 @@ public class FrogStomachMucosaBlock extends Block {
 
 	public FrogStomachMucosaBlock(Properties properties) {
 		super(properties);
-		registerDefaultState(defaultBlockState().trySetValue(SKYLIGHT_PASS, false));
+		registerDefaultState(defaultBlockState().setValue(SKYLIGHT_PASS, false));
 	}
 
 	@Override
@@ -29,12 +29,12 @@ public class FrogStomachMucosaBlock extends Block {
 
 	@Override
 	protected int getLightBlock(BlockState state, BlockGetter level, BlockPos pos) {
-		return state.getOptionalValue(SKYLIGHT_PASS).orElse(false) ? 0 : super.getLightBlock(state, level, pos);
+		return state.getValue(SKYLIGHT_PASS) ? 0 : super.getLightBlock(state, level, pos);
 	}
 
 	@Override
 	protected boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
-		return state.getOptionalValue(SKYLIGHT_PASS).orElse(false) || super.propagatesSkylightDown(state, level, pos);
+		return state.getValue(SKYLIGHT_PASS) || super.propagatesSkylightDown(state, level, pos);
 	}
 
 	@Override

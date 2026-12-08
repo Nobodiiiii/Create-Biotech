@@ -27,7 +27,7 @@ import net.minecraft.world.phys.Vec3;
  *   <li>a monotonic counter that hands out a unique space index to every Giant Frog on its first
  *       successful swallow, and</li>
  *   <li>the current dimension, block position, and facing of the Giant Frog bound to each room, and</li>
- *   <li>legacy per-player return points retained as a fallback for rooms created by older versions.</li>
+ *   <li>room bounds and per-player return points for when the bound frog's dimension is unavailable.</li>
  * </ul>
  * Stored on the overworld data storage, mirroring {@code ShulkerTeleporterSavedData}.
  */
@@ -49,7 +49,7 @@ public class FrogStomachSavedData extends SavedData {
 
 	/** Allocate and return the next free space index. */
 	public long allocateSpace() {
-		long index = Math.max(nextIndex, FrogStomachSpace.FIRST_SPACED_INDEX);
+		long index = Math.max(nextIndex, FrogStomachSpace.FIRST_ROOM_INDEX);
 		nextIndex = index + 1;
 		setDirty();
 		return index;
@@ -141,7 +141,6 @@ public class FrogStomachSavedData extends SavedData {
 			roomTag.putInt("Width", room.width());
 			roomTag.putInt("Height", room.height());
 			roomTag.putBoolean("Factory", room.factory());
-			roomTag.putInt("LightingVersion", room.lightingVersion());
 			roomTags.add(roomTag);
 		});
 		tag.put("Rooms", roomTags);
@@ -192,7 +191,7 @@ public class FrogStomachSavedData extends SavedData {
 				continue;
 			try {
 				data.setRoom(room.getLong("SpaceIndex"), new FrogStomachRoom(BlockPos.of(room.getLong("Origin")),
-					room.getInt("Width"), room.getInt("Height"), room.getBoolean("Factory"), room.getInt("LightingVersion")));
+					room.getInt("Width"), room.getInt("Height"), room.getBoolean("Factory")));
 			} catch (IllegalArgumentException ignored) {}
 		}
 		data.setDirty(false);
@@ -204,8 +203,6 @@ public class FrogStomachSavedData extends SavedData {
 		if (tag.contains("X", Tag.TAG_DOUBLE) && tag.contains("Y", Tag.TAG_DOUBLE)
 			&& tag.contains("Z", Tag.TAG_DOUBLE))
 			return new Vec3(tag.getDouble("X"), tag.getDouble("Y"), tag.getDouble("Z"));
-		if (tag.contains("Pos", Tag.TAG_LONG))
-			return Vec3.atBottomCenterOf(BlockPos.of(tag.getLong("Pos")).above());
 		return null;
 	}
 

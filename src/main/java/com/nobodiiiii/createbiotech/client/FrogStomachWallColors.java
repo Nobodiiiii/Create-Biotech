@@ -9,9 +9,9 @@ import org.slf4j.Logger;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
+import com.nobodiiiii.createbiotech.client.FrogStomachClientLighting.SyncedRoom;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachDimensions;
-import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSpace;
-import com.nobodiiiii.createbiotech.registry.CBConfigs;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachRoom;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -82,30 +82,15 @@ final class FrogStomachWallColors {
 		if (!(level instanceof ClientLevel clientLevel) || !level.dimension().equals(FrogStomachDimensions.FROG_STOMACH))
 			return colors.fallback();
 
-		int width;
-		int height;
-		BlockPos local;
 		FrogStomachClientLighting lighting = FrogStomachClientLighting.forLevel(clientLevel);
-		var room = lighting == null ? null : lighting.roomAt(pos);
-		if (room != null) {
-			width = room.width();
-			height = room.height();
-			local = pos.subtract(room.origin());
-		} else {
-			if (!CBConfigs.SERVER_SPEC.isLoaded())
-				return colors.fallback();
-			try {
-				width = FrogStomachSpace.width();
-				height = FrogStomachSpace.height();
-			} catch (IllegalStateException unloadedConfig) {
-				// The server config can unload while a background mesh is still being built.
-				return colors.fallback();
-			}
-			local = FrogStomachSpace.localPos(pos, width, height);
-		}
-		if (local == null)
+		SyncedRoom entry = lighting == null ? null : lighting.roomAt(pos);
+		if (entry == null)
 			return colors.fallback();
 
+		FrogStomachRoom room = entry.room();
+		int width = room.width();
+		int height = room.height();
+		BlockPos local = pos.subtract(room.origin());
 		Direction face = shellFace(Direction.from3DDataValue(tintIndex), local, width - 1, height - 1);
 		if (face == null)
 			return colors.fallback();

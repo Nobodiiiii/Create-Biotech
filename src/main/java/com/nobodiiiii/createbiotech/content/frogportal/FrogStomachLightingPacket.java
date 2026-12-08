@@ -8,7 +8,7 @@ import net.minecraft.server.level.ServerLevel;
 public record FrogStomachLightingPacket(long index, FrogStomachRoom room) {
 	public FrogStomachLightingPacket(RegistryFriendlyByteBuf buffer) {
 		this(buffer.readVarLong(), new FrogStomachRoom(buffer.readBlockPos(), buffer.readVarInt(), buffer.readVarInt(),
-			buffer.readBoolean(), buffer.readVarInt()));
+			buffer.readBoolean()));
 	}
 
 	public void write(RegistryFriendlyByteBuf buffer) {
@@ -17,7 +17,6 @@ public record FrogStomachLightingPacket(long index, FrogStomachRoom room) {
 		buffer.writeVarInt(room.width());
 		buffer.writeVarInt(room.height());
 		buffer.writeBoolean(room.factory());
-		buffer.writeVarInt(room.lightingVersion());
 	}
 
 	static void broadcast(ServerLevel level, long index, FrogStomachRoom room) {

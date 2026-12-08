@@ -341,17 +341,17 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 
 	public long ensureRoom(MinecraftServer server, ServerLevel frogLevel) {
 		FrogStomachSavedData data = FrogStomachSavedData.get(server);
-		boolean factory = getBlockState().is(CBBlocks.GIANT_FROG_FACTORY.get());
 		if (!hasSpace) {
 			spaceIndex = data.allocateSpace();
-			FrogStomachSpace.createRoom(frogLevel, spaceIndex, factory);
+			FrogStomachSpace.createRoom(frogLevel, spaceIndex, getBlockState().is(CBBlocks.GIANT_FROG_FACTORY.get()));
 			hasSpace = true;
 			setChanged();
 		} else {
-			if (!FrogStomachSpace.updateLighting(frogLevel, spaceIndex, factory))
+			FrogStomachRoom room = data.getRoom(spaceIndex);
+			if (room == null)
 				return -1L;
-			if (!FrogStomachSpace.isBuilt(frogLevel, spaceIndex))
-				FrogStomachSpace.repairRoom(frogLevel, spaceIndex, data.getRoom(spaceIndex));
+			if (!FrogStomachSpace.isBuilt(frogLevel, room))
+				FrogStomachSpace.repairRoom(frogLevel, spaceIndex, room);
 		}
 		recordFrogLocation(server);
 		return spaceIndex;
@@ -394,12 +394,6 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		if (!hasSpace)
 			return;
 		FrogStomachSavedData data = FrogStomachSavedData.get(server);
-		if (!frogLocationRecorded && data.getRoom(spaceIndex) == null) {
-			ServerLevel stomach = server.getLevel(FrogStomachDimensions.FROG_STOMACH);
-			if (stomach != null && FrogStomachSpace.updateLighting(stomach, spaceIndex,
-				getBlockState().is(CBBlocks.GIANT_FROG_FACTORY.get())))
-				updateStomachChunkTicket(serverLevel);
-		}
 		ResourceLocation casingId = casing == null ? null : BuiltInRegistries.BLOCK.getKey(casing);
 		ResourceLocation previousCasing = data.getCasing(spaceIndex);
 		data.setFrogLocation(spaceIndex, serverLevel.dimension(), worldPosition, getFacing(getBlockState()), casingId);
@@ -419,10 +413,12 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			releaseStomachChunkTicket();
 			return;
 		}
-		FrogStomachRoom room = FrogStomachSavedData.get(serverLevel.getServer()).getRoom(spaceIndex);
-		if (stomachChunkTicket != null && stomachChunkTicket.matches(spaceIndex, room))
+		if (stomachChunkTicket != null && stomachChunkTicket.matches(spaceIndex))
 			return;
 		releaseStomachChunkTicket();
+		FrogStomachRoom room = FrogStomachSavedData.get(serverLevel.getServer()).getRoom(spaceIndex);
+		if (room == null)
+			return;
 		ServerLevel stomachLevel = serverLevel.getServer().getLevel(FrogStomachDimensions.FROG_STOMACH);
 		if (stomachLevel != null)
 			stomachChunkTicket = new FrogStomachChunkTicket(stomachLevel, spaceIndex, room);

@@ -27,8 +27,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * The Frog Digestive Tract (青蛙消化道) — the indestructible return portal placed inside every Frog Stomach
- * room. Lingering inside it sends an entity back to where it last entered this room from (recorded
- * in {@link FrogStomachSavedData}). Not obtainable as an item; generated with the room.
+ * room. It sends entities to the matching mouth or tail of the bound Giant Frog.
  */
 public class FrogDigestiveTractBlock extends Block implements EntityBlock, Portal {
 
@@ -66,8 +65,9 @@ public class FrogDigestiveTractBlock extends Block implements EntityBlock, Porta
 	@Nullable
 	@Override
 	public DimensionTransition getPortalDestination(ServerLevel level, Entity entity, BlockPos pos) {
-		long spaceIndex = getSpaceIndex(level, pos);
-		FrogStomachSpace.PortalType portalType = getPortalType(level, pos, spaceIndex);
+		FrogDigestiveTractBlockEntity portal = level.getBlockEntity(pos) instanceof FrogDigestiveTractBlockEntity tract
+			? tract : null;
+		long spaceIndex = portal == null ? -1L : portal.getSpaceIndex();
 		FrogStomachSavedData data = FrogStomachSavedData.get(level.getServer());
 		FrogStomachSavedData.FrogLocation frog = spaceIndex >= 0 ? data.getFrogLocation(spaceIndex) : null;
 
@@ -76,18 +76,18 @@ public class FrogDigestiveTractBlock extends Block implements EntityBlock, Porta
 		if (frog != null)
 			dest = level.getServer().getLevel(frog.dimension());
 		if (dest != null) {
-			BlockPos exitPos = portalType == FrogStomachSpace.PortalType.MOUTH
+			BlockPos exitPos = portal.getPortalType() == FrogStomachSpace.PortalType.MOUTH
 				? GiantFrogBlock.getMouthExitPos(frog.pos(), frog.facing())
 				: GiantFrogBlock.getTailExitPos(frog.pos(), frog.facing());
 			target = SubLevelCompat.toWorld(dest, frog.pos(), Vec3.atBottomCenterOf(exitPos));
 		} else {
-			FrogStomachSavedData.Location legacy = spaceIndex >= 0
+			FrogStomachSavedData.Location entry = spaceIndex >= 0
 				? data.getReturn(entity.getUUID(), spaceIndex)
 				: null;
-			if (legacy != null)
-				dest = level.getServer().getLevel(legacy.dimension());
+			if (entry != null)
+				dest = level.getServer().getLevel(entry.dimension());
 			if (dest != null) {
-				target = legacy.pos();
+				target = entry.pos();
 			} else {
 				dest = level.getServer().overworld();
 				target = Vec3.atBottomCenterOf(dest.getSharedSpawnPos());
@@ -95,27 +95,6 @@ public class FrogDigestiveTractBlock extends Block implements EntityBlock, Porta
 		}
 
 		return FrogDigestiveTractBehaviour.transitionTo(dest, entity, target, Vec3.ZERO);
-	}
-
-	private long getSpaceIndex(Level level, BlockPos pos) {
-		if (level.getBlockEntity(pos) instanceof FrogDigestiveTractBlockEntity digestiveTract)
-			return digestiveTract.getSpaceIndex();
-		return FrogStomachSpace.spaceIndexFromDigestiveTractPos(pos);
-	}
-
-	private FrogStomachSpace.PortalType getPortalType(Level level, BlockPos pos, long spaceIndex) {
-		if (level.getBlockEntity(pos) instanceof FrogDigestiveTractBlockEntity digestiveTract) {
-			FrogStomachSpace.PortalType type = digestiveTract.getPortalType();
-			if (type != null)
-				return type;
-		}
-		if (spaceIndex >= 0) {
-			FrogStomachSpace.PortalType inferred =
-				FrogStomachSpace.portalTypeFromDigestiveTractPos(spaceIndex, pos);
-			if (inferred != null)
-				return inferred;
-		}
-		return FrogStomachSpace.PortalType.TAIL;
 	}
 
 	@Override

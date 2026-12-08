@@ -21,9 +21,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Persistent room and mouth/tail binding for the {@link FrogDigestiveTractBlock}. Generated rooms
- * set both explicitly; old or repaired rooms can infer them from the deterministic room-grid
- * position.
+ * Persistent room and mouth/tail binding for a generated digestive tract.
  */
 public class FrogDigestiveTractBlockEntity extends SmartBlockEntity {
 
@@ -74,43 +72,18 @@ public class FrogDigestiveTractBlockEntity extends SmartBlockEntity {
 		return output;
 	}
 
-	public void setSpaceIndex(long index) {
-		spaceIndex = index;
-		setChanged();
-	}
-
 	public void setBinding(long index, FrogStomachSpace.PortalType type) {
 		spaceIndex = index;
 		portalType = type;
 		setChanged();
 	}
 
-	boolean hasSavedBinding(long index) {
-		return spaceIndex == index;
-	}
-
-	long savedSpaceIndex() {
-		return spaceIndex;
-	}
-
 	public long getSpaceIndex() {
-		if (spaceIndex >= 0)
-			return spaceIndex;
-		long inferred = FrogStomachSpace.spaceIndexFromDigestiveTractPos(worldPosition);
-		if (inferred >= 0)
-			setSpaceIndex(inferred);
 		return spaceIndex;
 	}
 
+	@Nullable
 	public FrogStomachSpace.PortalType getPortalType() {
-		if (portalType != null)
-			return portalType;
-		long index = getSpaceIndex();
-		if (index >= 0) {
-			portalType = FrogStomachSpace.portalTypeFromDigestiveTractPos(index, worldPosition);
-			if (portalType != null)
-				setChanged();
-		}
 		return portalType;
 	}
 

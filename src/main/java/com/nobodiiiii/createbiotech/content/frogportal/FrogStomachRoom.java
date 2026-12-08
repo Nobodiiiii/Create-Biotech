@@ -3,12 +3,10 @@ package com.nobodiiiii.createbiotech.content.frogportal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 
-public record FrogStomachRoom(BlockPos origin, int width, int height, boolean factory, int lightingVersion) {
-	static final int LIGHTING_VERSION = 1;
-
+public record FrogStomachRoom(BlockPos origin, int width, int height, boolean factory) {
 	public FrogStomachRoom {
-		if (origin.getY() != 0 || width < 16 || width > 256 || height < 16 || height > 256 || lightingVersion < 0)
-			throw new IllegalArgumentException("Invalid frog stomach room bounds or lighting version");
+		if (origin.getY() != 0 || width < 16 || width > 256 || height < 16 || height > 256)
+			throw new IllegalArgumentException("Invalid frog stomach room bounds");
 		origin = origin.immutable();
 	}
 
@@ -31,10 +29,6 @@ public record FrogStomachRoom(BlockPos origin, int width, int height, boolean fa
 	}
 
 	public int skyReduction() {
-		return lightingVersion == 0 ? 0 : factory ? 2 : 8;
-	}
-
-	FrogStomachRoom withCurrentLighting() {
-		return new FrogStomachRoom(origin, width, height, factory, LIGHTING_VERSION);
+		return factory ? 2 : 8;
 	}
 }

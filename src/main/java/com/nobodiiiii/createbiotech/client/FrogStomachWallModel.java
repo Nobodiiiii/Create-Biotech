@@ -7,10 +7,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.client.FrogStomachClientLighting.SyncedRoom;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachCasingPacket;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachDimensions;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachRoom;
-import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSpace;
 import com.nobodiiiii.createbiotech.foundation.render.CasingTexture;
 import com.simibubi.create.foundation.block.connected.CTType;
 import com.simibubi.create.foundation.block.connected.SimpleCTBehaviour;
@@ -58,14 +58,14 @@ public final class FrogStomachWallModel extends BakedModelWrapper<BakedModel> {
 		RoomCasings casings = roomCasings;
 		if (casings == null || (view instanceof Level level && level != casings.level()))
 			return data;
-		FrogStomachRoom room = findRoom(casings, pos);
-		int width = room == null ? casings.width() : room.width();
-		Block casing = casings.blocks().get(FrogStomachSpace.spaceIndexAt(pos, width));
+		SyncedRoom entry = findRoom(casings, pos);
+		if (entry == null)
+			return data;
+		Block casing = casings.blocks().get(entry.index());
 		if (casing == null)
 			return data;
-		int height = room == null ? casings.height() : room.height();
-		BlockPos local = room == null ? FrogStomachSpace.localPos(pos, width, height) : pos.subtract(room.origin());
-		Direction face = insideFace(local, width - 1, height - 1);
+		FrogStomachRoom room = entry.room();
+		Direction face = insideFace(pos.subtract(room.origin()), room.width() - 1, room.height() - 1);
 		if (face == null)
 			return data;
 
@@ -81,13 +81,12 @@ public final class FrogStomachWallModel extends BakedModelWrapper<BakedModel> {
 		RoomCasings casings = roomCasings;
 		if (casings == null || (view instanceof Level level && level != casings.level()))
 			return null;
-		FrogStomachRoom room = findRoom(casings, pos);
-		int width = room == null ? casings.width() : room.width();
-		return casings.blocks().get(FrogStomachSpace.spaceIndexAt(pos, width));
+		SyncedRoom entry = findRoom(casings, pos);
+		return entry == null ? null : casings.blocks().get(entry.index());
 	}
 
 	@Nullable
-	private static FrogStomachRoom findRoom(RoomCasings casings, BlockPos pos) {
+	private static SyncedRoom findRoom(RoomCasings casings, BlockPos pos) {
 		FrogStomachClientLighting lighting = FrogStomachClientLighting.forLevel(casings.level());
 		return lighting == null ? null : lighting.roomAt(pos);
 	}
@@ -117,9 +116,7 @@ public final class FrogStomachWallModel extends BakedModelWrapper<BakedModel> {
 	}
 
 	@Nullable
-	private static Direction insideFace(@Nullable BlockPos local, int edge, int top) {
-		if (local == null)
-			return null;
+	private static Direction insideFace(BlockPos local, int edge, int top) {
 		int x = local.getX();
 		int y = local.getY();
 		int z = local.getZ();
@@ -145,8 +142,7 @@ public final class FrogStomachWallModel extends BakedModelWrapper<BakedModel> {
 			return;
 		RoomCasings casings = roomCasings;
 		if (casings == null || casings.level() != level) {
-			casings = new RoomCasings(level, FrogStomachSpace.width(), FrogStomachSpace.height(),
-				new ConcurrentHashMap<>());
+			casings = new RoomCasings(level, new ConcurrentHashMap<>());
 			roomCasings = casings;
 		}
 		Block casing = packet.casing() == null ? null : BuiltInRegistries.BLOCK.getOptional(packet.casing()).orElse(null);
@@ -157,12 +153,12 @@ public final class FrogStomachWallModel extends BakedModelWrapper<BakedModel> {
 
 		FrogStomachClientLighting lighting = FrogStomachClientLighting.forLevel(level);
 		FrogStomachRoom room = lighting == null ? null : lighting.room(packet.room());
-		BlockPos origin = room == null ? FrogStomachSpace.origin(packet.room()) : room.origin();
+		if (room == null)
+			return;
+		BlockPos origin = room.origin();
 		int minX = origin.getX(), minY = origin.getY(), minZ = origin.getZ();
-		int width = room == null ? casings.width() : room.width();
-		int height = room == null ? casings.height() : room.height();
-		int maxX = minX + width - 1, maxY = minY + height - 1;
-		int maxZ = minZ + width - 1;
+		int maxX = minX + room.width() - 1, maxY = minY + room.height() - 1;
+		int maxZ = minZ + room.width() - 1;
 		LevelRenderer renderer = Minecraft.getInstance().levelRenderer;
 		markSectionsDirty(renderer, minX, minY, minZ, minX, maxY, maxZ);
 		markSectionsDirty(renderer, maxX, minY, minZ, maxX, maxY, maxZ);
@@ -191,7 +187,7 @@ public final class FrogStomachWallModel extends BakedModelWrapper<BakedModel> {
 			roomCasings = null;
 	}
 
-	private record RoomCasings(ClientLevel level, int width, int height, Map<Long, Block> blocks) {}
+	private record RoomCasings(ClientLevel level, Map<Long, Block> blocks) {}
 
 	private record CasingFace(Block casing, Direction direction) {}
 

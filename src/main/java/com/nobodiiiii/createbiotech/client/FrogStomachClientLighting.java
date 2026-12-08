@@ -30,8 +30,8 @@ public final class FrogStomachClientLighting {
 	private static volatile FrogStomachClientLighting active;
 
 	private final ClientLevel level;
-	private final Map<Long, FrogStomachRoom> rooms = new HashMap<>();
-	private volatile Map<Long, FrogStomachRoom> roomsByChunk = Map.of();
+	private final Map<Long, SyncedRoom> rooms = new HashMap<>();
+	private volatile Map<Long, SyncedRoom> roomsByChunk = Map.of();
 	private final Map<Long, ProjectedSection> sections = new ConcurrentHashMap<>();
 
 	private FrogStomachClientLighting(ClientLevel level) {
@@ -45,30 +45,36 @@ public final class FrogStomachClientLighting {
 	}
 
 	@Nullable
-	public FrogStomachRoom roomAt(BlockPos pos) {
-		FrogStomachRoom room = roomsByChunk.get(ChunkPos.asLong(pos));
-		return room != null && room.contains(pos.getX(), pos.getY(), pos.getZ()) ? room : null;
+	SyncedRoom roomAt(BlockPos pos) {
+		SyncedRoom entry = roomsByChunk.get(ChunkPos.asLong(pos));
+		return entry != null && entry.room().contains(pos.getX(), pos.getY(), pos.getZ()) ? entry : null;
 	}
 
 	@Nullable
 	FrogStomachRoom room(long index) {
-		return rooms.get(index);
+		SyncedRoom entry = rooms.get(index);
+		return entry == null ? null : entry.room();
 	}
 
 	public int skyAt(long pos, int raw) {
 		if (raw == 0)
 			return 0;
 		int x = BlockPos.getX(pos), y = BlockPos.getY(pos), z = BlockPos.getZ(pos);
-		FrogStomachRoom room = roomsByChunk.get(ChunkPos.asLong(x >> 4, z >> 4));
-		return room != null && room.contains(x, y, z) ? Math.max(0, raw - room.skyReduction()) : raw;
+		SyncedRoom entry = roomsByChunk.get(ChunkPos.asLong(x >> 4, z >> 4));
+		if (entry == null)
+			return raw;
+		FrogStomachRoom room = entry.room();
+		return room.contains(x, y, z) ? Math.max(0, raw - room.skyReduction()) : raw;
 	}
 
 	@Nullable
 	public DataLayer skySection(long section, @Nullable DataLayer raw, Object visibleMap, RawSky sampler) {
-		FrogStomachRoom room = roomsByChunk.get(ChunkPos.asLong(SectionPos.x(section), SectionPos.z(section)));
+		SyncedRoom entry = roomsByChunk.get(ChunkPos.asLong(SectionPos.x(section), SectionPos.z(section)));
+		if (entry == null)
+			return raw;
+		FrogStomachRoom room = entry.room();
 		int y = SectionPos.y(section) << 4;
-		if (room == null || room.skyReduction() == 0 || y >= room.origin().getY() + room.height()
-			|| y + 15 < room.origin().getY())
+		if (y >= room.origin().getY() + room.height() || y + 15 < room.origin().getY())
 			return raw;
 		// A published explicit layer is copy-on-write. An implicit layer depends on the visible map above it.
 		Object source = raw == null ? visibleMap : raw;
@@ -114,18 +120,19 @@ public final class FrogStomachClientLighting {
 	}
 
 	private void updateRoom(long index, FrogStomachRoom room) {
-		FrogStomachRoom previous = rooms.get(index);
-		if (room.equals(previous))
+		SyncedRoom previous = rooms.get(index);
+		if (previous != null && room.equals(previous.room()))
 			return;
-		rooms.put(index, room);
-		Map<Long, FrogStomachRoom> byChunk = new HashMap<>(roomsByChunk);
+		SyncedRoom entry = new SyncedRoom(index, room);
+		rooms.put(index, entry);
+		Map<Long, SyncedRoom> byChunk = new HashMap<>(roomsByChunk);
 		if (previous != null)
-			ChunkPos.rangeClosed(previous.firstChunk(), previous.lastChunk())
+			ChunkPos.rangeClosed(previous.room().firstChunk(), previous.room().lastChunk())
 				.forEach(chunk -> byChunk.remove(chunk.toLong(), previous));
-		ChunkPos.rangeClosed(room.firstChunk(), room.lastChunk()).forEach(chunk -> byChunk.put(chunk.toLong(), room));
+		ChunkPos.rangeClosed(room.firstChunk(), room.lastChunk()).forEach(chunk -> byChunk.put(chunk.toLong(), entry));
 		roomsByChunk = Map.copyOf(byChunk);
 		if (previous != null)
-			refresh(previous);
+			refresh(previous.room());
 		refresh(room);
 	}
 
@@ -175,6 +182,8 @@ public final class FrogStomachClientLighting {
 	public interface RawSky {
 		int rawSky(long pos);
 	}
+
+	record SyncedRoom(long index, FrogStomachRoom room) {}
 
 	private record ProjectedSection(WeakReference<Object> source, FrogStomachRoom room, DataLayer light) {}
 }

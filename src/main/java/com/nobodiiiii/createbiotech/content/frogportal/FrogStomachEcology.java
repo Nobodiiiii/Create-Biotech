@@ -83,20 +83,6 @@ final class FrogStomachEcology {
 		return RandomSource.create(level.getSeed() ^ Long.rotateLeft(index * 0x9E3779B97F4A7C15L, 17) ^ ROOM_SEED_SALT);
 	}
 
-	static void upgradeCeiling(ServerLevel level, long index, FrogStomachRoom room) {
-		RandomSource random = roomRandom(level, index);
-		FrogStomachTerrain terrain = new FrogStomachTerrain(room.width(), room.height(), RandomSource.create(random.nextLong()));
-		FrogStomachEcology ecology = new FrogStomachEcology(level, room.origin(), terrain);
-		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-		for (int x = 1; x < terrain.edge; x++)
-			for (int z = 1; z < terrain.edge; z++)
-				for (int y = terrain.top - 1; terrain.isCeilingLayer(y); y--) {
-					BlockState expected = ecology.liningState(terrain.cell(x, y, z));
-					if (expected != null && level.getBlockState(pos.setWithOffset(room.origin(), x, y, z)) == expected)
-						level.setBlock(pos, expected.setValue(SKYLIGHT_PASS, true), Block.UPDATE_CLIENTS);
-				}
-	}
-
 	@Nullable
 	private BlockState liningState(Cell cell) {
 		return switch (cell) {
