@@ -32,8 +32,8 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
 /**
  * Sculk-catalyst-style spreading for Frog Stomach Secretion. A dying vanilla slime contributes its
  * normal experience value as charge to the nearest secretion block within eight blocks. Persistent
- * cursors then walk through connected secretion in all six directions and spend one charge for
- * each new three-dimensionally supported secretion block.
+ * cursors walk through connected secretion and spend one charge per new block, preferring
+ * supported horizontal growth before growing vertically from the existing secretion.
  */
 public final class FrogStomachSecretionSpreading {
 
@@ -235,15 +235,19 @@ public final class FrogStomachSecretionSpreading {
 		}
 
 		private static BlockPos findSpreadPos(ServerLevel level, BlockPos pos, RandomSource random) {
+			BlockPos verticalCandidate = null;
 			for (Direction direction : Direction.allShuffled(random)) {
 				BlockPos candidate = pos.relative(direction);
-				if (!level.isInWorldBounds(candidate)
-					|| !level.getBlockState(candidate).isAir()
-					|| !hasSturdyNeighbour(level, candidate))
+				if (!level.isInWorldBounds(candidate) || !level.getBlockState(candidate).isAir())
 					continue;
-				return candidate.immutable();
+				if (direction.getAxis().isHorizontal()) {
+					if (hasSturdyNeighbour(level, candidate))
+						return candidate.immutable();
+				} else if (verticalCandidate == null) {
+					verticalCandidate = candidate.immutable();
+				}
 			}
-			return null;
+			return verticalCandidate;
 		}
 
 		private static boolean hasSturdyNeighbour(ServerLevel level, BlockPos candidate) {

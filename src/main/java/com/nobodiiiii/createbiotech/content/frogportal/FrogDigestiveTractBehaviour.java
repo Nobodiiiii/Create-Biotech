@@ -77,7 +77,7 @@ public final class FrogDigestiveTractBehaviour {
 	static void animateTick(BlockState state, Level level, BlockPos pos, RandomSource random) {
 		if (random.nextInt(100) == 0) {
 			level.playLocalSound((double) pos.getX() + 0.5, (double) pos.getY() + 0.5,
-				(double) pos.getZ() + 0.5, SoundEvents.SLIME_BLOCK_HIT, SoundSource.BLOCKS, 0.5f,
+				(double) pos.getZ() + 0.5, SoundEvents.PORTAL_AMBIENT, SoundSource.BLOCKS, 0.5f,
 				random.nextFloat() * 0.4f + 0.8f, false);
 		}
 

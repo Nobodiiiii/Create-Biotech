@@ -25,6 +25,8 @@ public final class CBSoundEvents {
 		register("sonic_dog_cannon.voice_pack.fire_partial");
 	public static final DeferredHolder<SoundEvent, SoundEvent> DING_DONG_CHICKEN_VOICE_PACK =
 		register("ding_dong_chicken.voice_pack");
+	public static final DeferredHolder<SoundEvent, SoundEvent> FROG_PORTAL_ACTIVATE =
+		register("frog_portal.activate");
 
 	private CBSoundEvents() {}
 

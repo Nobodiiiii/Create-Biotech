@@ -11,6 +11,10 @@
       ],
       "conditions": [
         {
+          "condition": "minecraft:match_tool",
+          "predicate": { "items": "#minecraft:hoes" }
+        },
+        {
           "condition": "minecraft:survives_explosion"
         }
       ]

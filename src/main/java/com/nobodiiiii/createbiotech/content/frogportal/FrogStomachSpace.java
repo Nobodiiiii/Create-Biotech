@@ -11,6 +11,7 @@ import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractWallBlo
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSealedMucosaBlock.Mode;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
+import com.nobodiiiii.createbiotech.registry.CBSoundEvents;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -53,7 +54,10 @@ public final class FrogStomachSpace {
 	static final int PORTAL_CLEARANCE_DEPTH = 5;
 	private static final int MIN_INITIAL_SLIMES = 3;
 	private static final int INITIAL_SLIME_VARIATION = 3;
-	private static final double MOUTH_ENTRY_SPEED = 0.5d;
+	private static final double MOUTH_ENTRY_Y_OFFSET = 0.125d;
+	// Players and items have different air drag. Both impulses send them south into the room.
+	private static final Vec3 PLAYER_MOUTH_ENTRY_VELOCITY = new Vec3(0.0d, 0.04d, 0.31d);
+	private static final Vec3 ITEM_MOUTH_ENTRY_VELOCITY = new Vec3(0.0d, 0.0d, 0.125d);
 
 	private FrogStomachSpace() {}
 
@@ -106,11 +110,11 @@ public final class FrogStomachSpace {
 			: new BlockPos(x, origin.getY() + PORTAL_SECTION_PADDING, origin.getZ() + width - 2);
 	}
 
-	/** Exact centre of the mouth portal, used by everything entering through the Giant Frog's mouth. */
-	public static Vec3 mouthPortalCenter(ServerLevel level, long index) {
+	/** Arrival point slightly above the centre of the mouth portal. */
+	public static Vec3 mouthEntryPos(ServerLevel level, long index) {
 		BlockPos portal = savedPortalPos(level, index, PortalType.MOUTH);
 		return new Vec3(portal.getX() + PORTAL_SIZE / 2.0d,
-			portal.getY() + PORTAL_SIZE / 2.0d, portal.getZ() + 0.5d);
+			portal.getY() + PORTAL_SIZE / 2.0d + MOUTH_ENTRY_Y_OFFSET, portal.getZ() + 0.5d);
 	}
 
 	private static BlockPos savedPortalPos(ServerLevel level, long index, PortalType type) {
@@ -123,10 +127,13 @@ public final class FrogStomachSpace {
 		return origin.getX() + (width - PORTAL_SECTION_SIZE) / 2 + PORTAL_SECTION_PADDING;
 	}
 
-	/** The southward impulse applied after an entity or item arrives through the mouth. */
-	public static Vec3 mouthEntryVelocity() {
-		return Vec3.atLowerCornerOf(Direction.SOUTH.getNormal())
-			.scale(MOUTH_ENTRY_SPEED);
+	public static Vec3 playerMouthEntryVelocity() {
+		// The lift lets the first move bypass the crouching ledge check.
+		return PLAYER_MOUTH_ENTRY_VELOCITY;
+	}
+
+	public static Vec3 itemMouthEntryVelocity() {
+		return ITEM_MOUTH_ENTRY_VELOCITY;
 	}
 
 	public static long spaceIndexFromDigestiveTractPos(BlockPos pos) {
@@ -318,9 +325,7 @@ public final class FrogStomachSpace {
 	private static void spawnInitialSlimes(ServerLevel level, BlockPos origin, int width, int height) {
 		RandomSource random = level.getRandom();
 		int targetCount = MIN_INITIAL_SLIMES + random.nextInt(INITIAL_SLIME_VARIATION);
-		List<BlockPos> spawnPositions = findSlimeSpawnPositions(level, origin, width, height, true);
-		if (spawnPositions.size() < targetCount)
-			spawnPositions.addAll(findSlimeSpawnPositions(level, origin, width, height, false));
+		List<BlockPos> spawnPositions = findSlimeSpawnPositions(level, origin, width, height);
 
 		int spawned = 0;
 		while (spawned < targetCount && !spawnPositions.isEmpty()) {
@@ -330,8 +335,7 @@ public final class FrogStomachSpace {
 		}
 	}
 
-	private static List<BlockPos> findSlimeSpawnPositions(ServerLevel level, BlockPos origin, int width,
-		int height, boolean ecologySurfaceOnly) {
+	private static List<BlockPos> findSlimeSpawnPositions(ServerLevel level, BlockPos origin, int width, int height) {
 		List<BlockPos> positions = new ArrayList<>();
 		BlockPos.MutableBlockPos spawnPos = new BlockPos.MutableBlockPos();
 		int maxSpawnY = origin.getY() + Math.min(height - 2,
@@ -341,12 +345,8 @@ public final class FrogStomachSpace {
 				for (int y = origin.getY() + 1; y <= maxSpawnY; y++) {
 					spawnPos.set(x, y, z);
 					BlockState support = level.getBlockState(spawnPos.below());
-					boolean validSupport = ecologySurfaceOnly
-						? support.is(CBBlocks.FROG_STOMACH_SECRETION.get())
-						: support.is(CBBlocks.FROG_STOMACH_WALL.get())
-							|| support.is(CBBlocks.FROG_STOMACH_MUCOSA.get())
-							|| support.is(CBBlocks.FROG_STOMACH_FOLD.get());
-					if (validSupport && level.getBlockState(spawnPos).isAir()
+					if (FrogStomachSlimeSpawning.isSlimeSpawnSurface(support)
+						&& level.getBlockState(spawnPos).isAir()
 						&& level.getBlockState(spawnPos.above()).isAir())
 						positions.add(spawnPos.immutable());
 				}
@@ -652,9 +652,12 @@ public final class FrogStomachSpace {
 				placeBoundPortal(level, index, type, portalPos, portal);
 		// The opening controller occupies this last cell until the entire ring and field are installed.
 		placeBoundPortal(level, index, type, layout.anchor(), portal);
-		if (playEffect)
-			level.globalLevelEvent(1038,
-				layout.anchor().offset(layout.size() / 2, layout.size() / 2, 0), 0);
+		if (playEffect) {
+			BlockPos anchor = layout.anchor();
+			double halfSize = layout.size() / 2.0;
+			level.playSound(null, anchor.getX() + halfSize, anchor.getY() + halfSize, anchor.getZ() + 0.5,
+				CBSoundEvents.FROG_PORTAL_ACTIVATE.get(), SoundSource.BLOCKS, 1.0f, 1.0f);
+		}
 	}
 
 	private static void placeBoundPortal(ServerLevel level, long index, PortalType type, BlockPos pos, BlockState portal) {

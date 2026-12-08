@@ -244,10 +244,16 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		FrogStomachSavedData.get(server)
 			.setReturn(player.getUUID(), index, eat.returnDimension, eat.returnPos);
 
+		Vec3 entryVelocity = FrogStomachSpace.playerMouthEntryVelocity();
 		Entity changed = player.changeDimension(FrogDigestiveTractBehaviour.transitionTo(frogLevel, player,
-			FrogStomachSpace.mouthPortalCenter(frogLevel, index), FrogStomachSpace.mouthEntryVelocity()));
-		if (changed != null)
-			changed.setPortalCooldown();
+			FrogStomachSpace.mouthEntryPos(frogLevel, index), entryVelocity));
+		if (changed == null)
+			return;
+
+		// ServerPlayer's dimension transition does not apply the supplied velocity in 1.21.1.
+		changed.setDeltaMovement(entryVelocity);
+		changed.hurtMarked = true;
+		changed.setPortalCooldown();
 	}
 
 	private static Entity findPendingTarget(ServerLevel level, PendingEat eat) {
@@ -590,9 +596,9 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		long index = ensureRoom(server, frogLevel);
 		if (index < 0)
 			return stack;
-		Vec3 entryPos = FrogStomachSpace.mouthPortalCenter(frogLevel, index);
+		Vec3 entryPos = FrogStomachSpace.mouthEntryPos(frogLevel, index);
 		ItemEntity item = new ItemEntity(frogLevel, entryPos.x, entryPos.y, entryPos.z, stack.copy());
-		item.setDeltaMovement(FrogStomachSpace.mouthEntryVelocity());
+		item.setDeltaMovement(FrogStomachSpace.itemMouthEntryVelocity());
 		item.setPortalCooldown();
 		item.setDefaultPickUpDelay();
 		if (!frogLevel.addFreshEntity(item))

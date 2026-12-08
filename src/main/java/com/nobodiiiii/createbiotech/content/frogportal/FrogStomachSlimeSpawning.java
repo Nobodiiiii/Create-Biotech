@@ -1,9 +1,8 @@
 package com.nobodiiiii.createbiotech.content.frogportal;
 
-import java.util.List;
-
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
 
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.MobSpawnType;
@@ -15,8 +14,8 @@ import net.neoforged.neoforge.event.entity.living.MobSpawnEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 
 /**
- * Restricts natural spawning on Frog Stomach Secretion in every dimension to slimes and gives
- * those slimes the fixed 50% placement probability of a swamp surface spawn under a full moon.
+ * Allows slimes to spawn naturally on stomach mucosa and folds in the Frog Stomach dimension,
+ * with the fixed 50% placement chance of a swamp surface spawn under a full moon.
  */
 public final class FrogStomachSlimeSpawning {
 
@@ -32,30 +31,31 @@ public final class FrogStomachSlimeSpawning {
 	}
 
 	private static void onPotentialSpawns(LevelEvent.PotentialSpawns event) {
-		if (!isSecretionSpawnSurface(event.getLevel().getBlockState(event.getPos().below())))
+		if (event.getMobCategory() != MobCategory.MONSTER
+			|| !(event.getLevel() instanceof ServerLevel level)
+			|| !level.dimension().equals(FrogStomachDimensions.FROG_STOMACH)
+			|| !isSlimeSpawnSurface(level.getBlockState(event.getPos().below())))
 			return;
 
-		for (MobSpawnSettings.SpawnerData spawn : List.copyOf(event.getSpawnerDataList()))
-			event.removeSpawnerData(spawn);
-		if (event.getMobCategory() == MobCategory.MONSTER)
+		if (event.getSpawnerDataList().stream().noneMatch(spawn -> spawn.type == EntityType.SLIME))
 			event.addSpawnerData(SLIME_SPAWN);
 	}
 
 	private static void onSpawnPlacementCheck(MobSpawnEvent.SpawnPlacementCheck event) {
 		if (event.getSpawnType() != MobSpawnType.NATURAL
-			|| !isSecretionSpawnSurface(event.getLevel().getBlockState(event.getPos().below())))
+			|| event.getEntityType() != EntityType.SLIME
+			|| !(event.getLevel() instanceof ServerLevel level)
+			|| !level.dimension().equals(FrogStomachDimensions.FROG_STOMACH))
 			return;
 
-		if (event.getEntityType() != EntityType.SLIME) {
-			event.setResult(MobSpawnEvent.SpawnPlacementCheck.Result.FAIL);
-			return;
-		}
-		event.setResult(event.getRandom().nextFloat() < FULL_MOON_SWAMP_CHANCE
+		boolean canSpawn = isSlimeSpawnSurface(level.getBlockState(event.getPos().below()))
+			&& event.getRandom().nextFloat() < FULL_MOON_SWAMP_CHANCE;
+		event.setResult(canSpawn
 			? MobSpawnEvent.SpawnPlacementCheck.Result.SUCCEED
 			: MobSpawnEvent.SpawnPlacementCheck.Result.FAIL);
 	}
 
-	private static boolean isSecretionSpawnSurface(BlockState state) {
-		return state.is(CBBlocks.FROG_STOMACH_SECRETION.get());
+	static boolean isSlimeSpawnSurface(BlockState state) {
+		return state.is(CBBlocks.FROG_STOMACH_MUCOSA.get()) || state.is(CBBlocks.FROG_STOMACH_FOLD.get());
 	}
 }

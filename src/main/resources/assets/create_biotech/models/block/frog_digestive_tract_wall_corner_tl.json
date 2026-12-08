@@ -11,7 +11,7 @@
       "from": [0, 0, 0],
       "to": [16, 16, 16],
       "faces": {
-        "north": {"uv": [0, 0, 16, 16], "texture": "#corner", "rotation": 90, "cullface": "north"},
+        "north": {"uv": [0, 16, 16, 0], "texture": "#corner", "cullface": "north"},
         "south": {"uv": [0, 0, 16, 16], "texture": "#back", "rotation": 270, "cullface": "south"},
         "down": {"uv": [0, 0, 16, 16], "texture": "#side", "rotation": 270, "cullface": "down"},
         "up": {"uv": [0, 0, 16, 16], "texture": "#back", "rotation": 180, "cullface": "up"},

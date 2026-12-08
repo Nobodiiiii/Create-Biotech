@@ -71,7 +71,6 @@ import com.simibubi.create.content.decoration.slidingDoor.SlidingDoorBlock;
 import com.simibubi.create.content.decoration.palettes.ConnectedGlassBlock;
 import com.simibubi.create.api.stress.BlockStressValues;
 
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -79,9 +78,11 @@ import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.TransparentBlock;
+import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.common.util.DeferredSoundType;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -429,12 +430,18 @@ public class CBBlocks {
 				.sound(SoundType.COPPER)
 				.noLootTable()));
 
+	private static final SoundType FROG_STOMACH_TISSUE_SOUND = new DeferredSoundType(
+		SoundType.SLIME_BLOCK.getVolume(), SoundType.SLIME_BLOCK.getPitch(),
+		SoundType.SLIME_BLOCK::getBreakSound, SoundType.MUD::getStepSound, SoundType.SLIME_BLOCK::getPlaceSound,
+		SoundType.SLIME_BLOCK::getHitSound, SoundType.SLIME_BLOCK::getFallSound);
+
 	// Pink living terrain lining the floor, ceiling, and walls of every new stomach room.
 	public static final DeferredHolder<Block, FrogStomachMucosaBlock> FROG_STOMACH_MUCOSA =
 		BLOCKS.register("frog_stomach_mucosa",
-			() -> new FrogStomachMucosaBlock(Block.Properties.ofFullCopy(Blocks.PINK_CONCRETE)
-				.strength(0.8f)
-				.sound(SoundType.SLIME_BLOCK)));
+			() -> new FrogStomachMucosaBlock(Block.Properties.ofFullCopy(Blocks.DIRT)
+				.mapColor(DyeColor.PINK)
+				.instrument(NoteBlockInstrument.BASEDRUM)
+				.sound(FROG_STOMACH_TISSUE_SOUND)));
 
 	public static final DeferredHolder<Block, FrogStomachSealedMucosaBlock> FROG_STOMACH_SEALED_MUCOSA =
 		BLOCKS.register("frog_stomach_sealed_mucosa",
@@ -446,32 +453,30 @@ public class CBBlocks {
 
 	public static final DeferredHolder<Block, FrogStomachFoldBlock> FROG_STOMACH_FOLD =
 		BLOCKS.register("frog_stomach_fold",
-			() -> new FrogStomachFoldBlock(Block.Properties.ofFullCopy(Blocks.PINK_CONCRETE)
-				.strength(0.8f)
-				.sound(SoundType.SLIME_BLOCK)));
+			() -> new FrogStomachFoldBlock(Block.Properties.ofFullCopy(Blocks.DIRT)
+				.mapColor(DyeColor.PINK)
+				.instrument(NoteBlockInstrument.BASEDRUM)
+				.sound(FROG_STOMACH_TISSUE_SOUND)));
 
 	// Six-way stomach plant with a dedicated mature structure palette.
 	public static final DeferredHolder<Block, FrogStomachFungusBlock> FROG_STOMACH_FUNGUS =
 		BLOCKS.register("frog_stomach_fungus",
 			() -> new FrogStomachFungusBlock(Block.Properties.ofFullCopy(Blocks.CRIMSON_FUNGUS)));
 
-	// Internal blocks used only by the mature Frog Stomach Fungus structure.
 	public static final DeferredHolder<Block, RotatedPillarBlock> FROG_STOMACH_FUNGUS_STEM =
 		BLOCKS.register("frog_stomach_fungus_stem",
 			() -> new RotatedPillarBlock(Block.Properties.ofFullCopy(Blocks.CRIMSON_STEM)
-				.noLootTable()));
+				.strength(0.2f)));
 
 	public static final DeferredHolder<Block, RotatedPillarBlock> FROG_STOMACH_FUNGUS_CAP =
 		BLOCKS.register("frog_stomach_fungus_cap",
 			() -> new RotatedPillarBlock(Block.Properties.ofFullCopy(Blocks.NETHER_WART_BLOCK)
-				.noLootTable()));
+				.strength(0.2f)));
 
 	// Slime-like secretion that absorbs slime experience and spreads across supported surfaces.
-	// Honey's inset collision shape is not a valid ON_GROUND spawn surface, so permit slimes explicitly.
 	public static final DeferredHolder<Block, FrogStomachSecretionBlock> FROG_STOMACH_SECRETION =
 		BLOCKS.register("frog_stomach_secretion",
-			() -> new FrogStomachSecretionBlock(Block.Properties.ofFullCopy(Blocks.HONEY_BLOCK)
-				.isValidSpawn((state, level, pos, entityType) -> entityType == EntityType.SLIME)));
+			() -> new FrogStomachSecretionBlock(Block.Properties.ofFullCopy(Blocks.HONEY_BLOCK)));
 
 	// Indestructible return portal inside every Frog Stomach room; placed with the room, never obtainable.
 	public static final DeferredHolder<Block, FrogDigestiveTractBlock> FROG_DIGESTIVE_TRACT =

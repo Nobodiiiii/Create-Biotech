@@ -4,7 +4,13 @@
     {
       "rolls": 1,
       "entries": [{ "type": "minecraft:item", "name": "create_biotech:frog_stomach_fold" }],
-      "conditions": [{ "condition": "minecraft:survives_explosion" }]
+      "conditions": [
+        {
+          "condition": "minecraft:match_tool",
+          "predicate": { "items": "#minecraft:hoes" }
+        },
+        { "condition": "minecraft:survives_explosion" }
+      ]
     }
   ]
 }

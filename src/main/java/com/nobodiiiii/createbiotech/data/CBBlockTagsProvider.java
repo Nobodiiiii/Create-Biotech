@@ -38,7 +38,15 @@ public class CBBlockTagsProvider extends BlockTagsProvider {
 			CBBlocks.CREATIVE_SURGICAL_KIT.get(),
 			CBBlocks.GREENPRINT_TABLE.get(),
 			CBBlocks.ASURINE_CASING.get(),
-			CBBlocks.BIOTECH_CASING.get());
+			CBBlocks.BIOTECH_CASING.get(),
+			CBBlocks.FROG_STOMACH_FUNGUS_STEM.get(),
+			CBBlocks.FROG_STOMACH_FUNGUS_CAP.get());
+
+		add(BlockTags.MINEABLE_WITH_HOE,
+			CBBlocks.FROG_STOMACH_MUCOSA.get(),
+			CBBlocks.FROG_STOMACH_FOLD.get(),
+			CBBlocks.FROG_STOMACH_FUNGUS_STEM.get(),
+			CBBlocks.FROG_STOMACH_FUNGUS_CAP.get());
 
 		add(BlockTags.MINEABLE_WITH_PICKAXE,
 			CBBlocks.ASURINE_SCAFFOLDING.get(),

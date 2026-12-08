@@ -160,16 +160,21 @@ final class FrogStomachTerrain {
 			+ 1.6d * smoothstep(27, 42, sx) + 0.8d * smoothstep(30, 43, sz)
 			+ 1.15d * terrainNoise.getValue(sx / 12.5d, sz / 12.5d)
 			+ 0.35d * terrainNoise.getValue(sx / 5.8d, sz / 5.8d);
+		// Vary the width of the water-level shelf along the shore in room-local coordinates.
+		double shoreBuffer = 0.14d + 0.12d * shoreNoise.getValue(sx / 7.5d + 8.2d, sz / 7.5d - 6.1d);
+		double bankHeight = Mth.lerp(smoothstep(1.0d, 1.32d, pool), 0.5d, ground);
+		double bankRise = smoothstep(1.0d, 1.0d + shoreBuffer, pool);
 		int maximum = maximumFloorY(width, height);
-		int floor = Math.clamp(round(waterY + relief * Mth.lerp(smoothstep(1, 1.32d, pool), 0.5d, ground)),
-			waterY, maximum);
+		int floor = Math.clamp(waterY + round(relief * bankHeight * bankRise), waterY, maximum);
 		boolean wet = pool < 1.0d;
 		if (wet) {
 			int depth = Math.clamp(round(1.0d + (1.0d - pool * pool) * 2.9d * relief
 				+ terrainNoise.getValue(sx / 7.5d + 12, sz / 7.5d) * 0.35d), 1, waterY - 1);
 			floor = waterY - depth;
 			if (island < 1.0d) {
-				floor = waterY + (width >= 24 && island < 0.48d ? 2 : 1);
+				int islandHeight = width >= 24 && island < 0.48d ? 2
+					: round(smoothstep(0.0d, shoreBuffer * 2.0d, 1.0d - island));
+				floor = waterY + islandHeight;
 				wet = false;
 			}
 		}

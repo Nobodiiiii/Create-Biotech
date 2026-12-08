@@ -10,7 +10,7 @@ import net.minecraft.client.particle.SpriteSet;
 import net.minecraft.core.particles.SimpleParticleType;
 
 /**
- * Keeps the vanilla portal particle movement while recolouring it to the warm Frog Stomach palette.
+ * Keeps the vanilla portal particle movement with a cyan tint.
  */
 public class FrogPortalParticle extends PortalParticle {
 
@@ -18,7 +18,7 @@ public class FrogPortalParticle extends PortalParticle {
 		double zSpeed) {
 		super(level, x, y, z, xSpeed, ySpeed, zSpeed);
 		float brightness = random.nextFloat() * 0.35f + 0.65f;
-		setColor(brightness, brightness * 0.58f, brightness * 0.32f);
+		setColor(brightness * 0.32f, brightness * 0.94f, brightness);
 	}
 
 	public static class Provider implements ParticleProvider<SimpleParticleType> {

@@ -1256,6 +1256,7 @@
   "create_biotech.ponder.allay_port_s_21db7.text_4": "→Nobodiiiii",
   "create_biotech.ponder.allay_port_scene_1.text_10": "However, make sure all stations involved are in loaded chunks.",
   "subtitles.create_biotech.ding_dong_chicken.voice_pack": "Ding-Dong Chicken speaks",
+  "subtitles.create_biotech.frog_portal.activate": "Frog Portal opens",
   "create_biotech.trait.fire_resistance": "Fire Resistance",
   "create_biotech.trait.freeze_resistance": "Freezing Resistance",
   "create_biotech.trait.effect_attack": "Effect Attack (%s)",
