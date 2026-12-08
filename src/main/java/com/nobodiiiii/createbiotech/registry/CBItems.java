@@ -325,6 +325,9 @@ public class CBItems {
 	public static final DeferredHolder<Item, Item> GIANT_FROG = ITEMS.register("giant_frog",
 		() -> new GiantFrogItem(CBBlocks.GIANT_FROG.get(), new Item.Properties().stacksTo(1)));
 
+	public static final DeferredHolder<Item, Item> INCOMPLETE_GIANT_FROG = ITEMS.register("incomplete_giant_frog",
+		() -> new SequencedAssemblyItem(new Item.Properties()));
+
 	public static final DeferredHolder<Item, Item> GIANT_FROG_FACTORY = ITEMS.register("giant_frog_factory",
 		() -> new GiantFrogItem(CBBlocks.GIANT_FROG_FACTORY.get(), new Item.Properties().stacksTo(1)));
 

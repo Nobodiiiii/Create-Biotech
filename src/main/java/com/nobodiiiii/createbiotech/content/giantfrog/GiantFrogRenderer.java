@@ -48,12 +48,10 @@ public class GiantFrogRenderer implements BlockEntityRenderer<GiantFrogBlockEnti
 			return;
 
 		Direction facing = getFacing(blockEntity.getBlockState());
-		boolean beltConnected = blockEntity.isMouthHeldOpenByBelt();
-		boolean tongue = blockEntity.isTongueAnimating() && !beltConnected;
-		float animationAge = tongue ? blockEntity.getTongueAnimationAge(partialTick) : 0.0f;
-		GiantFrogVisual.prepareBlockModel(frogModel, tongue, animationAge, beltConnected);
+		GiantFrogBeltExtension.Connection beltExtension = GiantFrogBeltExtension.find(blockEntity, facing);
 
-		if (!VisualizationManager.supportsVisualization(blockEntity.getLevel()))
+		if (!VisualizationManager.supportsVisualization(blockEntity.getLevel())) {
+			GiantFrogVisual.prepareBlockModel(frogModel, blockEntity, partialTick, beltExtension != null);
 			BlockEntityModelElement.builder()
 				.atLocal(0.5d, 0.0d, 0.5d)
 				.rotateY(180.0f - facing.toYRot())
@@ -64,7 +62,10 @@ public class GiantFrogRenderer implements BlockEntityRenderer<GiantFrogBlockEnti
 					frogModel.render(modelPose, modelBuffer, light, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF,
 						GiantFrogCasingModel.quads(blockEntity.getCasing()));
 				});
+		}
 
+		if (beltExtension != null)
+			beltExtension.render(blockEntity, facing, poseStack, buffer, packedLight);
 		renderBeltTransferItem(blockEntity, partialTick, poseStack, buffer, packedLight, packedOverlay);
 	}
 

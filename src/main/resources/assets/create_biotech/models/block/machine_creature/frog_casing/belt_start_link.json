@@ -1,0 +1,16 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"particle":"#belt","belt":"create:block/belt"},
+  "elements": [
+    {
+      "from": [1, 11, 0],
+      "to": [15, 13, 1],
+      "faces": {
+        "east": {"uv":[0,15,2,16],"rotation":270,"texture":"#belt"},
+        "west": {"uv":[14,15,16,16],"rotation":90,"texture":"#belt"},
+        "up": {"uv":[1,15,15,16],"rotation":180,"texture":"#belt"},
+        "down": {"uv":[1,15,15,16],"texture":"#belt"}
+      }
+    }
+  ]
+}

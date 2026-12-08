@@ -7,6 +7,8 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.simibubi.create.Create;
 import com.simibubi.create.foundation.block.connected.AllCTTypes;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.CTContext;
@@ -15,7 +17,9 @@ import com.simibubi.create.foundation.model.BakedQuadHelper;
 import dev.engine_room.flywheel.api.model.Model;
 import dev.engine_room.flywheel.lib.model.baked.PartialModel;
 import dev.engine_room.flywheel.lib.util.RendererReloadCache;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
@@ -29,6 +33,8 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 
 /** Remaps the casing tiles on the Minecraft JSON parts to the installed material. */
 public final class GiantFrogCasingModel {
+	public static final PartialModel BELT_SUPPORT = PartialModel.of(
+		CreateBiotech.asResource("block/machine_creature/frog_casing/belt_support"));
 	private static final ResourceLocation TEMPLATE_TEXTURE = Create.asResource("block/andesite_casing_connected");
 	private static final int TEMPLATE_SHEET_SIZE = AllCTTypes.OMNIDIRECTIONAL.getSheetSize();
 	private static final Map<Integer, CTContext> TEMPLATE_CONNECTIONS = templateConnections();
@@ -36,6 +42,8 @@ public final class GiantFrogCasingModel {
 		new RendererReloadCache<>(GiantFrogCasingModel::bakeQuads);
 	private static final RendererReloadCache<Block, Map<PartialModel, Model>> MODELS =
 		new RendererReloadCache<>(GiantFrogCasingModel::bakeModels);
+	private static final RendererReloadCache<Block, List<BakedQuad>> BELT_SUPPORT_QUADS =
+		new RendererReloadCache<>(casing -> remapQuads(BELT_SUPPORT.get(), casingTextures(casing, false)));
 
 	private GiantFrogCasingModel() {}
 
@@ -47,23 +55,37 @@ public final class GiantFrogCasingModel {
 		return casing == null ? Map.of() : MODELS.get(casing);
 	}
 
+	public static void renderBeltSupport(Block casing, PoseStack pose, MultiBufferSource buffer, int light) {
+		var consumer = buffer.getBuffer(RenderType.cutout());
+		for (BakedQuad quad : BELT_SUPPORT_QUADS.get(casing))
+			consumer.putBulkData(pose.last(), quad, 1, 1, 1, 1, light, OverlayTexture.NO_OVERLAY);
+	}
+
 	private static Map<PartialModel, List<BakedQuad>> bakeQuads(Block casing) {
 		MachineCreatureModel frog = MachineCreatureModels.frog();
 		MachineCreatureModel casingModel = MachineCreatureModels.frogCasing();
-		Map<Direction, CasingTexture> textures = new EnumMap<>(Direction.class);
-		for (Direction face : Direction.values())
-			textures.put(face, CasingTexture.of(casing, face));
-
+		Map<Direction, CasingTexture> textures = casingTextures(casing, true);
 		Map<PartialModel, List<BakedQuad>> replacements = new HashMap<>();
-		RandomSource random = RandomSource.create(42);
 		for (MachineCreatureModel.Part part : frog.parts()) {
 			if (part.isEmpty())
 				continue;
 			BakedModel template = casingModel.part(part.path()).partial().get();
-			List<BakedQuad> quads = template.getQuads(null, null, random, ModelData.EMPTY, null);
-			replacements.put(part.partial(), quads.stream().map(quad -> applyCasing(quad, textures)).toList());
+			replacements.put(part.partial(), remapQuads(template, textures));
 		}
 		return Map.copyOf(replacements);
+	}
+
+	private static Map<Direction, CasingTexture> casingTextures(Block casing, boolean flippedY) {
+		Map<Direction, CasingTexture> textures = new EnumMap<>(Direction.class);
+		for (Direction face : Direction.values())
+			textures.put(face, CasingTexture.of(casing,
+				flippedY && face.getAxis().isVertical() ? face.getOpposite() : face));
+		return textures;
+	}
+
+	private static List<BakedQuad> remapQuads(BakedModel model, Map<Direction, CasingTexture> textures) {
+		return model.getQuads(null, null, RandomSource.create(42), ModelData.EMPTY, null)
+			.stream().map(quad -> applyCasing(quad, textures)).toList();
 	}
 
 	private static BakedQuad applyCasing(BakedQuad quad, Map<Direction, CasingTexture> textures) {
@@ -72,9 +94,7 @@ public final class GiantFrogCasingModel {
 			return quad;
 
 		Direction modelFace = quad.getDirection();
-		// The frog renderer flips Y, so the casing's top corresponds to model DOWN.
-		Direction casingFace = modelFace.getAxis().isVertical() ? modelFace.getOpposite() : modelFace;
-		CasingTexture casing = textures.get(casingFace);
+		CasingTexture casing = textures.get(modelFace);
 		if (source == casing.sprite())
 			return quad;
 

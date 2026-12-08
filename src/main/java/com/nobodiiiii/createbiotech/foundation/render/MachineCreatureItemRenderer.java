@@ -37,13 +37,17 @@ public abstract class MachineCreatureItemRenderer extends BlockEntityWithoutLeve
 		GuiEntityItemElement.ofModel(this::renderAtFeet)
 			.blockCentered()
 			.geometryCenter(center)
-			.fixedScale(scale)
+			.fixedScale(scaleFor(stack))
 			.yRotation(GuiEntityItemElement.baseYRotation(displayContext) + additionalYRotation(stack, displayContext))
 			.packedLight(packedLight)
 			.render(poseStack, buffer);
 	}
 
 	protected abstract void prepareModel(ItemStack stack, boolean measuring);
+
+	protected float scaleFor(ItemStack stack) {
+		return scale;
+	}
 
 	protected float additionalYRotation(ItemStack stack, ItemDisplayContext displayContext) {
 		return 0;

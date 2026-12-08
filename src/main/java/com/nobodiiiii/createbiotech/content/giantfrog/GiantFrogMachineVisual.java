@@ -66,11 +66,9 @@ public class GiantFrogMachineVisual extends AbstractBlockEntityVisual<GiantFrogB
 			casing = installed;
 			updateLight(partialTick);
 		}
-		boolean beltConnected = blockEntity.isMouthHeldOpenByBelt();
-		boolean tongue = blockEntity.isTongueAnimating() && !beltConnected;
-		float age = tongue ? blockEntity.getTongueAnimationAge(partialTick) : 0;
-		GiantFrogVisual.prepareBlockModel(frog.model(), tongue, age, beltConnected);
 		Direction facing = blockState.getValue(GiantFrogBlock.FACING);
+		boolean beltExtension = GiantFrogBeltExtension.find(blockEntity, facing) != null;
+		GiantFrogVisual.prepareBlockModel(frog.model(), blockEntity, partialTick, beltExtension);
 		PoseStack pose = new PoseStack();
 		pose.translate(getVisualPosition().getX() + 0.5, getVisualPosition().getY(),
 			getVisualPosition().getZ() + 0.5);

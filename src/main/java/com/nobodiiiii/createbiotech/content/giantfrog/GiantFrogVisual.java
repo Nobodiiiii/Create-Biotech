@@ -41,13 +41,19 @@ public final class GiantFrogVisual {
 		tongue.xRot = -18.0f * Mth.DEG_TO_RAD * bend;
 	}
 
-	public static void prepareBlockModel(MachineCreatureModel model, boolean tongueActive,
-		float animationTicks, boolean beltConnected) {
-		prepareModel(model, tongueActive, animationTicks);
+	static void prepareBlockModel(MachineCreatureModel model, GiantFrogBlockEntity frog, float partialTick,
+		boolean beltExtension) {
+		boolean beltConnected = beltExtension || frog.isMouthHeldOpenByBelt();
+		boolean tongueActive = !beltConnected && frog.isTongueAnimating();
+		prepareModel(model, tongueActive, frog.getTongueAnimationAge(partialTick));
 		if (!beltConnected)
 			return;
 		model.part("body/head").xRot += BELT_OPEN_HEAD_X_ROT;
 		MachineCreatureModel.Part tongue = model.part("body/tongue");
+		if (beltExtension) {
+			tongue.visible = false;
+			return;
+		}
 		tongue.xRot = tongue.yRot = tongue.zRot = 0;
 		tongue.xScale = tongue.yScale = 1;
 		MachineCreatureModel.Anchor pivot = model.anchor("tongue_pivot");

@@ -4,9 +4,9 @@
   "render_type": "minecraft:cutout",
   "textures": {"particle":"#casing","casing":"create:block/andesite_casing_connected"},
   "elements": [
-    {"name":"right_arm_lower_front","from":[-1,1.01,-1],"to":[1,2.01,0.5],"faces":{"north":{"uv":[10,4,9.5,3],"texture":"#casing","rotation":90},"west":{"uv":[2,2,1.25,1.5],"texture":"#casing"},"east":{"uv":[12.75,8,12,7.5],"texture":"#casing"},"up":{"uv":[2.75,2,2,1],"texture":"#casing","rotation":270}}},
-    {"name":"right_arm_lower_rear","from":[-1,1.01,0.5],"to":[1,2.01,2],"faces":{"west":{"uv":[0.75,2,0,1.5],"texture":"#casing"},"south":{"uv":[8.5,6,8,5],"texture":"#casing","rotation":270},"east":{"uv":[14,8,13.25,7.5],"texture":"#casing"},"up":{"uv":[4,2,3.25,1],"texture":"#casing","rotation":270}}},
-    {"name":"right_arm_upper_front","from":[-1,0.01,-1],"to":[1,1.01,0.5],"faces":{"north":{"uv":[9.5,4,9,3],"texture":"#casing","rotation":90},"west":{"uv":[2,0.5,1.25,0],"texture":"#casing"},"east":{"uv":[12.75,7.5,12,7],"texture":"#casing"},"down":{"uv":[5.75,14,5,13],"texture":"#casing","rotation":270}}},
-    {"name":"right_arm_upper_rear","from":[-1,0.01,0.5],"to":[1,1.01,2],"faces":{"west":{"uv":[0.75,0.5,0,0],"texture":"#casing"},"south":{"uv":[9,6,8.5,5],"texture":"#casing","rotation":270},"east":{"uv":[14,7.5,13.25,7],"texture":"#casing"},"down":{"uv":[5,14,4.25,13],"texture":"#casing","rotation":270}}}
+    {"name":"right_arm_lower_front","from":[-1,1.01,-1],"to":[1,2.01,0.5],"faces":{"north":{"uv":[12,2,11.5,3],"texture":"#casing","rotation":90},"west":{"uv":[0,2,0.75,1.5],"texture":"#casing"},"east":{"uv":[13.25,8,14,7.5],"texture":"#casing"},"up":{"uv":[4.75,0,4,1],"texture":"#casing","rotation":270}}},
+    {"name":"right_arm_lower_rear","from":[-1,1.01,0.5],"to":[1,2.01,2],"faces":{"west":{"uv":[1.25,2,2,1.5],"texture":"#casing"},"south":{"uv":[10.5,4,10,5],"texture":"#casing","rotation":270},"east":{"uv":[12,8,12.75,7.5],"texture":"#casing"},"up":{"uv":[6,0,5.25,1],"texture":"#casing","rotation":270}}},
+    {"name":"right_arm_upper_front","from":[-1,0.01,-1],"to":[1,1.01,0.5],"faces":{"north":{"uv":[11.5,2,11,3],"texture":"#casing","rotation":90},"west":{"uv":[0,0.5,0.75,0],"texture":"#casing"},"east":{"uv":[13.25,7.5,14,7],"texture":"#casing"},"down":{"uv":[5.75,14,5,15],"texture":"#casing","rotation":270}}},
+    {"name":"right_arm_upper_rear","from":[-1,0.01,0.5],"to":[1,1.01,2],"faces":{"west":{"uv":[1.25,0.5,2,0],"texture":"#casing"},"south":{"uv":[11,4,10.5,5],"texture":"#casing","rotation":270},"east":{"uv":[12,7.5,12.75,7],"texture":"#casing"},"down":{"uv":[5,14,4.25,15],"texture":"#casing","rotation":270}}}
   ]
 }

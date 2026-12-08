@@ -13,6 +13,7 @@ import com.nobodiiiii.createbiotech.content.capturenet.PoweredCaptureNetBlock;
 import com.nobodiiiii.createbiotech.content.capturenet.client.CaptureNetRenderer;
 import com.nobodiiiii.createbiotech.content.capturenet.client.PoweredCaptureNetRenderer;
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultCTBehaviour;
+import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogBeltExtension;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTableModel;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalKitItemModel;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalKitItem;
@@ -57,6 +58,7 @@ final class CBClientModelRegistration {
 			event.register(new ModelResourceLocation(location, ModelResourceLocation.STANDALONE_VARIANT));
 		MachineCreatureModels.allPartials()
 			.forEach(partial -> register.accept(partial.modelLocation()));
+		GiantFrogBeltExtension.registerModels(register);
 		CaptureNetRenderer.registerModels(register);
 		register.accept(PoweredCaptureNetRenderer.CLAW_BASE.modelLocation());
 		register.accept(CreateBiotech.asResource("block/universal_joint/endpoint_slime_overlay"));
