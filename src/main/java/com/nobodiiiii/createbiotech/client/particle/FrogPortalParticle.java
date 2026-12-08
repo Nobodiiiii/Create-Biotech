@@ -8,17 +8,21 @@ import net.minecraft.client.particle.ParticleProvider;
 import net.minecraft.client.particle.PortalParticle;
 import net.minecraft.client.particle.SpriteSet;
 import net.minecraft.core.particles.SimpleParticleType;
+import net.minecraft.util.Mth;
 
 /**
- * Keeps the vanilla portal particle movement with a cyan tint.
+ * Keeps the vanilla portal particle movement with the Frog Stomach portal's palette.
  */
 public class FrogPortalParticle extends PortalParticle {
 
 	private FrogPortalParticle(ClientLevel level, double x, double y, double z, double xSpeed, double ySpeed,
 		double zSpeed) {
 		super(level, x, y, z, xSpeed, ySpeed, zSpeed);
-		float brightness = random.nextFloat() * 0.35f + 0.65f;
-		setColor(brightness * 0.32f, brightness * 0.94f, brightness);
+		// Blend between two common shades in block/frog_digestive_tract.png.
+		float shade = random.nextFloat();
+		setColor(Mth.lerp(shade, 123.0f, 162.0f) / 255.0f,
+			Mth.lerp(shade, 192.0f, 216.0f) / 255.0f,
+			Mth.lerp(shade, 144.0f, 151.0f) / 255.0f);
 	}
 
 	public static class Provider implements ParticleProvider<SimpleParticleType> {

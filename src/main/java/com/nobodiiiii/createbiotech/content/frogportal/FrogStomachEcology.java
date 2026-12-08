@@ -4,7 +4,6 @@ import static com.nobodiiiii.createbiotech.content.frogportal.FrogStomachWallBlo
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -35,6 +34,8 @@ final class FrogStomachEcology {
 	static final int MAX_MOUND_HEIGHT = 4;
 	private static final long ROOM_SEED_SALT = 0x6A09E667F3BCC909L;
 	private static final int EMBEDDED_CONTENT_CHANCE = 40;
+	private static final int GROUND_MOUND_GAP = 4;
+	private static final double MOUND_WALKWAY_LIMIT = 0.65d;
 	private static final Direction[] FACES = Direction.values();
 	private static final Direction[] WALL_NORMALS = {Direction.EAST, Direction.WEST, Direction.SOUTH, Direction.NORTH};
 	private static final BlockState[] FROGLIGHTS = {
@@ -65,10 +66,13 @@ final class FrogStomachEcology {
 		room.generateTerrain();
 		RandomSource fungiRandom = RandomSource.create(random.nextLong());
 		RandomSource secretionRandom = RandomSource.create(random.nextLong());
-		// Tail vines and mature fungi get their full footprints before smaller decorations.
-		room.placeTailVines(FrogStomachSpace.portalPos(BlockPos.ZERO, width, height, PortalType.TAIL));
+		RandomSource groundRandom = secretionRandom.fork();
+		BlockPos tail = FrogStomachSpace.portalPos(BlockPos.ZERO, width, height, PortalType.TAIL);
+		// Place the exit landmark before other decorations can take its space.
+		List<BlockPos> tailMound = room.placeTailMound(tail, groundRandom);
+		room.placeTailVines(tail);
 		room.generateFungi(fungiRandom);
-		room.generateGroundSecretion(secretionRandom.fork());
+		room.generateGroundSecretion(tailMound, groundRandom);
 		room.generateCeilingSecretion(secretionRandom);
 		room.generateVines(RandomSource.create(random.nextLong()));
 		room.generateSprouts(RandomSource.create(random.nextLong()));
@@ -137,10 +141,21 @@ final class FrogStomachEcology {
 
 	private void generateFungi(RandomSource random) {
 		List<FungusSite> floorSites = new ArrayList<>();
+		List<BlockPos> islandAnchors = new ArrayList<>();
+		int islandArea = 0;
 		for (int x = 2; x < terrain.edge - 1; x++)
-			for (int z = 2; z < terrain.edge - 1; z++)
-				if (!terrain.wet(x, z))
+			for (int z = 2; z < terrain.edge - 1; z++) {
+				if (terrain.isIsland(x, z)) {
+					islandArea++;
+					BlockPos floor = floorAnchor(x, z);
+					if (floor != null)
+						islandAnchors.add(floor);
+				} else if (!terrain.isLakeOrIsland(x, z)) {
 					addFungusSite(floorSites, floorAnchor(x, z), Direction.UP);
+				}
+			}
+		if (!islandAnchors.isEmpty())
+			generateIslandSprouts(islandAnchors, Math.min(3, 1 + islandArea / 16), random.fork());
 		Util.shuffle(floorSites, random);
 
 		List<FungusSite> alternateSites = null;
@@ -158,6 +173,13 @@ final class FrogStomachEcology {
 			if (!placeCompactFungus(floorSites, alternateSites, large, random) && !large)
 				break;
 		}
+	}
+
+	private void generateIslandSprouts(List<BlockPos> anchors, int remaining, RandomSource random) {
+		Util.shuffle(anchors, random);
+		for (BlockPos anchor : anchors)
+			if (placeSprout(anchor, Direction.UP) && --remaining == 0)
+				return;
 	}
 
 	private boolean placeCompactFungus(List<FungusSite> floorSites, List<FungusSite> alternateSites,
@@ -200,17 +222,61 @@ final class FrogStomachEcology {
 		RandomSource random) {
 		for (FungusSite site : sites)
 			if (free(site.root()) && FrogStomachFungusBlock.grow(level, random, origin.offset(site.root()),
-				site.direction(), shape, pos -> canDecorate(pos.subtract(origin))))
+				site.direction(), shape, pos -> {
+					BlockPos local = pos.subtract(origin);
+					return canDecorate(local) && !terrain.isIsland(local.getX(), local.getZ());
+				}))
 				return true;
 		return false;
 	}
 
-	private void generateGroundSecretion(RandomSource random) {
-		int mounds = 4 + random.nextInt(3);
+	private List<BlockPos> placeTailMound(BlockPos tail, RandomSource random) {
+		boolean westFirst = random.nextBoolean();
+		int gap = Math.max(3, Mth.ceil(terrain.horizontal(5.7d) - 1.5d));
+		int west = tail.getX() - gap;
+		int east = tail.getX() + FrogStomachSpace.PORTAL_SIZE - 1 + gap;
+		int depth = Math.max(3, terrain.z(5));
+		int z = tail.getZ() - depth;
+		double radius = Math.clamp(terrain.horizontal(2.25d), 1.45d, 3.4d);
+		int height = Math.clamp(terrain.y(3), 2, MAX_MOUND_HEIGHT);
+		for (int x : westFirst ? new int[] {west, east} : new int[] {east, west})
+			for (int offset = 0; offset <= Math.max(2, terrain.z(4)); offset++) {
+				int moundZ = z - offset;
+				if (terrain.isLakeOrIsland(x, moundZ))
+					continue;
+				List<BlockPos> mound = gelShape(x, moundZ, Direction.UP, radius, height, random);
+				if (mound.size() < 5)
+					continue;
+				List<BlockPos> enclosed = enclosedCells(mound);
+				if (!enclosed.isEmpty()) {
+					mound.forEach(pos -> set(pos, secretion));
+					set(enclosed.get(random.nextInt(enclosed.size())), froglight(random));
+					return mound;
+				}
+			}
+		return placeCompactTailMound(tail, westFirst, random);
+	}
+
+	private List<BlockPos> placeCompactTailMound(BlockPos tail, boolean west, RandomSource random) {
+		int xOffset = west ? -3 : FrogStomachSpace.PORTAL_SIZE + 2;
+		BlockPos core = tail.offset(xOffset, -1, -3);
+		List<BlockPos> mound = List.of(core, core.below(), core.above(), core.north(), core.south(), core.west(), core.east());
+		// Open a low alcove beside the framed approach when the lining leaves no natural site.
+		Direction inward = west ? Direction.EAST : Direction.WEST;
+		BlockState air = Blocks.AIR.defaultBlockState();
+		for (BlockPos pos : BlockPos.betweenClosed(core.relative(inward, 2).north(2), core.above(2).south()))
+			set(pos, air);
+		mound.forEach(pos -> set(pos, secretion));
+		set(core, froglight(random));
+		return mound;
+	}
+
+	private void generateGroundSecretion(List<BlockPos> tailMound, RandomSource random) {
+		int mounds = random.nextInt(3, 7) - 1;
 		List<BlockPos> candidates = new ArrayList<>();
 		for (int x = 1; x < terrain.edge; x++)
 			for (int z = 1; z < terrain.edge; z++) {
-				if (terrain.wet(x, z))
+				if (terrain.isLakeOrIsland(x, z))
 					continue;
 				BlockPos ground = floorAnchor(x, z);
 				if (ground != null && free(ground.above()))
@@ -218,19 +284,29 @@ final class FrogStomachEcology {
 			}
 		Util.shuffle(candidates, random);
 
-		Set<BlockPos> moundBorders = new HashSet<>();
+		Set<BlockPos> reservedColumns = new HashSet<>();
+		reserveMoundColumns(tailMound, reservedColumns);
 		for (BlockPos center : candidates) {
+			if (reservedColumns.contains(center.atY(0)))
+				continue;
 			List<BlockPos> mound = gelShape(center.getX(), center.getZ(), Direction.UP,
 				Math.clamp(terrain.horizontal(Mth.lerp(random.nextDouble(), 1.7d, 2.7d)), 1.45d, 3.6d),
 				Math.clamp(terrain.y(Mth.lerp(random.nextDouble(), 2.0d, 3.1d)), 2, MAX_MOUND_HEIGHT), random);
-			if (mound.size() < 5 || !Collections.disjoint(mound, moundBorders))
+			if (mound.size() < 5 || mound.stream().anyMatch(pos -> reservedColumns.contains(pos.atY(0))))
 				continue;
 			placeGel(mound, random.nextInt(3) != 0, random);
 			if (--mounds == 0)
 				return;
-			for (BlockPos pos : mound)
-				for (Direction face : FACES)
-					moundBorders.add(pos.relative(face));
+			reserveMoundColumns(mound, reservedColumns);
+		}
+	}
+
+	private static void reserveMoundColumns(List<BlockPos> mound, Set<BlockPos> reservedColumns) {
+		for (BlockPos pos : mound) {
+			BlockPos column = pos.atY(0);
+			for (int dx = -GROUND_MOUND_GAP; dx <= GROUND_MOUND_GAP; dx++)
+				for (int dz = -GROUND_MOUND_GAP; dz <= GROUND_MOUND_GAP; dz++)
+					reservedColumns.add(column.offset(dx, 0, dz));
 		}
 	}
 
@@ -267,9 +343,9 @@ final class FrogStomachEcology {
 					continue;
 				int px = x + dx;
 				int pz = z + dz;
-				BlockPos anchor = normal == Direction.UP ? floorAnchor(px, pz) : ceilingAnchor(px, pz);
-				if (normal == Direction.UP && terrain.wet(px, pz))
+				if (normal == Direction.UP && terrain.isLakeOrIsland(px, pz))
 					continue;
+				BlockPos anchor = normal == Direction.UP ? floorAnchor(px, pz) : ceilingAnchor(px, pz);
 				if (anchor == null)
 					return List.of();
 				for (int step = 1; step <= length; step++) {
@@ -277,7 +353,7 @@ final class FrogStomachEcology {
 					double taper = (step - 1.0d) / length * (normal == Direction.UP ? 0.57d : 0.83d);
 					if (distance > radius * (1.0d - taper) + wobble)
 						break;
-					if (!free(pos) || normal == Direction.UP && terrain.walkwayWeight(px, pz) >= 0.65d)
+					if (!free(pos) || normal == Direction.UP && terrain.walkwayWeight(px, pz) >= MOUND_WALKWAY_LIMIT)
 						return List.of();
 					cells.add(pos);
 				}
@@ -419,6 +495,8 @@ final class FrogStomachEcology {
 			int x = random.nextInt(2, terrain.edge - 1);
 			int z = random.nextInt(2, terrain.edge - 1);
 			Direction normal = random.nextBoolean() ? Direction.UP : Direction.getRandom(random);
+			if (normal == Direction.UP && terrain.isIsland(x, z))
+				continue;
 			BlockPos anchor = switch (normal) {
 				case UP -> floorAnchor(x, z);
 				case DOWN -> ceilingAnchor(x, z);

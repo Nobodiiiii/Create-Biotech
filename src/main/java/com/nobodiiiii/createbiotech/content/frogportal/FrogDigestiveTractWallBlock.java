@@ -52,12 +52,12 @@ public class FrogDigestiveTractWallBlock extends Block {
 				int yaw = (facing.get2DDataValue() + 2) % 4;
 				int direction = facing.get2DDataValue();
 				EMPTY_SHAPES[direction][roll] = Shapes.or(
-					rotatedBox(0, 0, 5, 16, 16, 16, roll, yaw),
-					rotatedBox(0, 0, 0, 16, 11, 5, roll, yaw),
-					rotatedBox(0, 11, 0, 5, 16, 5, roll, yaw),
-					rotatedBox(11, 11, 0, 16, 16, 5, roll, yaw));
+					rotatedBox(0, 0, 6, 16, 16, 16, roll, yaw),
+					rotatedBox(0, 0, 0, 16, 10, 6, roll, yaw),
+					rotatedBox(0, 10, 0, 4, 16, 6, roll, yaw),
+					rotatedBox(12, 10, 0, 16, 16, 6, roll, yaw));
 				FILLED_OUTLINES[direction][roll] = Shapes.or(Shapes.block(),
-					rotatedBox(5, 11, -1, 11, 17, 5, roll, yaw));
+					rotatedBox(4, 10, -2, 12, 18, 6, roll, yaw));
 			}
 		}
 	}

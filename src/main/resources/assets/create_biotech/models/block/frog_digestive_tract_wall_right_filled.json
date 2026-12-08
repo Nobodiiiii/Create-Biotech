@@ -8,15 +8,15 @@
   },
   "elements": [
     {
-      "from": [11, 5, -1],
-      "to": [17, 11, 5],
+      "from": [10, 4, -2],
+      "to": [18, 12, 6],
       "faces": {
-        "north": {"uv": [5, 5, 11, 11], "texture": "#eye"},
-        "south": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 270},
-        "east": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 90},
-        "west": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 180},
-        "down": {"uv": [5, 5, 11, 11], "texture": "#eye"},
-        "up": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 90}
+        "north": {"uv": [0, 0, 16, 16], "texture": "#eye"},
+        "south": {"uv": [0, 0, 16, 16], "texture": "#eye", "rotation": 270},
+        "east": {"uv": [0, 0, 16, 16], "texture": "#eye", "rotation": 90},
+        "west": {"uv": [0, 0, 16, 16], "texture": "#eye", "rotation": 180},
+        "down": {"uv": [0, 0, 16, 16], "texture": "#eye"},
+        "up": {"uv": [0, 0, 16, 16], "texture": "#eye", "rotation": 90}
       }
     }
   ]

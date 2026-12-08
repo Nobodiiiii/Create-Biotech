@@ -30,11 +30,5 @@
     "sounds": [
       "create_biotech:ding_dong_chicken/ding_dong_chicken_voice_pack"
     ]
-  },
-  "frog_portal.activate": {
-    "subtitle": "subtitles.create_biotech.frog_portal.activate",
-    "sounds": [
-      "create_biotech:frog_portal/activate"
-    ]
   }
 }

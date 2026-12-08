@@ -90,13 +90,17 @@ public final class FrogStomachSecretionSpreading {
 		for (BlockPos candidate : BlockPos.betweenClosed(min, max)) {
 			double distance = candidate.distSqr(deathPos);
 			if (distance > LISTENER_RADIUS_SQR || distance >= closestDistance
-				|| !level.getChunkSource().hasChunk(candidate.getX() >> 4, candidate.getZ() >> 4)
+				|| !isChunkLoaded(level, candidate)
 				|| !level.getBlockState(candidate).is(CBBlocks.FROG_STOMACH_SECRETION.get()))
 				continue;
 			closest = candidate.immutable();
 			closestDistance = distance;
 		}
 		return closest;
+	}
+
+	private static boolean isChunkLoaded(ServerLevel level, BlockPos pos) {
+		return level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4);
 	}
 
 	private static void bloom(ServerLevel level, BlockPos pos) {
@@ -235,26 +239,44 @@ public final class FrogStomachSecretionSpreading {
 		}
 
 		private static BlockPos findSpreadPos(ServerLevel level, BlockPos pos, RandomSource random) {
-			BlockPos verticalCandidate = null;
-			for (Direction direction : Direction.allShuffled(random)) {
-				BlockPos candidate = pos.relative(direction);
-				if (!level.isInWorldBounds(candidate) || !level.getBlockState(candidate).isAir())
-					continue;
-				if (direction.getAxis().isHorizontal()) {
-					if (hasSturdyNeighbour(level, candidate))
-						return candidate.immutable();
-				} else if (verticalCandidate == null) {
-					verticalCandidate = candidate.immutable();
-				}
+			List<BlockPos> horizontalCandidates = new ArrayList<>();
+			collectHorizontalSpreadPositions(level, pos, horizontalCandidates);
+			// Include the edges of adjacent secretion so growth can branch behind the cursor.
+			for (Direction direction : Direction.Plane.HORIZONTAL) {
+				BlockPos neighbour = pos.relative(direction);
+				if (isChunkLoaded(level, neighbour)
+					&& level.getBlockState(neighbour).is(CBBlocks.FROG_STOMACH_SECRETION.get()))
+					collectHorizontalSpreadPositions(level, neighbour, horizontalCandidates);
 			}
-			return verticalCandidate;
+			if (!horizontalCandidates.isEmpty())
+				return horizontalCandidates.get(random.nextInt(horizontalCandidates.size()));
+
+			for (Direction direction : Direction.Plane.VERTICAL.shuffledCopy(random)) {
+				BlockPos candidate = pos.relative(direction);
+				if (canSpreadInto(level, candidate))
+					return candidate;
+			}
+			return null;
+		}
+
+		private static void collectHorizontalSpreadPositions(ServerLevel level, BlockPos source, List<BlockPos> candidates) {
+			for (Direction direction : Direction.Plane.HORIZONTAL) {
+				BlockPos candidate = source.relative(direction);
+				if (!candidates.contains(candidate) && canSpreadInto(level, candidate)
+					&& hasSturdyNeighbour(level, candidate))
+					candidates.add(candidate);
+			}
+		}
+
+		private static boolean canSpreadInto(ServerLevel level, BlockPos pos) {
+			return level.isInWorldBounds(pos) && isChunkLoaded(level, pos) && level.getBlockState(pos).isAir();
 		}
 
 		private static boolean hasSturdyNeighbour(ServerLevel level, BlockPos candidate) {
 			for (Direction direction : Direction.values()) {
 				BlockPos supportPos = candidate.relative(direction);
-				if (level.getBlockState(supportPos)
-					.isFaceSturdy(level, supportPos, direction.getOpposite()))
+				if (isChunkLoaded(level, supportPos)
+					&& level.getBlockState(supportPos).isFaceSturdy(level, supportPos, direction.getOpposite()))
 					return true;
 			}
 			return false;
@@ -263,7 +285,8 @@ public final class FrogStomachSecretionSpreading {
 		private static BlockPos findMovementPos(ServerLevel level, BlockPos pos, RandomSource random) {
 			for (Direction direction : Direction.allShuffled(random)) {
 				BlockPos candidate = pos.relative(direction);
-				if (level.getBlockState(candidate).is(CBBlocks.FROG_STOMACH_SECRETION.get()))
+				if (isChunkLoaded(level, candidate)
+					&& level.getBlockState(candidate).is(CBBlocks.FROG_STOMACH_SECRETION.get()))
 					return candidate.immutable();
 			}
 			return null;

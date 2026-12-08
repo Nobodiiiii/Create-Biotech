@@ -404,7 +404,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		if (casingChanged || !frogLocationRecorded && casingId != null) {
 			ServerLevel stomach = server.getLevel(FrogStomachDimensions.FROG_STOMACH);
 			if (stomach != null)
-				FrogStomachSpace.syncCasedPortals(stomach, spaceIndex);
+				FrogStomachSpace.syncCasedPortals(stomach, spaceIndex, previousCasing == null && casingId != null);
 		}
 		if (casingChanged)
 			FrogStomachCasingPacket.broadcast(server, spaceIndex, casingId);

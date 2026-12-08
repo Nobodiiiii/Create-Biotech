@@ -8,7 +8,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.PipeBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -23,22 +22,22 @@ final class FrogPortalDecoration {
 	private FrogPortalDecoration() {}
 
 	static void install(ServerLevel level, BlockPos anchor, Direction inward, boolean tail) {
-		if (tail)
-			clearStairs(level, anchor, inward);
 		visitApproach(anchor, inward, tail, (pos, state) -> {
 			BlockState existing = level.getBlockState(pos);
-			if (existing.isAir() || isLining(existing))
+			if (existing.isAir() || isDecoration(existing))
 				level.setBlock(pos, state, PLACE_FLAGS);
 		});
 	}
 
-	static void remove(ServerLevel level, BlockPos anchor, Direction inward, boolean tail, boolean factory) {
-		visitApproach(anchor, inward, tail, (pos, state) -> {
-			if (level.getBlockState(pos).is(state.getBlock()))
+	static void remove(ServerLevel level, BlockPos anchor, Direction inward, boolean tail) {
+		visitApproach(anchor, inward, tail, (pos, ignored) -> {
+			if (isDecoration(level.getBlockState(pos)))
 				level.removeBlock(pos, false);
 		});
-		if (tail && !factory)
-			restoreOrganicSill(level, anchor, inward);
+	}
+
+	static boolean isDecoration(BlockState state) {
+		return state.is(CBBlocks.FROG_PORTAL_CASING.get()) || state.is(CBBlocks.FROG_PORTAL_BARS.get());
 	}
 
 	private static void visitApproach(BlockPos anchor, Direction inward, boolean tail,
@@ -90,31 +89,5 @@ final class FrogPortalDecoration {
 		for (Direction arm : arms)
 			state = state.setValue(PipeBlock.PROPERTY_BY_DIRECTION.get(arm), true);
 		return state;
-	}
-
-	private static void clearStairs(ServerLevel level, BlockPos anchor, Direction inward) {
-		for (int depth = 1; depth <= EXIT_STEPS; depth++) {
-			BlockPos step = anchor.relative(inward, depth).below(depth);
-			for (BlockPos pos : BlockPos.betweenClosed(step.above(), step.east(RING_EDGE - 1).above(4)))
-				if (isLining(level.getBlockState(pos)))
-					level.setBlock(pos, Blocks.AIR.defaultBlockState(), PLACE_FLAGS);
-		}
-	}
-
-	private static void restoreOrganicSill(ServerLevel level, BlockPos anchor, Direction inward) {
-		BlockState mucosa = CBBlocks.FROG_STOMACH_MUCOSA.get().defaultBlockState();
-		for (int depth = 1; depth <= EXIT_STEPS; depth++) {
-			BlockPos row = anchor.relative(inward, depth);
-			int bottom = Math.min(EXIT_STEPS, depth + 1);
-			for (BlockPos pos : BlockPos.betweenClosed(row.west().below(bottom), row.east(RING_EDGE).below(2)))
-				if (level.getBlockState(pos).isAir())
-					level.setBlock(pos, mucosa, Block.UPDATE_ALL);
-		}
-	}
-
-	private static boolean isLining(BlockState state) {
-		return state.is(CBBlocks.FROG_STOMACH_MUCOSA.get())
-			|| state.is(CBBlocks.FROG_STOMACH_FOLD.get())
-			|| state.is(CBBlocks.FROG_STOMACH_SECRETION.get());
 	}
 }

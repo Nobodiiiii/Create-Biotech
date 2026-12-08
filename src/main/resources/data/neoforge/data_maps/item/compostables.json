@@ -1,0 +1,19 @@
+{
+  "values": {
+    "create_biotech:frog_stomach_mucosa": {
+      "chance": 0.3
+    },
+    "create_biotech:frog_stomach_fold": {
+      "chance": 0.3
+    },
+    "create_biotech:frog_stomach_fungus": {
+      "chance": 0.65
+    },
+    "create_biotech:frog_stomach_fungus_stem": {
+      "chance": 0.65
+    },
+    "create_biotech:frog_stomach_fungus_cap": {
+      "chance": 0.85
+    }
+  }
+}

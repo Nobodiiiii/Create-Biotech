@@ -82,7 +82,8 @@ final class FrogStomachTerrain {
 		double poolRadiusX = Mth.lerp(random.nextDouble(), 10.7d, 12.1d);
 		double poolRadiusZ = Mth.lerp(random.nextDouble(), 10.0d, 11.7d);
 		int islandX = x(Mth.lerp(random.nextDouble(), 20.7d, 22.2d));
-		int islandZ = z(Mth.lerp(random.nextDouble(), 19.4d, 21.2d));
+		int islandZ = Math.max(mouth.getZ() + FrogStomachSpace.PORTAL_CLEARANCE_DEPTH + 1,
+			z(Mth.lerp(random.nextDouble(), 19.4d, 21.2d)));
 		double isletRadius = Mth.lerp(random.nextDouble(), 2.6d, 3.4d);
 		terrainNoise = new SimplexNoise(random);
 		shoreNoise = new SimplexNoise(random);
@@ -167,11 +168,12 @@ final class FrogStomachTerrain {
 		int maximum = maximumFloorY(width, height);
 		int floor = Math.clamp(waterY + round(relief * bankHeight * bankRise), waterY, maximum);
 		boolean wet = pool < 1.0d;
+		boolean islet = wet && island < 1.0d;
 		if (wet) {
 			int depth = Math.clamp(round(1.0d + (1.0d - pool * pool) * 2.9d * relief
 				+ terrainNoise.getValue(sx / 7.5d + 12, sz / 7.5d) * 0.35d), 1, waterY - 1);
 			floor = waterY - depth;
-			if (island < 1.0d) {
+			if (islet) {
 				int islandHeight = width >= 24 && island < 0.48d ? 2
 					: round(smoothstep(0.0d, shoreBuffer * 2.0d, 1.0d - island));
 				floor = waterY + islandHeight;
@@ -199,7 +201,8 @@ final class FrogStomachTerrain {
 		double nx = Math.abs((x - edge / 2.0d) / horizontal(22.4d));
 		double nz = Math.abs((z - edge / 2.0d) / horizontal(22.4d));
 		double domeBase = Math.pow(Math.pow(nx, 3.4d) + Math.pow(nz, 3.4d), 2.6d / 3.4d);
-		return new Column(floor, wet && floor < waterY, fall, domeBase, nx);
+		wet = wet && floor < waterY;
+		return new Column(floor, wet, islet && !wet, fall, domeBase, nx);
 	}
 
 	private FallColumn waterfallColumn(int x, int z, int floor) {
@@ -412,8 +415,15 @@ final class FrogStomachTerrain {
 		return columns[x][z].floor();
 	}
 
-	boolean wet(int x, int z) {
-		return x > 0 && z > 0 && x < edge && z < edge && columns[x][z].wet();
+	boolean isLakeOrIsland(int x, int z) {
+		if (!inside(x, 1, z))
+			return false;
+		Column column = columns[x][z];
+		return column.wet() || column.island();
+	}
+
+	boolean isIsland(int x, int z) {
+		return inside(x, 1, z) && columns[x][z].island();
 	}
 
 	private int x(double referenceX) {
@@ -451,5 +461,5 @@ final class FrogStomachTerrain {
 
 	private record FallColumn(int floor, boolean channel) {}
 
-	private record Column(int floor, boolean wet, FallColumn fall, double domeBase, double sideRadius) {}
+	private record Column(int floor, boolean wet, boolean island, FallColumn fall, double domeBase, double sideRadius) {}
 }
