@@ -7,7 +7,7 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
-import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.simibubi.create.Create;
 import com.simibubi.create.foundation.block.connected.AllCTTypes;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.CTContext;
 import com.simibubi.create.foundation.model.BakedQuadHelper;
@@ -29,8 +29,8 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 
 /** Remaps the casing tiles on the Minecraft JSON parts to the installed material. */
 public final class GiantFrogCasingModel {
-	private static final ResourceLocation TEMPLATE_TEXTURE = CreateBiotech.asResource("block/biotech_casing_connected");
-	private static final int TEMPLATE_SHEET_SIZE = 8;
+	private static final ResourceLocation TEMPLATE_TEXTURE = Create.asResource("block/andesite_casing_connected");
+	private static final int TEMPLATE_SHEET_SIZE = AllCTTypes.OMNIDIRECTIONAL.getSheetSize();
 	private static final Map<Integer, CTContext> TEMPLATE_CONNECTIONS = templateConnections();
 	private static final RendererReloadCache<Block, Map<PartialModel, List<BakedQuad>>> QUADS =
 		new RendererReloadCache<>(GiantFrogCasingModel::bakeQuads);
@@ -103,16 +103,17 @@ public final class GiantFrogCasingModel {
 
 	private static Map<Integer, CTContext> templateConnections() {
 		Map<Integer, CTContext> connections = new HashMap<>();
-		for (int mask = 0; mask < 16; mask++) {
+		// The authored tiles include open and filled diagonals for the same four edge connections.
+		for (int mask = 0; mask < 256; mask++) {
 			CTContext context = new CTContext();
 			context.up = (mask & 1) != 0;
 			context.down = (mask & 2) != 0;
 			context.left = (mask & 4) != 0;
 			context.right = (mask & 8) != 0;
-			context.topLeft = context.up && context.left;
-			context.topRight = context.up && context.right;
-			context.bottomLeft = context.down && context.left;
-			context.bottomRight = context.down && context.right;
+			context.topLeft = context.up && context.left && (mask & 16) != 0;
+			context.topRight = context.up && context.right && (mask & 32) != 0;
+			context.bottomLeft = context.down && context.left && (mask & 64) != 0;
+			context.bottomRight = context.down && context.right && (mask & 128) != 0;
 			connections.put(AllCTTypes.OMNIDIRECTIONAL.getTextureIndex(context), context);
 		}
 		return Map.copyOf(connections);

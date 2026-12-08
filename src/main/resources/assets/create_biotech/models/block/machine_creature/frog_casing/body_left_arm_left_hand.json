@@ -2,11 +2,8 @@
   "parent": "minecraft:block/block",
   "ambientocclusion": false,
   "render_type": "minecraft:cutout",
-  "textures": {"particle":"#casing","casing":"create_biotech:block/biotech_casing_connected"},
+  "textures": {"particle":"#base","base":"create:block/port2"},
   "elements": [
-    {"from":[-3.0,0.01,1.0],"to":[0,0.01,2.0],"faces":{"down":{"uv":[2.0,2.0,0.5,1.5],"texture":"#casing"}}},
-    {"from":[-2.0,0.01,0],"to":[1.0,0.01,1.0],"faces":{"down":{"uv":[1.5,1.5,0,1.0],"texture":"#casing"}}},
-    {"from":[-3.0,0.01,-1.0],"to":[1.0,0.01,0],"faces":{"down":{"uv":[2.0,1.0,0,0.5],"texture":"#casing"}}},
-    {"from":[-2.0,0.01,-2.0],"to":[0,0.01,-1.0],"faces":{"down":{"uv":[1.5,0.5,0.5,0],"texture":"#casing"}}}
+    {"name":"left_hand_frogport_base","from":[-2.375,-0.99,-0.5],"to":[1.625,0.01,3.5],"faces":{"north":{"uv":[8,16,0,14],"texture":"#base"},"west":{"uv":[8,16,0,14],"texture":"#base"},"south":{"uv":[8,16,0,14],"texture":"#base"},"east":{"uv":[8,16,0,14],"texture":"#base"},"down":{"uv":[16,8,8,0],"texture":"#base"},"up":{"uv":[16,16,8,8],"texture":"#base"}}}
   ]
 }

@@ -95,7 +95,7 @@
   "block.create_biotech.automatic_fish_release_machine.tooltip.condition1": "When near a Village",
   "block.create_biotech.automatic_fish_release_machine.tooltip.behaviour1": "Slightly improves the placing player\u0027s _reputation_ among nearby Villagers.",
   "block.create_biotech.giant_frog": "Giant Frog",
-  "block.create_biotech.giant_frog.tooltip.summary": "A _four-times-sized_ frog block. It eats nearby _small slimes_ and players crouching in a full _Slime Armor_ set, sending them into its _Frog Stomach_. Unfinished item.",
+  "block.create_biotech.giant_frog.tooltip.summary": "A _four-times-sized_ frog block. It catches nearby _slimes and magma cubes_ of any size and players crouching in full _Slime Armor_, sending them alive into its _Frog Stomach_. Connected belts carry items and entities through the mouth and tail. Unfinished item.",
   "block.create_biotech.giant_frog_factory": "Giant Frog Factory",
   "block.create_biotech.giant_frog_factory.tooltip.summary": "A _factory-prepared_ Giant Frog with the same behavior as the original. Its _Frog Stomach_ generates only the outer shell and entrances, leaving the interior empty for construction.",
   "block.create_biotech.giant_frog_factory.tooltip.condition1": "When Right-Clicked With a Casing or Item Vault",

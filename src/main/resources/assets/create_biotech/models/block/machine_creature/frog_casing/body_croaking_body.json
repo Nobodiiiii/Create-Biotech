@@ -2,10 +2,10 @@
   "parent": "minecraft:block/block",
   "ambientocclusion": false,
   "render_type": "minecraft:cutout",
-  "textures": {"particle":"#casing","casing":"create_biotech:block/biotech_casing_connected"},
+  "textures": {"particle":"#casing","casing":"create:block/andesite_casing_connected"},
   "elements": [
-    {"from":[0.15,0,-2.8],"to":[3.4,1.8,0],"faces":{"down":{"uv":[1.625,5.65,0,4.25],"texture":"#casing"},"up":{"uv":[1.625,5.65,0,4.25],"texture":"#casing"},"north":{"uv":[2.0,2.9,0.375,2.0],"texture":"#casing"},"south":{"uv":[1.625,4.9,0,4.0],"texture":"#casing"},"east":{"uv":[1.65,0.9,0.25,0],"texture":"#casing"}}},
-    {"from":[-0.15,0,-2.8],"to":[0.15,1.8,0],"faces":{"down":{"uv":[0.375,3.65,0.225,2.25],"texture":"#casing"},"up":{"uv":[0.375,3.65,0.225,2.25],"texture":"#casing"},"north":{"uv":[0.375,2.9,0.225,2.0],"texture":"#casing"},"south":{"uv":[0.375,2.9,0.225,2.0],"texture":"#casing"}}},
-    {"from":[-3.4,0,-2.8],"to":[-0.15,1.8,0],"faces":{"down":{"uv":[2.0,3.65,0.375,2.25],"texture":"#casing"},"up":{"uv":[2.0,3.65,0.375,2.25],"texture":"#casing"},"north":{"uv":[1.625,4.9,0,4.0],"texture":"#casing"},"south":{"uv":[2.0,2.9,0.375,2.0],"texture":"#casing"},"west":{"uv":[1.65,0.9,0.25,0],"texture":"#casing"}}}
+    {"name":"croaking_body_1","from":[0.15,0,-2.8],"to":[3.4,1.8,0],"faces":{"north":{"uv":[2,2.9,0.375,2],"texture":"#casing"},"south":{"uv":[1.625,4.9,0,4],"texture":"#casing"},"east":{"uv":[1.65,0.9,0.25,0],"texture":"#casing"},"down":{"uv":[1.625,5.65,0,4.25],"texture":"#casing"},"up":{"uv":[1.625,5.65,0,4.25],"texture":"#casing"}}},
+    {"name":"croaking_body_2","from":[-0.15,0,-2.8],"to":[0.15,1.8,0],"faces":{"north":{"uv":[0.375,2.9,0.225,2],"texture":"#casing"},"south":{"uv":[0.375,2.9,0.225,2],"texture":"#casing"},"down":{"uv":[0.375,3.65,0.225,2.25],"texture":"#casing"},"up":{"uv":[0.375,3.65,0.225,2.25],"texture":"#casing"}}},
+    {"name":"croaking_body_3","from":[-3.4,0,-2.8],"to":[-0.15,1.8,0],"faces":{"north":{"uv":[1.625,4.9,0,4],"texture":"#casing"},"west":{"uv":[1.65,0.9,0.25,0],"texture":"#casing"},"south":{"uv":[2,2.9,0.375,2],"texture":"#casing"},"down":{"uv":[2,3.65,0.375,2.25],"texture":"#casing"},"up":{"uv":[2,3.65,0.375,2.25],"texture":"#casing"}}}
   ]
 }

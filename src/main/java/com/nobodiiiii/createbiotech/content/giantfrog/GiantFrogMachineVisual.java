@@ -19,7 +19,6 @@ import net.minecraft.world.level.block.Block;
 public class GiantFrogMachineVisual extends AbstractBlockEntityVisual<GiantFrogBlockEntity>
 	implements SimpleDynamicVisual {
 
-	private static final float LIVING_ENTITY_MODEL_Y_OFFSET = -1.501f;
 	private MachineCreatureVisualModel frog;
 	private Block casing;
 
@@ -78,7 +77,7 @@ public class GiantFrogMachineVisual extends AbstractBlockEntityVisual<GiantFrogB
 		pose.mulPose(Axis.YP.rotationDegrees(180.0f - facing.toYRot()));
 		pose.scale(-GiantFrogBlock.FROG_SCALE, -GiantFrogBlock.FROG_SCALE,
 			GiantFrogBlock.FROG_SCALE);
-		pose.translate(0, LIVING_ENTITY_MODEL_Y_OFFSET, 0);
+		pose.translate(0, GiantFrogVisual.BLOCK_MODEL_Y_OFFSET, 0);
 		frog.setTransform(pose);
 	}
 }

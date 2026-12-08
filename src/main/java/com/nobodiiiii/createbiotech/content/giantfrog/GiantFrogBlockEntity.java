@@ -32,7 +32,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -45,7 +44,6 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Slime;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -58,18 +56,18 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	private static final int TONGUE_ANIMATION_TICKS = 20;
 	private static final int CATCH_ANIMATION_TICKS = 6;
 	private static final int EAT_FINISH_TICKS = 10;
+	private static final int STOMACH_ENTRY_PORTAL_COOLDOWN = 10;
 	private static final double CAPTURE_BOX_SIZE = 2.0d;
 	private static final double TONGUE_PULL_SPEED = 0.75d;
-	private static final double BELT_CONNECTION_FORWARD_DISTANCE = 1.5d;
+	static final float BELT_CONNECTION_FORWARD_DISTANCE = 1.5f;
+	static final float BELT_SURFACE_HEIGHT = 13.0f / 16.0f;
 	/** Covers the legs, the extended tongue and the belt handoff, none of which are in the body box. */
 	private static final double RENDER_BOUNDS_PADDING = BELT_CONNECTION_FORWARD_DISTANCE;
-	private static final double BELT_ITEM_Y = 15.0d / 16.0d;
-	private static final double BELT_HANDOFF_DISTANCE = 0.26d;
-	private static final double BELT_TONGUE_TRANSFER_DISTANCE = 0.5d;
-	private static final double BELT_TRANSFER_DISTANCE = BELT_HANDOFF_DISTANCE + BELT_TONGUE_TRANSFER_DISTANCE;
-	private static final int DEFAULT_BELT_TRANSFER_TICKS = 8;
-	private static final int MIN_BELT_TRANSFER_TICKS = 4;
-	private static final int MAX_BELT_TRANSFER_TICKS = 20;
+	private static final double BELT_ITEM_Y = BELT_SURFACE_HEIGHT + 1.0d / 8.0d;
+	// A belt hands off the item a quarter block before its end, at BeltInventory's INSERT margin.
+	private static final float BELT_HANDOFF_DISTANCE = 0.25f;
+	private static final float BELT_TRANSFER_DISTANCE = BELT_HANDOFF_DISTANCE + 0.5f;
+	private static final float DEFAULT_BELT_TRANSFER_TICKS = 8.0f;
 
 	private int eatCooldown;
 	private int tongueAnimationTicks;
@@ -84,7 +82,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	private TransportedItemStack beltTransferItem;
 	private int beltTransferAge;
 	private int previousBeltTransferAge;
-	private int beltTransferDuration = DEFAULT_BELT_TRANSFER_TICKS;
+	private float beltTransferDuration = DEFAULT_BELT_TRANSFER_TICKS;
 	private boolean beltTransferRoomReady;
 	private int nextMouthBeltSlot;
 
@@ -130,22 +128,21 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		be.tickSmartBlockEntity();
 		if (!GiantFrogBlock.isMain(state))
 			return;
-		if (level.isClientSide) {
+		if (!(level instanceof ServerLevel serverLevel)) {
 			be.tickClientAnimation();
 			return;
 		}
-		if (!be.frogLocationRecorded && (be.hasSpace || be.stomachChunkTicket != null)
-			&& level instanceof ServerLevel serverLevel)
+		if (!be.frogLocationRecorded && (be.hasSpace || be.stomachChunkTicket != null))
 			be.recordFrogLocation(serverLevel.getServer());
 
 		be.tickServerBeltTransfer();
-		if (be.hasActiveBeltTransfer())
-			return;
-
+		be.tickMouthBeltPassengers(serverLevel, pos, state);
 		if (be.pendingEat != null) {
-			be.tickPendingEat(level, pos, state);
+			be.tickPendingEat(serverLevel, pos, state);
 			return;
 		}
+		if (be.hasActiveBeltTransfer())
+			return;
 
 		if (be.eatCooldown > 0) {
 			be.eatCooldown--;
@@ -153,32 +150,24 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		}
 
 		be.eatCooldown = EAT_INTERVAL;
-		if (be.tryStartEatingPlayer(level, pos, state))
-			return;
-		be.tryStartEatingSmallSlime(level, pos, state);
+		be.tryStartEating(serverLevel, pos, state);
 	}
 
-	private boolean tryStartEatingPlayer(Level level, BlockPos pos, BlockState state) {
-		Player player = findSlimeDisguisedPlayer(level, pos, state);
-		if (player == null)
-			return false;
-		if (!(level instanceof ServerLevel serverLevel))
-			return false;
+	private void tryStartEating(ServerLevel level, BlockPos pos, BlockState state) {
+		Entity target = findSlimeDisguisedPlayer(level, pos, state);
+		if (target == null)
+			target = findSlime(level, pos, state);
+		if (target == null)
+			return;
 
-		pendingEat = PendingEat.player(player, level.dimension());
-		playTongueEffects(serverLevel, pos);
-		return true;
+		pendingEat = new PendingEat(target);
+		playTongueEffects(level, pos);
 	}
 
-	private void tickPendingEat(Level level, BlockPos pos, BlockState state) {
-		if (!(level instanceof ServerLevel serverLevel)) {
-			pendingEat = null;
-			return;
-		}
-
-		Entity target = findPendingTarget(serverLevel, pendingEat);
+	private void tickPendingEat(ServerLevel level, BlockPos pos, BlockState state) {
 		if (pendingEat.phase == PendingEatPhase.CATCH) {
-			if (target == null || !target.isAlive()) {
+			Entity target = level.getEntity(pendingEat.uuid);
+			if (target == null || !target.canUsePortal(false)) {
 				pendingEat = null;
 				return;
 			}
@@ -191,8 +180,8 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			PendingEat eat = pendingEat;
 			eat.phase = PendingEatPhase.EAT;
 			eat.age = 0;
-			playEatSound(serverLevel, pos);
-			finishPendingEat(serverLevel, eat, target);
+			playEatSound(level, pos);
+			finishPendingEat(level, eat, target);
 			return;
 		}
 
@@ -201,70 +190,65 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			pendingEat = null;
 	}
 
-	private boolean tryStartEatingSmallSlime(Level level, BlockPos pos, BlockState state) {
-		Slime slime = findSmallSlime(level, pos, state);
-		if (slime == null)
-			return false;
-		if (!(level instanceof ServerLevel serverLevel))
-			return false;
-
-		pendingEat = PendingEat.smallSlime(slime);
-		playTongueEffects(serverLevel, pos);
-		return true;
-	}
-
 	private void finishPendingEat(ServerLevel level, PendingEat eat, Entity target) {
-		switch (eat.type) {
-			case SMALL_SLIME -> finishEatingSmallSlime(level, target);
-			case SLIME_ARMORED_PLAYER -> {
-				if (target instanceof ServerPlayer player)
-					finishEatingPlayer(level, player, eat);
-			}
-		}
-	}
-
-	private void finishEatingSmallSlime(ServerLevel level, Entity target) {
-		if (!(target instanceof Slime slime) || !slime.isAlive())
+		MinecraftServer server = level.getServer();
+		ServerLevel frogLevel = server.getLevel(FrogStomachDimensions.FROG_STOMACH);
+		if (frogLevel == null || !canEnterStomach(level, frogLevel, target))
 			return;
 
-		Vec3 dropPos = slime.position();
-		slime.discard();
-		level.addFreshEntity(new ItemEntity(level, dropPos.x, dropPos.y, dropPos.z, new ItemStack(Items.SLIME_BALL)));
+		long index = ensureRoom(server, frogLevel);
+		if (index >= 0)
+			enterStomach(level, frogLevel, target, eat.returnPos, FrogStomachSpace.mouthEntryPos(frogLevel, index, target),
+				FrogStomachSpace.entityMouthEntryVelocity());
 	}
 
-	private void finishEatingPlayer(ServerLevel level, ServerPlayer player, PendingEat eat) {
-		if (eat.returnDimension == null || eat.returnPos == null)
+	private void tickMouthBeltPassengers(ServerLevel level, BlockPos pos, BlockState state) {
+		Direction facing = getFacing(state);
+		BlockPos beltPos = GiantFrogBlock.getMouthExitPos(pos, facing);
+		List<Entity> passengers = FrogPortalBeltTransfer.mouthPassengers(level, beltPos, facing.getOpposite());
+		if (passengers.isEmpty())
 			return;
-
 		MinecraftServer server = level.getServer();
 		ServerLevel frogLevel = server.getLevel(FrogStomachDimensions.FROG_STOMACH);
 		if (frogLevel == null)
 			return;
-
-		long index = ensureRoom(server, frogLevel);
+		passengers = passengers.stream().filter(entity -> canEnterStomach(level, frogLevel, entity)).toList();
+		if (passengers.isEmpty())
+			return;
+		long index = beltTransferRoomReady ? spaceIndex : ensureRoom(server, frogLevel);
 		if (index < 0)
 			return;
-		FrogStomachSavedData.get(server)
-			.setReturn(player.getUUID(), index, eat.returnDimension, eat.returnPos);
+		for (Entity entity : passengers) {
+			Vec3 landing = FrogPortalBeltTransfer.mouthPassengerLanding(frogLevel, index, entity, nextMouthBeltSlot);
+			Vec3 velocity = Vec3.ZERO;
+			if (landing == null) {
+				landing = FrogStomachSpace.mouthEntryPos(frogLevel, index, entity);
+				velocity = FrogStomachSpace.entityMouthEntryVelocity();
+			}
+			enterStomach(level, frogLevel, entity, entity.position(), landing, velocity);
+		}
+	}
 
-		Vec3 entryVelocity = FrogStomachSpace.playerMouthEntryVelocity();
-		Entity changed = player.changeDimension(FrogDigestiveTractBehaviour.transitionTo(frogLevel, player,
-			FrogStomachSpace.mouthEntryPos(frogLevel, index), entryVelocity));
+	private static boolean canEnterStomach(ServerLevel source, ServerLevel stomach, Entity entity) {
+		return entity.canUsePortal(false) && source.getServer().isLevelEnabled(stomach)
+			&& (source == stomach || entity.canChangeDimensions(source, stomach));
+	}
+
+	private void enterStomach(ServerLevel source, ServerLevel stomach, Entity entity, Vec3 returnPos, Vec3 entryPos,
+		Vec3 entryVelocity) {
+		Entity changed = entity.changeDimension(FrogDigestiveTractBehaviour.transitionTo(stomach, entity, entryPos,
+			entryVelocity));
 		if (changed == null)
 			return;
 
-		// ServerPlayer's dimension transition does not apply the supplied velocity in 1.21.1.
-		changed.setDeltaMovement(entryVelocity);
-		changed.hurtMarked = true;
-		changed.setPortalCooldown();
-	}
-
-	private static Entity findPendingTarget(ServerLevel level, PendingEat eat) {
-		if (eat.type == PendingEatType.SLIME_ARMORED_PLAYER)
-			return level.getServer()
-				.getPlayerList()
-				.getPlayer(eat.uuid);
-		return level.getEntity(eat.uuid);
+		if (changed instanceof ServerPlayer player) {
+			FrogStomachSavedData.get(source.getServer()).setReturn(player.getUUID(), spaceIndex, source.dimension(), returnPos);
+			// ServerPlayer's dimension transition does not apply the supplied velocity in 1.21.1.
+			player.setDeltaMovement(entryVelocity);
+			player.hurtMarked = true;
+		}
+		// Keep the mouth from immediately returning the entity, while allowing it to use the tail soon after.
+		changed.setPortalCooldown(STOMACH_ENTRY_PORTAL_COOLDOWN);
 	}
 
 	private static void pullTargetTowardMouth(Entity target, BlockPos pos, BlockState state) {
@@ -328,7 +312,18 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		if (!hasActiveBeltTransfer())
 			return 0.0f;
 		float age = Mth.lerp(partialTicks, (float) previousBeltTransferAge, (float) beltTransferAge);
-		return Mth.clamp(age / Math.max(1, beltTransferDuration), 0.0f, 1.0f);
+		return Mth.clamp(age / beltTransferDuration, 0.0f, 1.0f);
+	}
+
+	Vec3 getBeltTransferPosition(float partialTicks) {
+		Direction facing = getFacing(getBlockState());
+		float progress = getBeltTransferProgress(partialTicks);
+		float forward = BELT_CONNECTION_FORWARD_DISTANCE + BELT_HANDOFF_DISTANCE - BELT_TRANSFER_DISTANCE * progress;
+		float sideOffset = beltTransferItem.sideOffset;
+		// BeltRenderer uses world +X for north/south belts and world -Z for east/west belts.
+		return facing.getAxis() == Direction.Axis.Z
+			? new Vec3(0.5d + sideOffset, BELT_ITEM_Y, 0.5d + facing.getStepZ() * forward)
+			: new Vec3(0.5d + facing.getStepX() * forward, BELT_ITEM_Y, 0.5d - sideOffset);
 	}
 
 	private void tickClientAnimation() {
@@ -469,11 +464,12 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		return beltTransferItem != null && !beltTransferItem.stack.isEmpty();
 	}
 
-	private void beginBeltTransfer(TransportedItemStack transported, int duration) {
+	private void beginBeltTransfer(TransportedItemStack transported, float duration) {
 		beltTransferItem = transported.copy();
+		beltTransferItem.prevSideOffset = beltTransferItem.sideOffset;
 		beltTransferAge = 0;
 		previousBeltTransferAge = 0;
-		beltTransferDuration = Mth.clamp(duration, MIN_BELT_TRANSFER_TICKS, MAX_BELT_TRANSFER_TICKS);
+		beltTransferDuration = duration;
 		setChanged();
 		sendData();
 	}
@@ -506,7 +502,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			return;
 
 		ItemStack transferred = beltTransferItem.stack.copy();
-		Vec3 dropPos = getBeltTransferWorldPos();
+		Vec3 dropPos = getBeltTransferPosition(1.0f).add(Vec3.atLowerCornerOf(worldPosition));
 		clearBeltTransfer();
 		dropItemAtBeltTransfer(transferred, dropPos);
 		setChanged();
@@ -529,17 +525,16 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		beltTransferRoomReady = false;
 	}
 
-	private int getBeltTransferDuration() {
+	private float getBeltTransferDuration() {
 		if (level == null)
 			return DEFAULT_BELT_TRANSFER_TICKS;
 
 		Direction facing = getFacing(getBlockState());
 		float speed = getBeltMovementSpeed(level, worldPosition.relative(facing));
-		if (speed <= 1.0E-4f)
+		if (speed <= 1.0E-4f || !Float.isFinite(speed))
 			return DEFAULT_BELT_TRANSFER_TICKS;
 
-		return Mth.clamp((int) Math.ceil(BELT_TRANSFER_DISTANCE / speed), MIN_BELT_TRANSFER_TICKS,
-			MAX_BELT_TRANSFER_TICKS);
+		return BELT_TRANSFER_DISTANCE / speed;
 	}
 
 	private static float getBeltMovementSpeed(Level level, BlockPos pos) {
@@ -570,20 +565,6 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			.scale(0.05d));
 		item.setDefaultPickUpDelay();
 		serverLevel.addFreshEntity(item);
-	}
-
-	private Vec3 getBeltTransferWorldPos() {
-		Direction facing = getFacing(getBlockState());
-		Vec3 outward = Vec3.atLowerCornerOf(facing.getNormal());
-		Vec3 sideways = Vec3.atLowerCornerOf(facing.getClockWise()
-			.getNormal());
-		double progress = Mth.clamp((double) beltTransferAge / Math.max(1, beltTransferDuration), 0.0d, 1.0d);
-		double sideOffset = beltTransferItem == null ? 0.0d : beltTransferItem.sideOffset;
-		return Vec3.atLowerCornerOf(worldPosition)
-			.add(0.5d, BELT_ITEM_Y, 0.5d)
-			.add(outward.scale(BELT_CONNECTION_FORWARD_DISTANCE + BELT_HANDOFF_DISTANCE))
-			.add(outward.scale(-BELT_TRANSFER_DISTANCE * progress))
-			.add(sideways.scale(sideOffset));
 	}
 
 	private ItemStack insertBeltTransferIntoStomach() {
@@ -627,17 +608,15 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		return null;
 	}
 
-	private static Slime findSmallSlime(Level level, BlockPos pos, BlockState state) {
+	private static Slime findSlime(Level level, BlockPos pos, BlockState state) {
 		AABB bounds = getCaptureBounds(pos, state);
 		Vec3 frogCenter = getCaptureCenter(bounds);
-		List<Slime> slimes = level.getEntitiesOfClass(Slime.class, bounds, GiantFrogBlockEntity::canEat);
+		// Magma cubes also inherit from Slime.
+		List<Slime> slimes = level.getEntitiesOfClass(Slime.class, bounds,
+			slime -> slime.canUsePortal(false) && !slime.isOnPortalCooldown());
 		return slimes.stream()
 			.min(Comparator.comparingDouble(slime -> slime.distanceToSqr(frogCenter)))
 			.orElse(null);
-	}
-
-	private static boolean canEat(Slime slime) {
-		return slime.isAlive() && slime.getSize() == 1;
 	}
 
 	private static Player findSlimeDisguisedPlayer(Level level, BlockPos pos, BlockState state) {
@@ -727,7 +706,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		if (hasActiveBeltTransfer()) {
 			tag.put("BeltTransferItem", beltTransferItem.serializeNBT(registries));
 			tag.putInt("BeltTransferAge", beltTransferAge);
-			tag.putInt("BeltTransferDuration", beltTransferDuration);
+			tag.putFloat("BeltTransferDuration", beltTransferDuration);
 		}
 	}
 
@@ -748,19 +727,13 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			beltTransferItem = TransportedItemStack.read(tag.getCompound("BeltTransferItem"), registries);
 			beltTransferAge = tag.getInt("BeltTransferAge");
 			previousBeltTransferAge = beltTransferAge;
-			beltTransferDuration = tag.contains("BeltTransferDuration")
-				? Mth.clamp(tag.getInt("BeltTransferDuration"), MIN_BELT_TRANSFER_TICKS, MAX_BELT_TRANSFER_TICKS)
-				: DEFAULT_BELT_TRANSFER_TICKS;
+			float duration = tag.getFloat("BeltTransferDuration");
+			beltTransferDuration = duration > 0.0f && Float.isFinite(duration) ? duration : DEFAULT_BELT_TRANSFER_TICKS;
 			if (!hasActiveBeltTransfer())
 				clearBeltTransfer();
 			return;
 		}
 		clearBeltTransfer();
-	}
-
-	private enum PendingEatType {
-		SMALL_SLIME,
-		SLIME_ARMORED_PLAYER
 	}
 
 	private enum PendingEatPhase {
@@ -770,26 +743,13 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 
 	private static class PendingEat {
 		private final UUID uuid;
-		private final PendingEatType type;
-		private final ResourceKey<Level> returnDimension;
 		private final Vec3 returnPos;
 		private PendingEatPhase phase = PendingEatPhase.CATCH;
 		private int age;
 
-		private PendingEat(UUID uuid, PendingEatType type, ResourceKey<Level> returnDimension, Vec3 returnPos) {
-			this.uuid = uuid;
-			this.type = type;
-			this.returnDimension = returnDimension;
-			this.returnPos = returnPos;
-		}
-
-		private static PendingEat smallSlime(Slime slime) {
-			return new PendingEat(slime.getUUID(), PendingEatType.SMALL_SLIME, null, null);
-		}
-
-		private static PendingEat player(Player player, ResourceKey<Level> returnDimension) {
-			return new PendingEat(player.getUUID(), PendingEatType.SLIME_ARMORED_PLAYER, returnDimension,
-				player.position());
+		private PendingEat(Entity target) {
+			uuid = target.getUUID();
+			returnPos = target.position();
 		}
 	}
 }

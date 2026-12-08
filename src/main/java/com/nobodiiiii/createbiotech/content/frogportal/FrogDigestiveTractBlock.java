@@ -76,9 +76,15 @@ public class FrogDigestiveTractBlock extends Block implements EntityBlock, Porta
 		if (frog != null)
 			dest = level.getServer().getLevel(frog.dimension());
 		if (dest != null) {
-			BlockPos exitPos = portal.getPortalType() == FrogStomachSpace.PortalType.MOUTH
-				? GiantFrogBlock.getMouthExitPos(frog.pos(), frog.facing())
-				: GiantFrogBlock.getTailExitPos(frog.pos(), frog.facing());
+			boolean atTail = portal.getPortalType() != FrogStomachSpace.PortalType.MOUTH;
+			if (atTail) {
+				FrogPortalBeltTransfer.BeltOutput output = FrogPortalBeltTransfer.getTailOutput(level, spaceIndex);
+				Vec3 landing = output == null ? null : output.passengerLanding(entity, 0.0d);
+				if (landing != null)
+					return FrogDigestiveTractBehaviour.transitionTo(dest, entity, landing, Vec3.ZERO);
+			}
+			BlockPos exitPos = atTail ? GiantFrogBlock.getTailExitPos(frog.pos(), frog.facing())
+				: GiantFrogBlock.getMouthExitPos(frog.pos(), frog.facing());
 			target = SubLevelCompat.toWorld(dest, frog.pos(), Vec3.atBottomCenterOf(exitPos));
 		} else {
 			FrogStomachSavedData.Location entry = spaceIndex >= 0

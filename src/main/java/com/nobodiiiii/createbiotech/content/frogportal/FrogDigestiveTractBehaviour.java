@@ -42,7 +42,8 @@ public final class FrogDigestiveTractBehaviour {
 	}
 
 	static void entityInside(Portal portal, BlockState state, Level level, BlockPos pos, Entity entity) {
-		if (entity.canUsePortal(false))
+		VoxelShape opening = getShape(state, level, pos, CollisionContext.empty());
+		if (entity.canUsePortal(false) && entity.getBoundingBox().intersects(opening.bounds().move(pos)))
 			entity.setAsInsidePortal(portal, pos);
 	}
 

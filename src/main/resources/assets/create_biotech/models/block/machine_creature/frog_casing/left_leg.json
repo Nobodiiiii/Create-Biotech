@@ -2,8 +2,11 @@
   "parent": "minecraft:block/block",
   "ambientocclusion": false,
   "render_type": "minecraft:cutout",
-  "textures": {"particle":"#casing","casing":"create_biotech:block/biotech_casing_connected"},
+  "textures": {"particle":"#casing","casing":"create:block/andesite_casing_connected"},
   "elements": [
-    {"from":[-1.0,0,-2.0],"to":[2.0,3.0,2.0],"faces":{"down":{"uv":[1.75,2.0,0.25,0],"texture":"#casing"},"up":{"uv":[1.75,2.0,0.25,0],"texture":"#casing"},"north":{"uv":[1.75,1.5,0.25,0],"texture":"#casing"},"south":{"uv":[1.75,1.5,0.25,0],"texture":"#casing"},"east":{"uv":[2.0,1.5,0,0],"texture":"#casing"},"west":{"uv":[2.0,1.5,0,0],"texture":"#casing"}}}
+    {"name":"left_leg_lower_front","from":[-1,1.01,-2],"to":[2,2.01,0],"faces":{"north":{"uv":[10,2.5,9.5,4],"texture":"#casing","rotation":90},"west":{"uv":[12,8,13,7.5],"texture":"#casing"},"east":{"uv":[1,2,2,1.5],"texture":"#casing"},"up":{"uv":[3,0.5,2,2],"texture":"#casing","rotation":270}}},
+    {"name":"left_leg_lower_rear","from":[-1,1.01,0],"to":[2,2.01,2],"faces":{"west":{"uv":[13,8,14,7.5],"texture":"#casing"},"south":{"uv":[8.5,4.5,8,6],"texture":"#casing","rotation":270},"east":{"uv":[0,2,1,1.5],"texture":"#casing"},"up":{"uv":[4,0.5,3,2],"texture":"#casing","rotation":270}}},
+    {"name":"left_leg_upper_front","from":[-1,0.01,-2],"to":[2,1.01,0],"faces":{"north":{"uv":[9.5,2.5,9,4],"texture":"#casing","rotation":90},"west":{"uv":[12,7.5,13,7],"texture":"#casing"},"east":{"uv":[1,0.5,2,0],"texture":"#casing"},"down":{"uv":[6,12.5,5,14],"texture":"#casing","rotation":270}}},
+    {"name":"left_leg_upper_rear","from":[-1,0.01,0],"to":[2,1.01,2],"faces":{"west":{"uv":[13,7.5,14,7],"texture":"#casing"},"south":{"uv":[9,4.5,8.5,6],"texture":"#casing","rotation":270},"east":{"uv":[0,0.5,1,0],"texture":"#casing"},"down":{"uv":[5,12.5,4,14],"texture":"#casing","rotation":270}}}
   ]
 }

@@ -18,7 +18,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
@@ -99,6 +101,14 @@ public final class FrogStomachSpace {
 			portal.getY() + PORTAL_SIZE / 2.0d + MOUTH_ENTRY_Y_OFFSET, portal.getZ() + 0.5d);
 	}
 
+	public static Vec3 mouthEntryPos(ServerLevel level, long index, Entity entity) {
+		Vec3 entry = mouthEntryPos(level, index);
+		if (entity instanceof Player && entity.getBbWidth() <= 1.0f)
+			return entry;
+		// Clear the frame on arrival so a mob cannot refresh its vanilla portal cooldown.
+		return entry.add(0.0d, 0.0d, 0.5d + entity.getBbWidth() / 2.0d);
+	}
+
 	static BlockPos savedPortalPos(ServerLevel level, long index, PortalType type) {
 		FrogStomachRoom room = FrogStomachSavedData.get(level.getServer()).getRoom(index);
 		return portalPos(room, type);
@@ -112,7 +122,7 @@ public final class FrogStomachSpace {
 		return origin.getX() + (width - PORTAL_SECTION_SIZE) / 2 + PORTAL_SECTION_PADDING;
 	}
 
-	public static Vec3 playerMouthEntryVelocity() {
+	public static Vec3 entityMouthEntryVelocity() {
 		// The lift lets the first move bypass the crouching ledge check.
 		return PLAYER_MOUTH_ENTRY_VELOCITY;
 	}

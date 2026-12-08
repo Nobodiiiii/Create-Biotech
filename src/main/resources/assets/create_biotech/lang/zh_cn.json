@@ -95,7 +95,7 @@
   "block.create_biotech.automatic_fish_release_machine.tooltip.condition1": "在村庄附近时",
   "block.create_biotech.automatic_fish_release_machine.tooltip.behaviour1": "略微提升放置者在周围村民中的_声望_。",
   "block.create_biotech.giant_frog": "巨型青蛙",
-  "block.create_biotech.giant_frog.tooltip.summary": "_四倍体型_的青蛙方块。它会吃掉附近的_小型史莱姆_，也会吞下穿着全套_史莱姆套装_蹲下的玩家，并送入它的_青蛙胃袋_。未完成物品。",
+  "block.create_biotech.giant_frog.tooltip.summary": "_四倍体型_的青蛙方块。它会活捉附近任意大小的_史莱姆和岩浆怪_，也会吞下穿着全套_史莱姆套装_蹲下的玩家，将它们送入_青蛙胃袋_。连接的传送带可将物品和乘客实体运过嘴部和尾部。未完成物品。",
   "block.create_biotech.giant_frog_factory": "巨型青蛙工厂",
   "block.create_biotech.giant_frog_factory.tooltip.summary": "经过_工厂化处理_的巨型青蛙，行为与普通巨型青蛙相同。它的_青蛙胃袋_只生成外壁和出入口，内部完全留空，可供建造。",
   "block.create_biotech.giant_frog_factory.tooltip.condition1": "手持机壳或物品保险库右击时",

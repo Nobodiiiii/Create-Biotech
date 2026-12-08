@@ -9,9 +9,11 @@ public final class GiantFrogVisual {
 
 	/** The outer toes span nineteen pixels in the neutral model. */
 	public static final float REST_MAX_DIMENSION = 19.0f / 16.0f;
+	static final float BLOCK_MODEL_Y_OFFSET = -1.501f;
 	private static final float BELT_OPEN_HEAD_X_ROT = (float) Math.toRadians(-10.0d);
 	private static final float MODEL_UNITS_PER_BLOCK = 16.0f;
-	private static final float BELT_CONNECTION_FORWARD_BLOCKS = 1.5f;
+	// The flat top of the belt ends one pixel inside the roller's block.
+	private static final float BELT_ROLLER_INSET = 1.0f / 16.0f;
 
 	private GiantFrogVisual() {}
 
@@ -50,11 +52,15 @@ public final class GiantFrogVisual {
 		tongue.xScale = tongue.yScale = 1;
 		MachineCreatureModel.Anchor pivot = model.anchor("tongue_pivot");
 		MachineCreatureModel.Anchor front = model.anchor("tongue_front");
+		float beltSurfaceY = (-BLOCK_MODEL_Y_OFFSET
+			- GiantFrogBlockEntity.BELT_SURFACE_HEIGHT / GiantFrogBlock.FROG_SCALE) * MODEL_UNITS_PER_BLOCK;
+		tongue.y += beltSurfaceY - model.root().y - front.y();
 		float restLength = pivot.z() - front.z();
 		if (Math.abs(restLength) < 1.0e-5f)
 			return;
 		float targetLength = pivot.z()
-			+ BELT_CONNECTION_FORWARD_BLOCKS * MODEL_UNITS_PER_BLOCK / GiantFrogBlock.FROG_SCALE;
+			+ (GiantFrogBlockEntity.BELT_CONNECTION_FORWARD_DISTANCE + BELT_ROLLER_INSET)
+				* MODEL_UNITS_PER_BLOCK / GiantFrogBlock.FROG_SCALE;
 		tongue.zScale = targetLength / restLength;
 	}
 
