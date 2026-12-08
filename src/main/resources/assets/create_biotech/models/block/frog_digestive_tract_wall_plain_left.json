@@ -17,7 +17,7 @@
         "down": {"uv": [0, 0, 16, 16], "texture": "#side", "rotation": 270, "cullface": "down"},
         "up": {"uv": [0, 0, 16, 16], "texture": "#side", "rotation": 270, "cullface": "up"},
         "west": {"uv": [0, 0, 16, 16], "texture": "#lip", "rotation": 270, "cullface": "west"},
-        "east": {"uv": [0, 0, 16, 16], "texture": "#side", "rotation": 270, "cullface": "east"}
+        "east": {"uv": [0, 0, 16, 16], "texture": "#back", "rotation": 270, "cullface": "east"}
       }
     }
   ]
