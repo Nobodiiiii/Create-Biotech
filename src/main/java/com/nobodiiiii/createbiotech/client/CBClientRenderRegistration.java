@@ -44,6 +44,7 @@ import com.nobodiiiii.createbiotech.content.allay.client.render.AllayCourierEnti
 import com.nobodiiiii.createbiotech.content.allay.client.render.AllayPortRenderer;
 import com.nobodiiiii.createbiotech.client.particle.CourierNoteParticle;
 import com.nobodiiiii.createbiotech.client.particle.FrogPortalParticle;
+import com.nobodiiiii.createbiotech.client.particle.FrogSecretionBubbleParticle;
 import com.nobodiiiii.createbiotech.client.particle.SonicConeWaveParticle;
 import com.nobodiiiii.createbiotech.client.particle.SquidPrinterInkParticle;
 import com.nobodiiiii.createbiotech.client.particle.StraightEnchantParticle;
@@ -136,6 +137,7 @@ final class CBClientRenderRegistration {
 		event.registerSpriteSet(CBParticleTypes.STRAIGHT_ENCHANT.get(), StraightEnchantParticle.Provider::new);
 		event.registerSpriteSet(CBParticleTypes.ALLAY_COURIER_NOTE.get(), CourierNoteParticle.Provider::new);
 		event.registerSpriteSet(CBParticleTypes.FROG_PORTAL.get(), FrogPortalParticle.Provider::new);
+		event.registerSpriteSet(CBParticleTypes.FROG_SECRETION_BUBBLE.get(), FrogSecretionBubbleParticle.Provider::new);
 		event.registerSpriteSet(CBParticleTypes.SONIC_CONE_WAVE.get(), SonicConeWaveParticle.Provider::new);
 		event.registerSpriteSet(CBParticleTypes.SQUID_PRINTER_INK.get(), SquidPrinterInkParticle.Provider::new);
 	}

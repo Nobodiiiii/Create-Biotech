@@ -25,6 +25,8 @@ public class CBParticleTypes {
 		PARTICLE_TYPES.register("allay_courier_note", () -> new SimpleParticleType(false));
 	public static final DeferredHolder<ParticleType<?>, SimpleParticleType> FROG_PORTAL =
 		PARTICLE_TYPES.register("frog_portal", () -> new SimpleParticleType(false));
+	public static final DeferredHolder<ParticleType<?>, SimpleParticleType> FROG_SECRETION_BUBBLE =
+		PARTICLE_TYPES.register("frog_secretion_bubble", () -> new SimpleParticleType(false));
 	public static final DeferredHolder<ParticleType<?>, ParticleType<SquidPrinterInkParticleOption>> SQUID_PRINTER_INK =
 		PARTICLE_TYPES.register("squid_printer_ink", () -> new ParticleType<SquidPrinterInkParticleOption>(false) {
 			@Override
