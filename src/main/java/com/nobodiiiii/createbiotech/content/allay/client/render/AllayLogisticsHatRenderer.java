@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.entity.animal.allay.Allay;
+import net.minecraft.world.item.ItemStack;
 
 /** One fixed JSON attachment shared by the station, item and flying courier. */
 final class AllayLogisticsHatRenderer extends RenderLayer<Allay, AllayModel> {
@@ -32,19 +33,20 @@ final class AllayLogisticsHatRenderer extends RenderLayer<Allay, AllayModel> {
 		ModelPart root = getParentModel().root();
 		root.translateAndRotate(poseStack);
 		root.getChild("head").translateAndRotate(poseStack);
-		renderHat(poseStack, buffer, packedLight);
+		HAT.render(poseStack, buffer, packedLight, OverlayTexture.NO_OVERLAY, -1);
 		poseStack.popPose();
 	}
 
 	static void render(MachineCreatureModel model, PoseStack poseStack,
 		MultiBufferSource buffer, int packedLight) {
-		poseStack.pushPose();
-		model.applyTransformTo("head", poseStack);
-		renderHat(poseStack, buffer, packedLight);
-		poseStack.popPose();
+		render(model, ItemStack.EMPTY, poseStack, buffer, packedLight, OverlayTexture.NO_OVERLAY);
 	}
 
-	private static void renderHat(PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
-		HAT.render(poseStack, buffer, packedLight, OverlayTexture.NO_OVERLAY, -1);
+	static void render(MachineCreatureModel model, ItemStack stack, PoseStack poseStack,
+		MultiBufferSource buffer, int light, int overlay) {
+		poseStack.pushPose();
+		model.applyTransformTo("head", poseStack);
+		HAT.renderAsItem(stack, poseStack, buffer, light, overlay);
+		poseStack.popPose();
 	}
 }

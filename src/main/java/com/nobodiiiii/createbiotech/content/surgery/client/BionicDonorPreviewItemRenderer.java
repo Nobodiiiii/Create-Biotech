@@ -35,7 +35,7 @@ public final class BionicDonorPreviewItemRenderer extends BlockEntityWithoutLeve
 		if (type == null)
 			return;
 		if (type == EntityType.SLIME || type == EntityType.MAGMA_CUBE) {
-			MachineCreatureRenderer.renderCenteredSlime(poseStack, buffer, packedLight,
+			MachineCreatureRenderer.renderCenteredSlime(stack, poseStack, buffer, packedLight, overlay,
 				GuiEntityItemElement.baseYRotation(displayContext), 1, 1.5f, type == EntityType.MAGMA_CUBE);
 			return;
 		}

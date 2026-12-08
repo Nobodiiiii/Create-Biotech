@@ -37,7 +37,7 @@ assets/minecraft/atlases/blocks.json
 
 ## 两条渲染路径
 
-普通渲染回退使用 `CachedBuffers.partial(...)` 绘制相同的 `PartialModel`。物品、JEI 预览、盆地内容以及不支持 Flywheel 的环境都走这条路径。
+动态生物物品、JEI 预览、盆地内容以及关闭 Flywheel 后机器中的生物，共用原版物品渲染器。Java 先摆好每个可见零件，再把 `PartialModel.get()` 得到的烘焙模型传给 `ItemRenderer.renderModelLists(...)`。巨蛙换壳后直接把替换过纹理的面交给 `ItemRenderer.renderQuadList(...)`。鱿鱼打印机等机器的静态组合物品模型由 NeoForge 直接渲染整件物品。
 
 世界中的机器优先使用 `MachineCreatureVisualModel`。它为每个有几何体的零件持有一个 `TransformedInstance`，每帧只更新 Java 动画产生的变换、光照、覆层和颜色。机器的流体、物品、动态贴图等不适合固定实例的内容仍由方块实体渲染器绘制。
 
@@ -63,10 +63,10 @@ GUI 中绘制方块实体时，真实世界支持 Flywheel 并不代表 GUI 内�
 标准方块材质不能完整替代实体的特殊附加层：
 
 - 苦力怕的闪电层使用 `RenderType.energySwirl(...)`，恢复原版的加法混合、双面绘制与每刻 `0.01` 的双轴 UV 滚动。JEI 与世界回退共用此路径；世界中开启 Flywheel 时，仅本体实例化，闪电层仍由方块实体渲染器绘制。
-- 苦力怕本体的普通渲染回退使用实体裁切材质，保留膨胀时的闪白覆层。方块 `cutout` 顶点格式不包含该覆层。
+- 苦力怕本体使用方块图集上的普通烘焙模型，膨胀时的闪白值通过物品渲染器的覆层参数传入。
 - 蜘蛛眼睛使用 `RenderType.eyes(...)` 的无光照加法混合层，由普通渲染路径绘制。仅把普通裁切实例的亮度设为最大值不能还原该效果。
 
-这些路径仍使用原来的标准方块模型几何体。`MachineCreatureModel.renderTextured(...)` 把方块图集 UV 还原成独立纹理的 `0..1` UV，并补齐实体顶点格式所需的覆层属性。滚动直接作用于独立纹理，避免 UV 越出图集中的精灵区域、采样到邻接贴图。
+这些路径仍使用原来的标准方块模型几何体。`MachineCreatureModel.renderTextured(...)` 把方块图集 UV 还原成独立纹理的 `0..1` UV。滚动直接作用于独立纹理，避免 UV 越出图集中的精灵区域、采样到邻接贴图。
 
 对应的 Minecraft 1.21.1 本地参考为：
 
@@ -75,7 +75,7 @@ GUI 中绘制方块实体时，真实世界支持 Flywheel 并不代表 GUI 内�
 - `ref/1.21.1/Minecraft/net/minecraft/client/renderer/entity/layers/EyesLayer.java`
 - `ref/1.21.1/Minecraft/net/minecraft/client/renderer/RenderType.java`
 
-GUI 调用流程参考 `ref/1.21.1/Ponder/common/src/main/java/net/createmod/catnip/gui/element/GuiGameElement.java`。该 Ponder checkout 是 1.21.1 开发分支快照；`SuperByteBuffer` 不输出覆层属性的行为另已核对项目锁定的 `ponder-neoforge:1.0.82+mc1.21.1` 源码包。
+物品模型的绘制流程见 `ref/1.21.1/Minecraft/net/minecraft/client/renderer/entity/ItemRenderer.java`。项目使用的 NeoForge 21.1.234 开放了 `renderModelLists` 和 `renderQuadList`，后者会读取烘焙顶点的颜色。Create 的零件物品渲染也使用这个入口，见 `ref/1.21.1/Create/src/main/java/com/simibubi/create/foundation/item/render/PartialItemModelRenderer.java`。
 
 ## 手持生物物品与固定帽子
 
@@ -89,6 +89,8 @@ GUI 调用流程参考 `ref/1.21.1/Ponder/common/src/main/java/net/createmod/cat
 
 悦灵翅膀、巨蛙的手脚和舌头等薄片、鲑鱼鱼鳍，以及带透明区域的鸡脚需要双面显示。它们在普通渲染和 Flywheel 中均关闭背面剔除；潜影传送器的壳体也显式使用双面材质，让站在内部的玩家能看到内壁。几何体、UV 和物品摆放保持不变。
 
-双面材质还必须正确丢弃透明像素。原版悦灵翅膀的东西两面使用不同 UV，其中一面的采样区域完全透明。普通方块半透明着色器不执行 alpha discard，透明面仍会写入深度，可能挡住另一面的翅膀，或让思索中稍后绘制的背景留下黑色空洞。`MachineCreatureRenderTypes` 的半透明回退因此使用裁切着色器配合半透明混合：alpha 小于 `0.1` 的像素不写颜色或深度，其余像素保留原本的透明度。该层继续使用方块图集、`BLOCK` 顶点格式和主渲染目标，适用于世界、物品、JEI 与思索。Flywheel 的所有半透明生物零件也设置 `CutoutShaders.ONE_TENTH` 并关闭 mipmap，不能只关闭背面剔除。
+普通回退按 `MachineCreatureModels.Layer` 为烘焙面选择裁切、半透明及双面材质。Iris 据此为手持物品和方块实体选择对应的着色器。模型法线、颜色、天空光、方块光和覆层走物品渲染器的标准流程。
+
+原版悦灵翅膀的两个面使用不同 UV，其中一面完全透明。两个原版实体半透明着色器都会丢弃 alpha 小于 `0.1` 的像素，避免透明面写入深度后遮住另一面。Flywheel 的半透明生物零件使用 `CutoutShaders.ONE_TENTH` 并关闭 mipmap。
 
 双面和 alpha discard 行为核对自本地 Minecraft 1.21.1 的 `AllayModel.java`、`HierarchicalModel.java` 和 `RenderType.java`，以及缓存的官方 1.21.1 客户端中 `rendertype_translucent.fsh`、`rendertype_entity_translucent.fsh`、`rendertype_cutout.fsh` 和悦灵纹理。Flywheel 材质构建参考本地 Create 6.0.10 的 `foundation/render/SpecialModels.java`，并核对项目锁定的 Flywheel 1.0.6 源码包中的 `Materials`、`ModelUtil` 和 `BakedModelBuilder`。

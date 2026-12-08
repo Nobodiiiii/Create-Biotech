@@ -15,6 +15,7 @@ import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxItem;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxItemRenderer;
 import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
 import com.nobodiiiii.createbiotech.content.capturenet.client.CaptureNetRenderer;
+import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogItem;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogItemRenderer;
 import com.nobodiiiii.createbiotech.content.magmabelt.MagmaBeltBlock;
 import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltBlock;
@@ -94,7 +95,7 @@ final class CBClientExtensions {
 			return itemRenderer(new ChickenItemRenderer(false, 1.5f));
 		if (item instanceof CapturedSmallSlimeItem slime)
 			return CapturedSmallSlimeItemRenderer.create(slime.getRenderedEntityScaleMultiplier());
-		if (item == CBItems.GIANT_FROG.get() || item == CBItems.INCOMPLETE_GIANT_FROG.get())
+		if (item instanceof GiantFrogItem || item == CBItems.INCOMPLETE_GIANT_FROG.get())
 			return itemRenderer(new GiantFrogItemRenderer());
 		if (item instanceof BlockCenteredRenderedLivingEntityItem<?> entityItem)
 			return BlockCenteredRenderedLivingEntityItemRenderer.create(entityItem);

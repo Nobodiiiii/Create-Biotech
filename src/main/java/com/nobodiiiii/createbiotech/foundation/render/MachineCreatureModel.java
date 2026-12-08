@@ -10,16 +10,17 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 
 import dev.engine_room.flywheel.lib.model.baked.PartialModel;
-import net.createmod.catnip.render.CachedBuffers;
-import net.createmod.catnip.render.SuperByteBuffer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FastColor;
 import net.minecraft.world.inventory.InventoryMenu;
-import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.client.model.pipeline.VertexConsumerWrapper;
 
 /** Mutable pose for a hierarchy of standard Java block-model parts. */
 public final class MachineCreatureModel {
@@ -108,61 +109,45 @@ public final class MachineCreatureModel {
 
 	public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, int packedOverlay, int color,
 		Map<PartialModel, List<BakedQuad>> replacementParts) {
-		root.render(poseStack, buffer.getBuffer(renderType()), packedLight, packedOverlay, color, replacementParts);
+		root.render(poseStack, tinted(buffer.getBuffer(renderType()), color), ItemStack.EMPTY, packedLight,
+			packedOverlay, replacementParts);
 	}
 
 	public void renderToBuffer(PoseStack poseStack, VertexConsumer buffer, int packedLight,
 		int packedOverlay, int color) {
-		root.render(poseStack, buffer, packedLight, packedOverlay, color, Map.of());
+		root.render(poseStack, tinted(buffer, color), ItemStack.EMPTY, packedLight, packedOverlay, Map.of());
+	}
+
+	public void renderAsItem(ItemStack stack, PoseStack poseStack, MultiBufferSource buffer, int light, int overlay) {
+		VertexConsumer vertices = ItemRenderer.getFoilBufferDirect(buffer, renderType(), true, stack.hasFoil());
+		root.render(poseStack, vertices, stack, light, overlay, Map.of());
+	}
+
+	private static VertexConsumer tinted(VertexConsumer buffer, int color) {
+		if (color == -1)
+			return buffer;
+		return new VertexConsumerWrapper(buffer) {
+			@Override
+			public VertexConsumer setColor(int r, int g, int b, int a) {
+				parent.setColor(FastColor.ARGB32.multiply(color, FastColor.ARGB32.color(a, r, g, b)));
+				return this;
+			}
+		};
 	}
 
 	/** Draws baked parts with an entity shader and a standalone texture instead of the block atlas. */
 	public void renderTextured(PoseStack poseStack, MultiBufferSource buffer, RenderType renderType,
 		ResourceLocation spriteId, int packedLight, int packedOverlay, int color) {
 		TextureAtlasSprite sprite = Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS).apply(spriteId);
-		renderToBuffer(poseStack, new TextureConsumer(buffer.getBuffer(renderType), sprite, packedOverlay),
-			packedLight, packedOverlay, color);
-	}
-
-	private record TextureConsumer(VertexConsumer delegate, TextureAtlasSprite sprite, int overlay)
-		implements VertexConsumer {
-		@Override
-		public VertexConsumer addVertex(float x, float y, float z) {
-			// Catnip's block buffer does not emit the overlay attribute required by NEW_ENTITY.
-			delegate.addVertex(x, y, z).setOverlay(overlay);
-			return this;
-		}
-
-		@Override
-		public VertexConsumer setColor(int red, int green, int blue, int alpha) {
-			delegate.setColor(red, green, blue, alpha);
-			return this;
-		}
-
-		@Override
-		public VertexConsumer setUv(float u, float v) {
-			// Scrolling atlas UVs would sample neighboring sprites; unwrap before the shader scrolls.
-			delegate.setUv(sprite.getUOffset(u), sprite.getVOffset(v));
-			return this;
-		}
-
-		@Override
-		public VertexConsumer setUv1(int u, int v) {
-			delegate.setUv1(u, v);
-			return this;
-		}
-
-		@Override
-		public VertexConsumer setUv2(int u, int v) {
-			delegate.setUv2(u, v);
-			return this;
-		}
-
-		@Override
-		public VertexConsumer setNormal(float x, float y, float z) {
-			delegate.setNormal(x, y, z);
-			return this;
-		}
+		VertexConsumer vertices = new VertexConsumerWrapper(buffer.getBuffer(renderType)) {
+			@Override
+			public VertexConsumer setUv(float u, float v) {
+				// Scrolling atlas UVs would sample neighboring sprites; unwrap before the shader scrolls.
+				parent.setUv(sprite.getUOffset(u), sprite.getVOffset(v));
+				return this;
+			}
+		};
+		renderToBuffer(poseStack, vertices, packedLight, packedOverlay, color);
 	}
 
 	public void applyTransformTo(String path, PoseStack poseStack) {
@@ -266,34 +251,25 @@ public final class MachineCreatureModel {
 		}
 
 		public void render(PoseStack poseStack, VertexConsumer buffer, int packedLight, int packedOverlay) {
-			render(poseStack, buffer, packedLight, packedOverlay, -1, Map.of());
+			render(poseStack, buffer, ItemStack.EMPTY, packedLight, packedOverlay, Map.of());
 		}
 
-		private void render(PoseStack poseStack, VertexConsumer buffer, int packedLight,
-			int packedOverlay, int color, Map<PartialModel, List<BakedQuad>> replacementParts) {
+		private void render(PoseStack poseStack, VertexConsumer buffer, ItemStack stack, int packedLight,
+			int packedOverlay, Map<PartialModel, List<BakedQuad>> replacementParts) {
 			if (!visible)
 				return;
 			poseStack.pushPose();
 			translateAndRotate(poseStack);
 			if (!skipDraw && partial != null) {
 				List<BakedQuad> replacement = replacementParts.get(partial);
-				if (replacement == null) {
-					SuperByteBuffer geometry = CachedBuffers.partial(partial, Blocks.AIR.defaultBlockState())
-						.light(packedLight)
-						.overlay(packedOverlay)
-						.color(color);
-					geometry.renderInto(poseStack, buffer);
-				} else {
-					float red = (color >> 16 & 0xFF) / 255f;
-					float green = (color >> 8 & 0xFF) / 255f;
-					float blue = (color & 0xFF) / 255f;
-					float alpha = (color >>> 24) / 255f;
-					for (BakedQuad quad : replacement)
-						buffer.putBulkData(poseStack.last(), quad, red, green, blue, alpha, packedLight, packedOverlay);
-				}
+				ItemRenderer renderer = Minecraft.getInstance().getItemRenderer();
+				if (replacement == null)
+					renderer.renderModelLists(partial.get(), stack, packedLight, packedOverlay, poseStack, buffer);
+				else
+					renderer.renderQuadList(poseStack, buffer, replacement, stack, packedLight, packedOverlay);
 			}
 			for (Part child : children)
-				child.render(poseStack, buffer, packedLight, packedOverlay, color, replacementParts);
+				child.render(poseStack, buffer, stack, packedLight, packedOverlay, replacementParts);
 			poseStack.popPose();
 		}
 	}

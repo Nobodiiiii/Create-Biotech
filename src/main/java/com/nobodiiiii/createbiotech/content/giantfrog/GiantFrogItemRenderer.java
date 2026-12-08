@@ -13,6 +13,7 @@ public final class GiantFrogItemRenderer extends MachineCreatureItemRenderer {
 	private static final int STEPS_PER_ROUND = 2;
 	private static final int ROUNDS = 4;
 	private static final float SCALE_PER_ROUND = 0.11f;
+	private static final float ITEM_SCALE_MULTIPLIER = 1.56f;
 
 	public GiantFrogItemRenderer() {
 		super(MachineCreatureModels.frog(), 0.83f);
@@ -25,12 +26,11 @@ public final class GiantFrogItemRenderer extends MachineCreatureItemRenderer {
 
 	@Override
 	protected float scaleFor(ItemStack stack) {
-		// The finished frog has no assembly progress component.
-		if (stack.is(CBItems.GIANT_FROG.get()))
-			return super.scaleFor(stack) + ROUNDS * SCALE_PER_ROUND;
-
-		SequencedAssembly assembly = stack.get(AllDataComponents.SEQUENCED_ASSEMBLY);
-		int completedRounds = assembly == null ? 0 : Mth.clamp(assembly.step() / STEPS_PER_ROUND, 0, ROUNDS);
-		return super.scaleFor(stack) + completedRounds * SCALE_PER_ROUND;
+		int completedRounds = ROUNDS;
+		if (stack.is(CBItems.INCOMPLETE_GIANT_FROG.get())) {
+			SequencedAssembly assembly = stack.get(AllDataComponents.SEQUENCED_ASSEMBLY);
+			completedRounds = assembly == null ? 0 : Mth.clamp(assembly.step() / STEPS_PER_ROUND, 0, ROUNDS);
+		}
+		return (super.scaleFor(stack) + completedRounds * SCALE_PER_ROUND) * ITEM_SCALE_MULTIPLIER;
 	}
 }

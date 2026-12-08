@@ -19,6 +19,7 @@ import dev.engine_room.flywheel.lib.model.baked.PartialModel;
 import dev.engine_room.flywheel.lib.util.RendererReloadCache;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -56,7 +57,7 @@ public final class GiantFrogCasingModel {
 	}
 
 	public static void renderBeltSupport(Block casing, PoseStack pose, MultiBufferSource buffer, int light) {
-		var consumer = buffer.getBuffer(RenderType.cutout());
+		var consumer = buffer.getBuffer(Sheets.cutoutBlockSheet());
 		for (BakedQuad quad : BELT_SUPPORT_QUADS.get(casing))
 			consumer.putBulkData(pose.last(), quad, 1, 1, 1, 1, light, OverlayTexture.NO_OVERLAY);
 	}

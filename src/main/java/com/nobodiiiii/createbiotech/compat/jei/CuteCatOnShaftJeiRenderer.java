@@ -6,8 +6,8 @@ import org.jetbrains.annotations.Nullable;
 
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.nobodiiiii.createbiotech.client.ButterCatPartials;
 import com.nobodiiiii.createbiotech.content.buttercat.block.ButterCatEngineBlockEntity;
+import com.nobodiiiii.createbiotech.content.buttercat.block.ButterCatEngineRenderer;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
 import com.simibubi.create.content.kinetics.deployer.ItemApplicationRecipe;
@@ -19,12 +19,10 @@ import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
 import net.createmod.catnip.gui.UIRenderHelper;
 import net.createmod.catnip.gui.element.GuiGameElement;
-import net.createmod.catnip.render.CachedBuffers;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -114,36 +112,8 @@ public final class CuteCatOnShaftJeiRenderer {
 			poseStack.scale(RENDER_SCALE, RENDER_SCALE, RENDER_SCALE);
 			UIRenderHelper.flipForGuiRender(poseStack);
 
-			BlockState renderState = createRenderState();
-			Direction facing = renderState.getValue(BlockStateProperties.HORIZONTAL_FACING);
-			float angle = 0.0f;
-
-			CachedBuffers.partialFacing(ButterCatPartials.getCatModel(blockEntity.getCatVariant()), renderState, facing)
-				.rotateCenteredDegrees(angle, facing)
-				.light(LightTexture.FULL_BRIGHT)
-				.overlay(OverlayTexture.NO_OVERLAY)
-				.renderInto(poseStack, graphics.bufferSource().getBuffer(RenderType.cutoutMipped()));
-
-			CachedBuffers.partialFacing(
-				ButterCatPartials.getButterModel(blockEntity.isInfinite(), blockEntity.getButterLevel()),
-				renderState, facing)
-				.rotateCenteredDegrees(angle, facing)
-				.light(LightTexture.FULL_BRIGHT)
-				.overlay(OverlayTexture.NO_OVERLAY)
-				.renderInto(poseStack, graphics.bufferSource().getBuffer(RenderType.solid()));
-
-			CachedBuffers.partialFacing(ButterCatPartials.getBreadModel(blockEntity.hasBread()), renderState, facing)
-				.rotateCenteredDegrees(angle, facing)
-				.light(LightTexture.FULL_BRIGHT)
-				.overlay(OverlayTexture.NO_OVERLAY)
-				.renderInto(poseStack, graphics.bufferSource().getBuffer(RenderType.solid()));
-
-			CachedBuffers.partialFacing(ButterCatPartials.getRopeModel(blockEntity.hasBread()), renderState, facing)
-				.rotateCenteredDegrees(angle, facing)
-				.light(LightTexture.FULL_BRIGHT)
-				.overlay(OverlayTexture.NO_OVERLAY)
-				.renderInto(poseStack, graphics.bufferSource().getBuffer(RenderType.solid()));
-
+			ButterCatEngineRenderer.renderAttachments(blockEntity, poseStack, graphics.bufferSource(),
+				LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0);
 			graphics.bufferSource().endBatch();
 		} finally {
 			poseStack.popPose();

@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemStack;
 
 /** Draws contained creatures from explicit machine state, without entering entity-renderer hooks. */
 public final class MachineCreatureRenderer {
@@ -18,9 +19,6 @@ public final class MachineCreatureRenderer {
 	private static final float MODEL_FOOT_OFFSET = 1.501f;
 	private static final float SLIME_RENDER_SCALE = 0.999f;
 	private static final float SLIME_RENDER_Y_OFFSET = 0.001f;
-	private static final ResourceLocation CREEPER_SPRITE = ResourceLocation.withDefaultNamespace("entity/creeper/creeper");
-	private static final RenderType CREEPER_RENDER_TYPE =
-		RenderType.entityCutoutNoCull(ResourceLocation.withDefaultNamespace("textures/entity/creeper/creeper.png"));
 	private static final ResourceLocation CREEPER_POWER_SPRITE =
 		ResourceLocation.withDefaultNamespace("entity/creeper/creeper_armor");
 	private static final ResourceLocation CREEPER_POWER_TEXTURE =
@@ -85,22 +83,26 @@ public final class MachineCreatureRenderer {
 	}
 
 	/** Centers the resting geometry in a unit block for normal item display transforms. */
-	public static void renderCenteredSlime(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
-		float yRotation, int size, float scale, boolean magmaCube) {
-		// Both fixed cubes span model Y = 16..24; include the renderer's foot offset and slime shrink.
-		float centerY = (MODEL_FOOT_OFFSET - 20f / 16f) * Math.max(1, size);
-		if (!magmaCube)
-			centerY = (centerY - SLIME_RENDER_Y_OFFSET) * SLIME_RENDER_SCALE;
+	public static void renderCenteredSlime(ItemStack stack, PoseStack poseStack, MultiBufferSource buffer, int light,
+		int overlay, float yRotation, int size, float scale, boolean magmaCube) {
+		float modelScale = Math.max(1, size) * scale * (magmaCube ? 1 : SLIME_RENDER_SCALE);
 		poseStack.pushPose();
 		try {
 			poseStack.translate(.5f, .5f, .5f);
 			poseStack.mulPose(Axis.YP.rotationDegrees(yRotation));
-			poseStack.scale(scale, scale, scale);
-			poseStack.translate(0, -centerY, 0);
-			if (magmaCube)
-				renderMagmaCube(poseStack, buffer, packedLight, 0, size, 0);
-			else
-				renderSlime(poseStack, buffer, packedLight, 0, size, 0);
+			orient(poseStack, 0);
+			poseStack.scale(modelScale, modelScale, modelScale);
+			// Both resting JSON models span Y = 16..24 in model pixels.
+			poseStack.translate(0, -20f / 16f, 0);
+			if (magmaCube) {
+				Models.MAGMA.resetPose();
+				Models.MAGMA.renderAsItem(stack, poseStack, buffer, light, overlay);
+			} else {
+				Models.SLIME_INNER.resetPose();
+				Models.SLIME_OUTER.resetPose();
+				Models.SLIME_INNER.renderAsItem(stack, poseStack, buffer, light, overlay);
+				Models.SLIME_OUTER.renderAsItem(stack, poseStack, buffer, light, overlay);
+			}
 		} finally {
 			poseStack.popPose();
 		}
@@ -114,9 +116,7 @@ public final class MachineCreatureRenderer {
 		poseStack.pushPose();
 		try {
 			applyCreeperTransform(poseStack, bodyYaw, swelling);
-			// The block cutout format has no overlay attribute, so it loses the swelling flash.
-			Models.CREEPER.renderTextured(poseStack, buffer, CREEPER_RENDER_TYPE, CREEPER_SPRITE,
-				packedLight, overlay, -1);
+			Models.CREEPER.render(poseStack, buffer, packedLight, overlay, -1);
 			if (charged)
 				renderCreeperPowerModel(poseStack, buffer, packedLight, headYaw, headPitch, animationTime);
 		} finally {

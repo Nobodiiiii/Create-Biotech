@@ -31,10 +31,11 @@ public abstract class MachineCreatureItemRenderer extends BlockEntityWithoutLeve
 		// Optional cargo must not change the center of the item or its scale between contexts.
 		prepareModel(stack, true);
 		measurement.reset();
-		renderAtFeet(new PoseStack(), measurement.asBufferSource(), LightTexture.FULL_BRIGHT);
+		renderAtFeet(ItemStack.EMPTY, new PoseStack(), measurement.asBufferSource(), LightTexture.FULL_BRIGHT,
+			OverlayTexture.NO_OVERLAY);
 		Vector3f center = measurement.hasVertices() ? measurement.bounds().center() : new Vector3f();
 		prepareModel(stack, false);
-		GuiEntityItemElement.ofModel(this::renderAtFeet)
+		GuiEntityItemElement.ofModel((pose, buffers, light) -> renderAtFeet(stack, pose, buffers, light, overlay))
 			.blockCentered()
 			.geometryCenter(center)
 			.fixedScale(scaleFor(stack))
@@ -53,17 +54,17 @@ public abstract class MachineCreatureItemRenderer extends BlockEntityWithoutLeve
 		return 0;
 	}
 
-	protected void renderModel(PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
-		model.render(poseStack, buffer, packedLight, OverlayTexture.NO_OVERLAY, -1);
+	protected void renderModel(ItemStack stack, PoseStack poseStack, MultiBufferSource buffer, int light, int overlay) {
+		model.renderAsItem(stack, poseStack, buffer, light, overlay);
 	}
 
-	private void renderAtFeet(PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+	private void renderAtFeet(ItemStack stack, PoseStack poseStack, MultiBufferSource buffer, int light, int overlay) {
 		poseStack.pushPose();
 		try {
 			poseStack.mulPose(Axis.YP.rotationDegrees(180));
 			poseStack.scale(-1, -1, 1);
 			poseStack.translate(0, -1.501f, 0);
-			renderModel(poseStack, buffer, packedLight);
+			renderModel(stack, poseStack, buffer, light, overlay);
 		} finally {
 			poseStack.popPose();
 		}

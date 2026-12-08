@@ -35,7 +35,7 @@ public final class CapturedSmallSlimeItemRenderer extends BlockEntityWithoutLeve
 	@Override
 	public void renderByItem(ItemStack stack, ItemDisplayContext displayContext, PoseStack poseStack,
 		MultiBufferSource buffer, int packedLight, int overlay) {
-		MachineCreatureRenderer.renderCenteredSlime(poseStack, buffer, packedLight,
+		MachineCreatureRenderer.renderCenteredSlime(stack, poseStack, buffer, packedLight, overlay,
 			GuiEntityItemElement.baseYRotation(displayContext), 1, scale, false);
 	}
 }

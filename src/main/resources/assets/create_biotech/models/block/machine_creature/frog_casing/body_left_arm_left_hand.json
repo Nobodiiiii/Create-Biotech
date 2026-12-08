@@ -4,6 +4,6 @@
   "render_type": "minecraft:cutout",
   "textures": {"particle":"#base","base":"create:block/port2"},
   "elements": [
-    {"name":"left_hand_frogport_base","from":[-2.375,-0.99,-0.5],"to":[1.625,0.01,3.5],"faces":{"north":{"uv":[8,16,0,14],"texture":"#base"},"west":{"uv":[8,16,0,14],"texture":"#base"},"south":{"uv":[8,16,0,14],"texture":"#base"},"east":{"uv":[8,16,0,14],"texture":"#base"},"down":{"uv":[16,8,8,0],"texture":"#base"},"up":{"uv":[16,16,8,8],"texture":"#base"}}}
+    {"name":"left_hand_frogport_base","from":[-2.5,-0.99,-0.5],"to":[1.5,0.01,3.5],"faces":{"north":{"uv":[8,16,0,14],"texture":"#base"},"west":{"uv":[8,16,0,14],"texture":"#base"},"south":{"uv":[8,16,0,14],"texture":"#base"},"east":{"uv":[8,16,0,14],"texture":"#base"},"down":{"uv":[16,8,8,0],"texture":"#base"},"up":{"uv":[16,16,8,8],"texture":"#base"}}}
   ]
 }

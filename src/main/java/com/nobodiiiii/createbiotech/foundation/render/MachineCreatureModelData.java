@@ -68,7 +68,7 @@ final class MachineCreatureModelData {
 	}
 
 	static MachineCreatureModels.ModelSpec creeper() {
-		return new MachineCreatureModels.ModelSpec(CreateBiotech.asResource("creeper"), MachineCreatureModels.Layer.CUTOUT, List.of(
+		return new MachineCreatureModels.ModelSpec(CreateBiotech.asResource("creeper"), MachineCreatureModels.Layer.CUTOUT_NO_CULL, List.of(
 			new MachineCreatureModels.PartSpec("$root", null, "root", 				0f, 0f, 0f, 0f, 0f, 0f, true, false, false, null),
 			new MachineCreatureModels.PartSpec("head", "$root", "head", 				0f, 6f, 0f, 0f, 0f, 0f, true, false, true, new MachineCreatureModels.Bounds(-4f, -8f, -4f, 4f, 0f, 4f)),
 			new MachineCreatureModels.PartSpec("body", "$root", "body", 				0f, 6f, 0f, 0f, 0f, 0f, true, false, true, new MachineCreatureModels.Bounds(-4f, 0f, -2f, 4f, 12f, 2f)),

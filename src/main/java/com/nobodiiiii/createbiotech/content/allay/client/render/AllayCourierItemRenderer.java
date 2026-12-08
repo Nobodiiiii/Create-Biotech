@@ -7,13 +7,13 @@ import com.nobodiiiii.createbiotech.foundation.render.MachineCreatureItemRendere
 import com.nobodiiiii.createbiotech.foundation.render.MachineCreatureModels;
 
 import dev.engine_room.flywheel.lib.model.baked.PartialModel;
-import net.createmod.catnip.render.CachedBuffers;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.Sheets;
+import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Blocks;
 
 /** Courier items share the station's JSON body parts and fixed hat, without a render entity. */
 public final class AllayCourierItemRenderer extends MachineCreatureItemRenderer {
@@ -55,18 +55,17 @@ public final class AllayCourierItemRenderer extends MachineCreatureItemRenderer 
 	}
 
 	@Override
-	protected void renderModel(PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
-		super.renderModel(poseStack, buffer, packedLight);
+	protected void renderModel(ItemStack stack, PoseStack poseStack, MultiBufferSource buffer, int light, int overlay) {
+		super.renderModel(stack, poseStack, buffer, light, overlay);
 		if (hasHat)
-			AllayLogisticsHatRenderer.render(model, poseStack, buffer, packedLight);
+			AllayLogisticsHatRenderer.render(model, stack, poseStack, buffer, light, overlay);
 		if (!hasCargo)
 			return;
 		poseStack.pushPose();
 		model.applyTransformTo("body", poseStack);
 		poseStack.scale(1, -1, -1);
-		CachedBuffers.partial(CARGO, Blocks.AIR.defaultBlockState())
-			.light(packedLight)
-			.renderInto(poseStack, buffer.getBuffer(RenderType.cutout()));
+		var vertices = ItemRenderer.getFoilBufferDirect(buffer, Sheets.cutoutBlockSheet(), true, stack.hasFoil());
+		Minecraft.getInstance().getItemRenderer().renderModelLists(CARGO.get(), stack, light, overlay, poseStack, vertices);
 		poseStack.popPose();
 	}
 }

@@ -14,6 +14,7 @@ import mezz.jei.api.gui.drawable.IDrawable;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Slime;
@@ -75,7 +76,8 @@ public class SlimeEntityDrawable implements IDrawable {
 			poseStack.scale(boxScale, boxScale, boxScale);
 			ClientHooks.handleCameraTransforms(poseStack, itemModel, ItemDisplayContext.GUI, false);
 			poseStack.translate(-.5f, -.5f, -.5f);
-			MachineCreatureRenderer.renderCenteredSlime(poseStack, guiGraphics.bufferSource(), LightTexture.FULL_BRIGHT,
+			MachineCreatureRenderer.renderCenteredSlime(ItemStack.EMPTY, poseStack, guiGraphics.bufferSource(),
+				LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY,
 				GuiEntityItemElement.baseYRotation(ItemDisplayContext.GUI), slimeSize, projectedScale(poseStack), magmaCube);
 			guiGraphics.flush();
 		} finally {

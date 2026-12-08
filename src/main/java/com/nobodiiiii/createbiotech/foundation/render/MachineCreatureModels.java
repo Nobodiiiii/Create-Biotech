@@ -9,7 +9,9 @@ import com.nobodiiiii.createbiotech.CreateBiotech;
 
 import dev.engine_room.flywheel.lib.model.baked.PartialModel;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.Sheets;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.inventory.InventoryMenu;
 
 /**
  * Standard Java block-model parts used by the biological machines.
@@ -135,10 +137,10 @@ public final class MachineCreatureModels {
 
 		RenderType renderType() {
 			return switch (this) {
-			case CUTOUT -> RenderType.cutout();
-			case TRANSLUCENT -> MachineCreatureRenderTypes.TRANSLUCENT;
-			case CUTOUT_NO_CULL -> MachineCreatureRenderTypes.CUTOUT_NO_CULL;
-			case TRANSLUCENT_NO_CULL -> MachineCreatureRenderTypes.TRANSLUCENT_NO_CULL;
+			case CUTOUT -> Sheets.cutoutBlockSheet();
+			case TRANSLUCENT -> Sheets.translucentCullBlockSheet();
+			case CUTOUT_NO_CULL -> RenderType.entityCutoutNoCull(InventoryMenu.BLOCK_ATLAS);
+			case TRANSLUCENT_NO_CULL -> RenderType.entityTranslucent(InventoryMenu.BLOCK_ATLAS);
 			};
 		}
 

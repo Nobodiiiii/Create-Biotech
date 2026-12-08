@@ -14,7 +14,6 @@ import com.nobodiiiii.createbiotech.content.slimebelt.SlimeBeltRenderer;
 import com.nobodiiiii.createbiotech.foundation.render.BlockEntityModelElement;
 import com.nobodiiiii.createbiotech.foundation.render.GiantFrogCasingModel;
 import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
-import com.simibubi.create.AllPartialModels;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.belt.BeltBlock;
 import com.simibubi.create.content.kinetics.belt.BeltBlockEntity;
@@ -39,6 +38,10 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 /** Draws the front item belt through the cased frog's mouth. The input still handles the items. */
 public final class GiantFrogBeltExtension {
+	private static final PartialModel MOUTH_START = PartialModel.of(
+		CreateBiotech.asResource("block/machine_creature/frog_casing/belt_mouth_start"));
+	private static final PartialModel MOUTH_END = PartialModel.of(
+		CreateBiotech.asResource("block/machine_creature/frog_casing/belt_mouth_end"));
 	private static final PartialModel START_LINK = PartialModel.of(
 		CreateBiotech.asResource("block/machine_creature/frog_casing/belt_start_link"));
 	private static final PartialModel END_LINK = PartialModel.of(
@@ -48,6 +51,8 @@ public final class GiantFrogBeltExtension {
 
 	public static void registerModels(Consumer<ResourceLocation> register) {
 		register.accept(GiantFrogCasingModel.BELT_SUPPORT.modelLocation());
+		register.accept(MOUTH_START.modelLocation());
+		register.accept(MOUTH_END.modelLocation());
 		register.accept(START_LINK.modelLocation());
 		register.accept(END_LINK.modelLocation());
 	}
@@ -102,10 +107,11 @@ public final class GiantFrogBeltExtension {
 			} else {
 				shift = null;
 			}
-			renderTop(AllPartialModels.BELT_MIDDLE, mouth, state, renderState, shift, offset, pose, buffer, light);
+			boolean startAtMouth = renderState.facing() == mouthFacing;
+			PartialModel mouthEnd = startAtMouth ? MOUTH_START : MOUTH_END;
+			renderTop(mouthEnd, mouth, state, renderState, shift, offset, pose, buffer, light);
 
 			// Create leaves one pixel before the flat belt on the roller end of a terminal segment.
-			boolean startAtMouth = renderState.facing() == mouthFacing;
 			if (renderState.part() == (startAtMouth ? BeltPart.START : BeltPart.END))
 				renderTop(startAtMouth ? START_LINK : END_LINK, belt.getBlockPos().subtract(frog.getBlockPos()),
 					state, renderState, shift, offset, pose, buffer, light);
