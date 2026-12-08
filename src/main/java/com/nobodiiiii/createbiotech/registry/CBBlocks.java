@@ -24,6 +24,8 @@ import com.nobodiiiii.createbiotech.content.experience.ExperiencePumpBlock;
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultBlock;
 import com.nobodiiiii.createbiotech.content.fixedcarrotfishingrod.FixedCarrotFishingRodBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractBlock;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogPortalBarsBlock;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogPortalCasingBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractValveBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractWallBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachFungusBlock;
@@ -405,6 +407,26 @@ public class CBBlocks {
 			() -> new FrogStomachWallBlock(Block.Properties.ofFullCopy(Blocks.ORANGE_CONCRETE)
 				.strength(-1.0f, 3600000.0f)
 				.sound(SoundType.SLIME_BLOCK)
+				.noLootTable()));
+
+	public static final DeferredHolder<Block, FrogPortalCasingBlock> FROG_PORTAL_FRAME =
+		BLOCKS.register("frog_portal_frame",
+			() -> new FrogPortalCasingBlock(Block.Properties.ofFullCopy(Blocks.STONE)
+				.strength(-1.0f, 3600000.0f)
+				.sound(SoundType.WOOD)
+				.pushReaction(PushReaction.BLOCK)
+				.noLootTable(), true));
+
+	public static final DeferredHolder<Block, FrogPortalCasingBlock> FROG_PORTAL_CASING =
+		BLOCKS.register("frog_portal_casing",
+			() -> new FrogPortalCasingBlock(Block.Properties.ofFullCopy(Blocks.STONE)
+				.sound(SoundType.WOOD)
+				.noLootTable(), false));
+
+	public static final DeferredHolder<Block, FrogPortalBarsBlock> FROG_PORTAL_BARS =
+		BLOCKS.register("frog_portal_bars",
+			() -> new FrogPortalBarsBlock(Block.Properties.ofFullCopy(Blocks.IRON_BARS)
+				.sound(SoundType.COPPER)
 				.noLootTable()));
 
 	// Pink living terrain lining the floor, ceiling, and walls of every new stomach room.

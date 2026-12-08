@@ -194,7 +194,11 @@ final class CBClientModelRegistration {
 			model -> new CTModel(model, new SimpleCTBehaviour(CBSpriteShifts.BLAST_PROOF_FRAMED_GLASS)));
 		customBlockModels.register(CreateBiotech.asResource("asurine_table_cloth"), TableClothModel::new);
 		customBlockModels.register(CreateBiotech.asResource("frog_digestive_tract"), FrogDigestiveTractModel::new);
+		customBlockModels.register(CreateBiotech.asResource("frog_digestive_tract_wall"), FrogDigestiveTractWallModel::new);
 		customBlockModels.register(CreateBiotech.asResource("frog_stomach_wall"), FrogStomachWallModel::new);
+		customBlockModels.register(CreateBiotech.asResource("frog_portal_casing"), FrogPortalModel::new);
+		customBlockModels.register(CreateBiotech.asResource("frog_portal_frame"), FrogPortalModel::new);
+		customBlockModels.register(CreateBiotech.asResource("frog_portal_bars"), FrogPortalModel::new);
 		customBlockModels.register(CreateBiotech.asResource("surgical_table"), SurgicalTableModel::new);
 		customBlockModelsRegistered = true;
 	}

@@ -394,7 +394,13 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		ResourceLocation casingId = casing == null ? null : BuiltInRegistries.BLOCK.getKey(casing);
 		ResourceLocation previousCasing = data.getCasing(spaceIndex);
 		data.setFrogLocation(spaceIndex, serverLevel.dimension(), worldPosition, getFacing(getBlockState()), casingId);
-		if (!Objects.equals(previousCasing, casingId))
+		boolean casingChanged = !Objects.equals(previousCasing, casingId);
+		if (casingChanged || !frogLocationRecorded && casingId != null) {
+			ServerLevel stomach = server.getLevel(FrogStomachDimensions.FROG_STOMACH);
+			if (stomach != null)
+				FrogStomachSpace.syncCasedPortals(stomach, spaceIndex);
+		}
+		if (casingChanged)
 			FrogStomachCasingPacket.broadcast(server, spaceIndex, casingId);
 		frogLocationRecorded = true;
 	}

@@ -44,6 +44,7 @@ public class CBBlockTagsProvider extends BlockTagsProvider {
 			CBBlocks.ASURINE_SCAFFOLDING.get(),
 			CBBlocks.ASURINE_LADDER.get(),
 			CBBlocks.ASURINE_BARS.get(),
+			CBBlocks.FROG_PORTAL_BARS.get(),
 			CBBlocks.ASURINE_DOOR.get(),
 			CBBlocks.SLIME_BELT.get(),
 			CBBlocks.MAGMA_BELT.get(),

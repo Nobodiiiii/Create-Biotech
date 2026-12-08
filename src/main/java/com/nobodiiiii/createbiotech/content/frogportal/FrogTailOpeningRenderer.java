@@ -2,6 +2,8 @@ package com.nobodiiiii.createbiotech.content.frogportal;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.nobodiiiii.createbiotech.client.FrogDigestiveTractWallModel;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractWallBlock.Part;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSealedMucosaBlock.Mode;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogTailOpeningLayout.Rect;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
@@ -56,20 +58,23 @@ public class FrogTailOpeningRenderer implements BlockEntityRenderer<FrogTailOpen
 		float progress = FrogTailOpeningLayout.eased(opening.progress(partialTick));
 		renderMucosa(level, anchor, progress, pose, buffers, overlay);
 		for (var piece : FrogTailOpeningLayout.MOVING_FRAME) {
-			BlockState state = FrogTailOpeningLayout.openFrameState(piece.part(), Direction.NORTH);
-			drawBlock(state, piece.bounds(progress), level, anchor, pose, buffers, overlay);
+			BlockState state = FrogTailOpeningLayout.frameState(piece.part(), Direction.NORTH, true);
+			drawBlock(state, piece.bounds(progress), frameModelData(piece.part(), piece.x(), piece.y()),
+				level, anchor, pose, buffers, overlay);
 		}
 		if (progress > 0) {
-			for (var piece : FrogTailOpeningLayout.GROWING_FRAME) {
-				BlockState state = FrogTailOpeningLayout.openFrameState(piece.part(), Direction.NORTH);
-				drawBlock(state, piece.bounds(progress), level, anchor, pose, buffers, overlay);
+			for (var piece : FrogTailOpeningLayout.PLAIN_FRAME) {
+				BlockState state = FrogTailOpeningLayout.frameState(piece.part(), Direction.NORTH, false);
+				drawBlock(state, piece.bounds(progress), frameModelData(piece.part(), piece.x(), piece.y()),
+					level, anchor, pose, buffers, overlay);
 			}
 		}
 		if (progress < 1) {
 			for (int y = 1; y <= 2; y++)
 				for (int x = 1; x <= 2; x++)
 					drawBlock(FrogTailOpeningLayout.valveState(x == 2, y == 2),
-						FrogTailOpeningLayout.valveBounds(x, y, progress), level, anchor, pose, buffers, overlay);
+						FrogTailOpeningLayout.valveBounds(x, y, progress), ModelData.EMPTY,
+						level, anchor, pose, buffers, overlay);
 		}
 		renderPortal(level, anchor, progress, pose, buffers, overlay);
 	}
@@ -92,8 +97,20 @@ public class FrogTailOpeningRenderer implements BlockEntityRenderer<FrogTailOpen
 		return true;
 	}
 
-	private void drawBlock(BlockState state, Rect bounds, Level level, BlockPos anchor, PoseStack pose,
-		MultiBufferSource buffers, int overlay) {
+	private static ModelData frameModelData(Part part, int x, int y) {
+		// In anchor space (viewed from north, +X is screen left): x<=1 is right half, y<=1 is bottom half.
+		boolean flipU = switch (part) {
+			case BOTTOM, PLAIN_BOTTOM -> x <= 1;
+			case TOP, PLAIN_TOP -> x >= 2;
+			case LEFT, PLAIN_LEFT -> y <= 1;
+			case RIGHT, PLAIN_RIGHT -> y >= 2;
+			default -> false;
+		};
+		return FrogDigestiveTractWallModel.modelData(flipU);
+	}
+
+	private void drawBlock(BlockState state, Rect bounds, ModelData modelData, Level level, BlockPos anchor,
+		PoseStack pose, MultiBufferSource buffers, int overlay) {
 		if (bounds.width() <= 0 || bounds.height() <= 0)
 			return;
 		int light = lightAt(level, anchor, Mth.floor((bounds.left() + bounds.right()) * 0.5f),
@@ -101,7 +118,7 @@ public class FrogTailOpeningRenderer implements BlockEntityRenderer<FrogTailOpen
 		pose.pushPose();
 		pose.translate(bounds.left(), bounds.bottom(), 0);
 		pose.scale(bounds.width(), bounds.height(), 1);
-		blocks.renderSingleBlock(state, pose, buffers, light, overlay, ModelData.EMPTY, null);
+		blocks.renderSingleBlock(state, pose, buffers, light, overlay, modelData, null);
 		pose.popPose();
 	}
 

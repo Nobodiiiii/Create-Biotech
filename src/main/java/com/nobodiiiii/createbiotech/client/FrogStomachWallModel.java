@@ -20,6 +20,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -27,6 +28,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -56,13 +58,12 @@ public final class FrogStomachWallModel extends BakedModelWrapper<BakedModel> {
 		RoomCasings casings = roomCasings;
 		if (casings == null || (view instanceof Level level && level != casings.level()))
 			return data;
-		FrogStomachClientLighting lighting = FrogStomachClientLighting.forLevel(casings.level());
-		FrogStomachRoom room = lighting == null ? null : lighting.roomAt(pos);
+		FrogStomachRoom room = findRoom(casings, pos);
 		int width = room == null ? casings.width() : room.width();
-		int height = room == null ? casings.height() : room.height();
 		Block casing = casings.blocks().get(FrogStomachSpace.spaceIndexAt(pos, width));
 		if (casing == null)
 			return data;
+		int height = room == null ? casings.height() : room.height();
 		BlockPos local = room == null ? FrogStomachSpace.localPos(pos, width, height) : pos.subtract(room.origin());
 		Direction face = insideFace(local, width - 1, height - 1);
 		if (face == null)
@@ -73,6 +74,31 @@ public final class FrogStomachWallModel extends BakedModelWrapper<BakedModel> {
 		int tile = type == null ? 0 : type.getTextureIndex(
 			CONNECTIONS.buildContext(view, pos, state, face, type.getContextRequirement()));
 		return data.derive().with(WALL_FACE, new WallFace(material, tile)).build();
+	}
+
+	@Nullable
+	public static Block casingAt(BlockGetter view, BlockPos pos) {
+		RoomCasings casings = roomCasings;
+		if (casings == null || (view instanceof Level level && level != casings.level()))
+			return null;
+		FrogStomachRoom room = findRoom(casings, pos);
+		int width = room == null ? casings.width() : room.width();
+		return casings.blocks().get(FrogStomachSpace.spaceIndexAt(pos, width));
+	}
+
+	@Nullable
+	private static FrogStomachRoom findRoom(RoomCasings casings, BlockPos pos) {
+		FrogStomachClientLighting lighting = FrogStomachClientLighting.forLevel(casings.level());
+		return lighting == null ? null : lighting.roomAt(pos);
+	}
+
+	@Override
+	public TextureAtlasSprite getParticleIcon(ModelData data) {
+		WallFace face = data.get(WALL_FACE);
+		if (face == null)
+			return super.getParticleIcon(data);
+		return Minecraft.getInstance().getBlockRenderer().getBlockModel(face.material().casing().defaultBlockState())
+			.getParticleIcon(ModelData.EMPTY);
 	}
 
 	@Override
@@ -140,8 +166,8 @@ public final class FrogStomachWallModel extends BakedModelWrapper<BakedModel> {
 		LevelRenderer renderer = Minecraft.getInstance().levelRenderer;
 		markSectionsDirty(renderer, minX, minY, minZ, minX, maxY, maxZ);
 		markSectionsDirty(renderer, maxX, minY, minZ, maxX, maxY, maxZ);
-		markSectionsDirty(renderer, minX, minY, minZ, maxX, maxY, minZ);
-		markSectionsDirty(renderer, minX, minY, maxZ, maxX, maxY, maxZ);
+		markSectionsDirty(renderer, minX, minY, minZ, maxX, maxY, minZ + 4);
+		markSectionsDirty(renderer, minX, minY, maxZ - 7, maxX, maxY, maxZ);
 		markSectionsDirty(renderer, minX, minY, minZ, maxX, minY, maxZ);
 		markSectionsDirty(renderer, minX, maxY, minZ, maxX, maxY, maxZ);
 	}

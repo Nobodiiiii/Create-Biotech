@@ -69,8 +69,15 @@ public record FrogStomachCasingPacket(long room, @Nullable ResourceLocation casi
 		if (room < 0)
 			return;
 		ResourceLocation casing = data.getCasing(room);
-		if (casing != null)
+		if (casing != null) {
 			CBPackets.sendToPlayer(new FrogStomachCasingPacket(room, casing), event.getPlayer());
+			FrogStomachRoom savedRoom = data.getRoom(room);
+			if (savedRoom != null && FrogStomachSpace.hasUncasedPortal(event.getChunk(), savedRoom)) {
+				long index = room;
+				level.getServer().tell(new TickTask(level.getServer().getTickCount(),
+					() -> FrogStomachSpace.syncCasedPortals(level, index)));
+			}
+		}
 	}
 
 	@Nullable
@@ -93,7 +100,9 @@ public record FrogStomachCasingPacket(long room, @Nullable ResourceLocation casi
 			return;
 		ServerLevel ownerLevel = level.getServer().getLevel(location.dimension());
 		if (ownerLevel != null && ownerLevel.getBlockEntity(location.pos()) instanceof GiantFrogBlockEntity frog
-			&& frog.hasSpace() && frog.getSpaceIndex() == index)
-			FrogStomachSpace.updateLighting(level, index, frog.getBlockState().is(CBBlocks.GIANT_FROG_FACTORY.get()));
+			&& frog.hasSpace() && frog.getSpaceIndex() == index
+			&& FrogStomachSpace.updateLighting(level, index, frog.getBlockState().is(CBBlocks.GIANT_FROG_FACTORY.get()))
+			&& location.casing() != null)
+			FrogStomachSpace.syncCasedPortals(level, index);
 	}
 }

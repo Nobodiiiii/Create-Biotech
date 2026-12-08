@@ -21,6 +21,7 @@ final class FrogStomachTerrain {
 
 	private static final Cell[] CELL_TYPES = Cell.values();
 	private static final Direction[] FACES = Direction.values();
+	private static final double WALKWAY_CLEARANCE_THRESHOLD = 0.8d;
 
 	final int edge;
 	final int top;
@@ -358,7 +359,8 @@ final class FrogStomachTerrain {
 	private boolean protectedAir(int x, int y, int z) {
 		return framedSection(x, y, mouth, z - mouth.getZ())
 			|| framedSection(x, y, tail, tail.getZ() - z)
-			|| walkwayWeight(x, z) >= 0.8d && y > floorY(x, z) && y <= floorY(x, z) + 4;
+			|| z < tail.getZ() && walkwayWeight(x, z) >= WALKWAY_CLEARANCE_THRESHOLD
+				&& y > floorY(x, z) && y <= floorY(x, z) + 4;
 	}
 
 	private static boolean framedSection(int x, int y, BlockPos portal, int depth) {
@@ -385,11 +387,20 @@ final class FrogStomachTerrain {
 
 	double walkwayWeight(int x, int z) {
 		double start = horizontal(26.5d);
-		double width = Math.max(2.5d, horizontal(2.6d));
 		double longitudinal = smoothstep(start - 1, Math.min(edge - 7, start + Math.max(1.0d, horizontal(4))),
 			z);
-		return (1.0d - smoothstep(width, width + Math.max(1.1d, horizontal(3.4d)), Math.abs(x - centerX)))
-			* longitudinal;
+		return walkwayLateralWeight(x - centerX, scale) * longitudinal;
+	}
+
+	/** At the tail wall the old walkway had reached its full width. */
+	static boolean isTailWalkwayColumn(int portalXOffset, int roomWidth) {
+		double distance = portalXOffset - (FrogStomachSpace.PORTAL_SIZE - 1) / 2.0d;
+		return walkwayLateralWeight(distance, (roomWidth - 1) / 47.0d) >= WALKWAY_CLEARANCE_THRESHOLD;
+	}
+
+	private static double walkwayLateralWeight(double distance, double scale) {
+		double width = Math.max(2.5d, 2.6d * scale);
+		return 1.0d - smoothstep(width, width + Math.max(1.1d, 3.4d * scale), Math.abs(distance));
 	}
 
 	int floorY(int x, int z) {
