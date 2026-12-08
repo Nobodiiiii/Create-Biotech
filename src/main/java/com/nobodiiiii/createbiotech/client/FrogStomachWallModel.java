@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachCasingPacket;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachDimensions;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachRoom;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSpace;
 import com.nobodiiiii.createbiotech.foundation.render.CasingTexture;
 import com.simibubi.create.foundation.block.connected.CTType;
@@ -55,11 +56,15 @@ public final class FrogStomachWallModel extends BakedModelWrapper<BakedModel> {
 		RoomCasings casings = roomCasings;
 		if (casings == null || (view instanceof Level level && level != casings.level()))
 			return data;
-		Block casing = casings.blocks().get(FrogStomachSpace.spaceIndexAt(pos, casings.width()));
+		FrogStomachClientLighting lighting = FrogStomachClientLighting.forLevel(casings.level());
+		FrogStomachRoom room = lighting == null ? null : lighting.roomAt(pos);
+		int width = room == null ? casings.width() : room.width();
+		int height = room == null ? casings.height() : room.height();
+		Block casing = casings.blocks().get(FrogStomachSpace.spaceIndexAt(pos, width));
 		if (casing == null)
 			return data;
-		BlockPos local = FrogStomachSpace.localPos(pos, casings.width(), casings.height());
-		Direction face = insideFace(local, casings.width() - 1, casings.height() - 1);
+		BlockPos local = room == null ? FrogStomachSpace.localPos(pos, width, height) : pos.subtract(room.origin());
+		Direction face = insideFace(local, width - 1, height - 1);
 		if (face == null)
 			return data;
 
@@ -124,10 +129,14 @@ public final class FrogStomachWallModel extends BakedModelWrapper<BakedModel> {
 		if (previous == casing)
 			return;
 
-		BlockPos origin = FrogStomachSpace.origin(packet.room());
+		FrogStomachClientLighting lighting = FrogStomachClientLighting.forLevel(level);
+		FrogStomachRoom room = lighting == null ? null : lighting.room(packet.room());
+		BlockPos origin = room == null ? FrogStomachSpace.origin(packet.room()) : room.origin();
 		int minX = origin.getX(), minY = origin.getY(), minZ = origin.getZ();
-		int maxX = minX + casings.width() - 1, maxY = minY + casings.height() - 1;
-		int maxZ = minZ + casings.width() - 1;
+		int width = room == null ? casings.width() : room.width();
+		int height = room == null ? casings.height() : room.height();
+		int maxX = minX + width - 1, maxY = minY + height - 1;
+		int maxZ = minZ + width - 1;
 		LevelRenderer renderer = Minecraft.getInstance().levelRenderer;
 		markSectionsDirty(renderer, minX, minY, minZ, minX, maxY, maxZ);
 		markSectionsDirty(renderer, maxX, minY, minZ, maxX, maxY, maxZ);

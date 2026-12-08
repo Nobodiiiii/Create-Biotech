@@ -34,6 +34,14 @@ public class FrogDigestiveTractBlockEntity extends BlockEntity {
 		setChanged();
 	}
 
+	boolean hasSavedBinding(long index) {
+		return spaceIndex == index;
+	}
+
+	long savedSpaceIndex() {
+		return spaceIndex;
+	}
+
 	public long getSpaceIndex() {
 		if (spaceIndex >= 0)
 			return spaceIndex;

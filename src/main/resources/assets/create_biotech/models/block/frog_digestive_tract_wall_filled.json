@@ -12,11 +12,11 @@
       "to": [11, 17, 5],
       "faces": {
         "north": {"uv": [5, 5, 11, 11], "texture": "#eye"},
-        "south": {"uv": [5, 5, 11, 11], "texture": "#eye"},
-        "up": {"uv": [5, 5, 11, 11], "texture": "#eye"},
+        "south": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 270},
+        "up": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 90},
         "down": {"uv": [5, 5, 11, 11], "texture": "#eye"},
-        "east": {"uv": [5, 5, 11, 11], "texture": "#eye"},
-        "west": {"uv": [5, 5, 11, 11], "texture": "#eye"}
+        "east": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 90},
+        "west": {"uv": [5, 5, 11, 11], "texture": "#eye", "rotation": 180}
       }
     }
   ]

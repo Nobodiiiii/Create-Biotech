@@ -9,7 +9,9 @@ import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractBehaviour;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachCasingPacket;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachChunkTicket;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachDimensions;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachRoom;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSavedData;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSpace;
 import com.nobodiiiii.createbiotech.content.magmabelt.MagmaBeltBlockEntity;
@@ -74,6 +76,8 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	private boolean hasSpace;
 	private long spaceIndex = -1L;
 	private boolean frogLocationRecorded;
+	@Nullable
+	private FrogStomachChunkTicket stomachChunkTicket;
 	private Block casing;
 	private PendingEat pendingEat;
 	private TransportedItemStack beltTransferItem;
@@ -96,6 +100,19 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	}
 
 	@Override
+	public void onLoad() {
+		super.onLoad();
+		if (level instanceof ServerLevel serverLevel)
+			updateStomachChunkTicket(serverLevel);
+	}
+
+	@Override
+	public void invalidate() {
+		releaseStomachChunkTicket();
+		super.invalidate();
+	}
+
+	@Override
 	protected AABB createRenderBoundingBox() {
 		// The default single-block box would cull the frog as soon as its anchor left
 		// the frustum, even though the model covers three blocks. Padding covers the
@@ -114,7 +131,8 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			be.tickClientAnimation();
 			return;
 		}
-		if (be.hasSpace && !be.frogLocationRecorded && level instanceof ServerLevel serverLevel)
+		if (!be.frogLocationRecorded && (be.hasSpace || be.stomachChunkTicket != null)
+			&& level instanceof ServerLevel serverLevel)
 			be.recordFrogLocation(serverLevel.getServer());
 
 		be.tickServerBeltTransfer();
@@ -221,11 +239,13 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			return;
 
 		long index = ensureRoom(server, frogLevel);
+		if (index < 0)
+			return;
 		FrogStomachSavedData.get(server)
 			.setReturn(player.getUUID(), index, eat.returnDimension, eat.returnPos);
 
 		Entity changed = player.changeDimension(FrogDigestiveTractBehaviour.transitionTo(frogLevel, player,
-			FrogStomachSpace.mouthPortalCenter(index), FrogStomachSpace.mouthEntryVelocity()));
+			FrogStomachSpace.mouthPortalCenter(frogLevel, index), FrogStomachSpace.mouthEntryVelocity()));
 		if (changed != null)
 			changed.setPortalCooldown();
 	}
@@ -311,14 +331,18 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	}
 
 	public long ensureRoom(MinecraftServer server, ServerLevel frogLevel) {
+		FrogStomachSavedData data = FrogStomachSavedData.get(server);
+		boolean factory = getBlockState().is(CBBlocks.GIANT_FROG_FACTORY.get());
 		if (!hasSpace) {
-			spaceIndex = FrogStomachSavedData.get(server).allocateSpace();
+			spaceIndex = data.allocateSpace();
+			FrogStomachSpace.createRoom(frogLevel, spaceIndex, factory);
 			hasSpace = true;
-			FrogStomachSpace.buildRoom(frogLevel, spaceIndex,
-				!getBlockState().is(CBBlocks.GIANT_FROG_FACTORY.get()));
 			setChanged();
-		} else if (!FrogStomachSpace.isBuilt(frogLevel, spaceIndex)) {
-			FrogStomachSpace.buildRoom(frogLevel, spaceIndex, false);
+		} else {
+			if (!FrogStomachSpace.updateLighting(frogLevel, spaceIndex, factory))
+				return -1L;
+			if (!FrogStomachSpace.isBuilt(frogLevel, spaceIndex))
+				FrogStomachSpace.repairRoom(frogLevel, spaceIndex, data.getRoom(spaceIndex));
 		}
 		recordFrogLocation(server);
 		return spaceIndex;
@@ -355,15 +379,45 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	}
 
 	private void recordFrogLocation(MinecraftServer server) {
-		if (!hasSpace || !(level instanceof ServerLevel serverLevel) || !GiantFrogBlock.isMain(getBlockState()))
+		if (!(level instanceof ServerLevel serverLevel) || !GiantFrogBlock.isMain(getBlockState()))
+			return;
+		updateStomachChunkTicket(serverLevel);
+		if (!hasSpace)
 			return;
 		FrogStomachSavedData data = FrogStomachSavedData.get(server);
+		if (!frogLocationRecorded && data.getRoom(spaceIndex) == null) {
+			ServerLevel stomach = server.getLevel(FrogStomachDimensions.FROG_STOMACH);
+			if (stomach != null && FrogStomachSpace.updateLighting(stomach, spaceIndex,
+				getBlockState().is(CBBlocks.GIANT_FROG_FACTORY.get())))
+				updateStomachChunkTicket(serverLevel);
+		}
 		ResourceLocation casingId = casing == null ? null : BuiltInRegistries.BLOCK.getKey(casing);
 		ResourceLocation previousCasing = data.getCasing(spaceIndex);
 		data.setFrogLocation(spaceIndex, serverLevel.dimension(), worldPosition, getFacing(getBlockState()), casingId);
 		if (!Objects.equals(previousCasing, casingId))
 			FrogStomachCasingPacket.broadcast(server, spaceIndex, casingId);
 		frogLocationRecorded = true;
+	}
+
+	private void updateStomachChunkTicket(ServerLevel serverLevel) {
+		if (!hasSpace || spaceIndex < 0 || !GiantFrogBlock.isMain(getBlockState())) {
+			releaseStomachChunkTicket();
+			return;
+		}
+		FrogStomachRoom room = FrogStomachSavedData.get(serverLevel.getServer()).getRoom(spaceIndex);
+		if (stomachChunkTicket != null && stomachChunkTicket.matches(spaceIndex, room))
+			return;
+		releaseStomachChunkTicket();
+		ServerLevel stomachLevel = serverLevel.getServer().getLevel(FrogStomachDimensions.FROG_STOMACH);
+		if (stomachLevel != null)
+			stomachChunkTicket = new FrogStomachChunkTicket(stomachLevel, spaceIndex, room);
+	}
+
+	private void releaseStomachChunkTicket() {
+		if (stomachChunkTicket != null) {
+			stomachChunkTicket.release();
+			stomachChunkTicket = null;
+		}
 	}
 
 	private void tickSmartBlockEntity() {
@@ -528,7 +582,9 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			return stack;
 
 		long index = ensureRoom(server, frogLevel);
-		Vec3 entryPos = FrogStomachSpace.mouthPortalCenter(index);
+		if (index < 0)
+			return stack;
+		Vec3 entryPos = FrogStomachSpace.mouthPortalCenter(frogLevel, index);
 		ItemEntity item = new ItemEntity(frogLevel, entryPos.x, entryPos.y, entryPos.z, stack.copy());
 		item.setDeltaMovement(FrogStomachSpace.mouthEntryVelocity());
 		item.setPortalCooldown();

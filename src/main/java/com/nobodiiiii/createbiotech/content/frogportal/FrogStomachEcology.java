@@ -1,5 +1,7 @@
 package com.nobodiiiii.createbiotech.content.frogportal;
 
+import static com.nobodiiiii.createbiotech.content.frogportal.FrogStomachWallBlock.SKYLIGHT_PASS;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -56,10 +58,7 @@ final class FrogStomachEcology {
 	}
 
 	static void generate(ServerLevel level, long index, BlockPos origin, int width, int height) {
-		long seed = level.getSeed()
-			^ Long.rotateLeft(index * 0x9E3779B97F4A7C15L, 17)
-			^ ROOM_SEED_SALT;
-		RandomSource random = RandomSource.create(seed);
+		RandomSource random = roomRandom(level, index);
 		FrogStomachTerrain terrain = new FrogStomachTerrain(width, height, RandomSource.create(random.nextLong()));
 		FrogStomachEcology room = new FrogStomachEcology(level, origin, terrain);
 		room.generateTerrain();
@@ -74,8 +73,35 @@ final class FrogStomachEcology {
 		room.startWaterfall();
 	}
 
+	private static RandomSource roomRandom(ServerLevel level, long index) {
+		return RandomSource.create(level.getSeed() ^ Long.rotateLeft(index * 0x9E3779B97F4A7C15L, 17) ^ ROOM_SEED_SALT);
+	}
+
+	static void upgradeCeiling(ServerLevel level, long index, FrogStomachRoom room) {
+		RandomSource random = roomRandom(level, index);
+		FrogStomachTerrain terrain = new FrogStomachTerrain(room.width(), room.height(), RandomSource.create(random.nextLong()));
+		FrogStomachEcology ecology = new FrogStomachEcology(level, room.origin(), terrain);
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		for (int x = 1; x < terrain.edge; x++)
+			for (int z = 1; z < terrain.edge; z++)
+				for (int y = terrain.top - 1; terrain.isCeilingLayer(y); y--) {
+					BlockState expected = ecology.liningState(terrain.cell(x, y, z));
+					if (expected != null && level.getBlockState(pos.setWithOffset(room.origin(), x, y, z)) == expected)
+						level.setBlock(pos, expected.setValue(SKYLIGHT_PASS, true), Block.UPDATE_CLIENTS);
+				}
+	}
+
+	@Nullable
+	private BlockState liningState(Cell cell) {
+		return switch (cell) {
+			case MUCOSA -> mucosa;
+			case FOLD_Y -> fold;
+			case FOLD_X -> fold.setValue(BlockStateProperties.AXIS, Direction.Axis.X);
+			default -> null;
+		};
+	}
+
 	private void generateTerrain() {
-		BlockState transverseFold = fold.setValue(BlockStateProperties.AXIS, Direction.Axis.X);
 		BlockState water = Blocks.WATER.defaultBlockState();
 		BlockPos.MutableBlockPos target = new BlockPos.MutableBlockPos();
 		for (int x = 1; x < terrain.edge; x++)
@@ -84,20 +110,22 @@ final class FrogStomachEcology {
 					|| terrain.wet(x, z - 1) || terrain.wet(x, z + 1)))
 					shore.add(new BlockPos(x, terrain.floorY(x, z), z));
 				for (int y = 1; y < terrain.top; y++) {
-					BlockState state = switch (terrain.cell(x, y, z)) {
+					Cell cell = terrain.cell(x, y, z);
+					BlockState state = switch (cell) {
 						case AIR -> null;
-						case MUCOSA -> mucosa;
-						case FOLD_Y -> fold;
-						case FOLD_X -> transverseFold;
+						case MUCOSA, FOLD_Y, FOLD_X -> liningState(cell);
 						case WATER -> water;
 						case SPRING_WATER -> {
 							waterfallSources.add(origin.offset(x, y, z));
 							yield water;
 						}
 					};
-					if (state != null)
+					if (state != null) {
+						if (terrain.isCeilingLayer(y) && state.hasProperty(SKYLIGHT_PASS))
+							state = state.setValue(SKYLIGHT_PASS, true);
 						level.setBlock(target.set(origin.getX() + x, origin.getY() + y, origin.getZ() + z),
 							state, Block.UPDATE_CLIENTS);
+					}
 				}
 			}
 	}
@@ -494,7 +522,7 @@ final class FrogStomachEcology {
 	}
 
 	private boolean isLining(BlockState state) {
-		return state == mucosa || state.is(fold.getBlock()) || state.is(CBBlocks.FROG_STOMACH_WALL.get());
+		return state.is(mucosa.getBlock()) || state.is(fold.getBlock()) || state.is(CBBlocks.FROG_STOMACH_WALL.get());
 	}
 
 	private static BlockState froglight(RandomSource random) {

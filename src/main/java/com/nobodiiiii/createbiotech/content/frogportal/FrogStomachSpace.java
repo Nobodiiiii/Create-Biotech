@@ -1,5 +1,7 @@
 package com.nobodiiiii.createbiotech.content.frogportal;
 
+import static com.nobodiiiii.createbiotech.content.frogportal.FrogStomachWallBlock.SKYLIGHT_PASS;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -29,12 +31,16 @@ import net.minecraft.world.phys.Vec3;
  * to a fixed, non-overlapping room laid out on a grid so coordinates stay bounded. A room is a hollow
  * rectangular prism walled with the indestructible {@link CBBlocks#FROG_STOMACH_WALL} and lined
  * with generated living terrain. Its north wall contains a high, pre-activated mouth portal and its
- * south wall contains a low, slimeball-activated tail portal.
+ * south wall contains a low tail portal, pre-activated in factories and opened with slimeballs in other rooms.
  */
 public final class FrogStomachSpace {
 
-	/** Empty blocks left between adjacent rooms. */
-	private static final int GAP = 16;
+	// Existing room indices keep their original coordinates on the positive X side.
+	static final long FIRST_SPACED_INDEX = 1L << 32;
+	private static final int LEGACY_GAP = 16;
+	private static final int ROOM_SPACING = 1024;
+	// Leave a grid cell empty between the new layout and X = 0.
+	private static final int SPACED_COLUMN_OFFSET = 2;
 	/** Rooms per grid row before wrapping to the next row of the layout. */
 	private static final int ROW = 4096;
 	/** Y of the room's floor shell. */
@@ -67,10 +73,17 @@ public final class FrogStomachSpace {
 
 	/** Lowest-corner (min x/y/z) block position of the room for {@code index}. */
 	public static BlockPos origin(long index) {
-		int spacing = width() + GAP;
-		int col = (int) Math.floorMod(index, (long) ROW);
-		int row = (int) Math.floorDiv(index, (long) ROW);
-		return new BlockPos(col * spacing, BASE_Y, row * spacing);
+		return origin(index, width());
+	}
+
+	static BlockPos origin(long index, int width) {
+		boolean spaced = index >= FIRST_SPACED_INDEX;
+		long slot = spaced ? index - FIRST_SPACED_INDEX : index;
+		int spacing = spacing(spaced, width);
+		int col = Math.floorMod(slot, ROW);
+		int row = (int) Math.floorDiv(slot, ROW);
+		int x = spaced ? -(col + SPACED_COLUMN_OFFSET) * spacing : col * spacing;
+		return new BlockPos(x, BASE_Y, row * spacing);
 	}
 
 	/** Minimum X/Y of the 4x4 open tail, shared with the original 4x4 exit. */
@@ -93,10 +106,16 @@ public final class FrogStomachSpace {
 	}
 
 	/** Exact centre of the mouth portal, used by everything entering through the Giant Frog's mouth. */
-	public static Vec3 mouthPortalCenter(long index) {
-		BlockPos portal = mouthPortalPos(index);
+	public static Vec3 mouthPortalCenter(ServerLevel level, long index) {
+		BlockPos portal = savedPortalPos(level, index, PortalType.MOUTH);
 		return new Vec3(portal.getX() + PORTAL_SIZE / 2.0d,
 			portal.getY() + PORTAL_SIZE / 2.0d, portal.getZ() + 0.5d);
+	}
+
+	private static BlockPos savedPortalPos(ServerLevel level, long index, PortalType type) {
+		FrogStomachRoom room = FrogStomachSavedData.get(level.getServer()).getRoom(index);
+		return room == null ? portalPos(origin(index), width(), height(), type)
+			: portalPos(room.origin(), room.width(), room.height(), type);
 	}
 
 	private static int portalSectionX(BlockPos origin, int width) {
@@ -119,8 +138,24 @@ public final class FrogStomachSpace {
 		return spaceIndexAt(pos, width());
 	}
 
+	static long spaceIndexAt(ServerLevel level, BlockPos pos) {
+		FrogStomachSavedData data = FrogStomachSavedData.get(level.getServer());
+		long index = data.roomInChunk(new ChunkPos(pos));
+		FrogStomachRoom room = data.getRoom(index);
+		return room == null ? spaceIndexAt(pos) : room.contains(pos.getX(), pos.getY(), pos.getZ()) ? index : -1L;
+	}
+
 	public static long spaceIndexAt(BlockPos pos, int width) {
-		return spaceIndexAt(pos, width, width + GAP);
+		boolean spaced = pos.getX() < 0;
+		int spacing = spacing(spaced, width);
+		int col = Math.floorDiv(pos.getX(), spacing);
+		if (spaced)
+			col = -col - SPACED_COLUMN_OFFSET;
+		int row = Math.floorDiv(pos.getZ(), spacing);
+		if (col < 0 || col >= ROW || row < 0
+			|| Math.floorMod(pos.getX(), spacing) >= width || Math.floorMod(pos.getZ(), spacing) >= width)
+			return -1L;
+		return (spaced ? FIRST_SPACED_INDEX : 0L) + (long) row * ROW + col;
 	}
 
 	static long spaceIndexInChunk(ChunkPos chunk) {
@@ -138,23 +173,17 @@ public final class FrogStomachSpace {
 		return -1;
 	}
 
-	private static long spaceIndexAt(BlockPos pos, int width, int spacing) {
-		long col = Math.floorDiv(pos.getX(), spacing);
-		long row = Math.floorDiv(pos.getZ(), spacing);
-		if (col < 0 || col >= ROW || row < 0)
-			return -1L;
-		int localX = Math.floorMod(pos.getX(), spacing);
-		int localZ = Math.floorMod(pos.getZ(), spacing);
-		return localX < width && localZ < width ? row * ROW + col : -1L;
+	private static int spacing(boolean spaced, int width) {
+		return spaced ? ROOM_SPACING : width + LEGACY_GAP;
 	}
 
 	/** Returns local coordinates within the outer room bounds, including the shell. */
 	@Nullable
 	public static BlockPos localPos(BlockPos pos, int width, int height) {
-		int spacing = width + GAP;
 		int localY = pos.getY() - BASE_Y;
-		if (localY < 0 || localY >= height || spaceIndexAt(pos, width, spacing) < 0)
+		if (localY < 0 || localY >= height || spaceIndexAt(pos, width) < 0)
 			return null;
+		int spacing = spacing(pos.getX() < 0, width);
 		return new BlockPos(Math.floorMod(pos.getX(), spacing), localY, Math.floorMod(pos.getZ(), spacing));
 	}
 
@@ -170,23 +199,29 @@ public final class FrogStomachSpace {
 
 	/** Checks the shell, both wall rings, and the permanently active mouth portal. */
 	public static boolean isBuilt(ServerLevel level, long index) {
-		if (!level.getBlockState(origin(index)).is(CBBlocks.FROG_STOMACH_WALL.get()))
+		FrogStomachRoom room = FrogStomachSavedData.get(level.getServer()).getRoom(index);
+		if (!level.getBlockState(room == null ? origin(index) : room.origin()).is(CBBlocks.FROG_STOMACH_WALL.get()))
 			return false;
-		PortalLayout mouth = mouthLayout(index);
-		return hasFrame(level, mouth, false, true) && isPortalOpen(level, mouth)
-			&& hasTail(level, tailPortalPos(index));
+		PortalLayout mouth = new PortalLayout(savedPortalPos(level, index, PortalType.MOUTH), PORTAL_SIZE, Direction.SOUTH);
+		PortalLayout tail = openTailLayout(savedPortalPos(level, index, PortalType.TAIL));
+		return hasOpenPortal(level, mouth) && hasTail(level, tail, room != null && room.factory());
 	}
 
 	/**
 	 * Build (or repair) the room for {@code index}: force-loads the covered chunks, places the six
 	 * indestructible wall faces, optionally generates the mucosa ecology for a newly allocated room,
-	 * and places a pre-activated high mouth portal plus an inactive low tail portal. Repairing an
+	 * and places the high mouth portal and the low tail portal. Repairing an
 	 * existing room deliberately leaves player changes to its interior untouched.
 	 */
-	public static void buildRoom(ServerLevel level, long index, boolean generateEcology) {
-		int width = width();
-		int height = height();
-		BlockPos o = origin(index);
+	public static void repairRoom(ServerLevel level, long index, FrogStomachRoom room) {
+		buildRoom(level, index, room, false, false);
+	}
+
+	private static void buildRoom(ServerLevel level, long index, FrogStomachRoom room, boolean newRoom,
+		boolean generateEcology) {
+		int width = room.width();
+		int height = room.height();
+		BlockPos o = room.origin();
 		int minX = o.getX(), minY = o.getY(), minZ = o.getZ();
 		int maxX = minX + width - 1, maxY = minY + height - 1, maxZ = minZ + width - 1;
 
@@ -195,6 +230,7 @@ public final class FrogStomachSpace {
 				level.getChunk(cx, cz);
 
 		BlockState wall = CBBlocks.FROG_STOMACH_WALL.get().defaultBlockState();
+		BlockState ceiling = wall.setValue(SKYLIGHT_PASS, true);
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
 		for (int x = minX; x <= maxX; x++)
 			for (int y = minY; y <= maxY; y++)
@@ -202,36 +238,77 @@ public final class FrogStomachSpace {
 					boolean shell = x == minX || x == maxX || y == minY || y == maxY || z == minZ || z == maxZ;
 					if (shell) {
 						p.set(x, y, z);
-						level.setBlock(p, wall, Block.UPDATE_CLIENTS);
+						BlockState existing = level.getBlockState(p);
+						if (newRoom || existing.isAir() || existing.is(wall.getBlock()))
+							level.setBlock(p, y == maxY ? ceiling : wall, Block.UPDATE_CLIENTS);
 					}
 				}
 
-		BlockPos tail = tailPortalPos(index);
-		PortalLayout mouth = mouthLayout(index);
-		// A repair elsewhere in the room keeps any recognized tail, including one already opening.
-		if (generateEcology || !hasTail(level, tail)) {
-			clearPortalAccess(level, openTailLayout(tail));
-			PortalLayout closed = closedTailLayout(tail);
-			placeWallRing(level, closed, false);
-			placeTailValve(level, closed);
-			BlockState sealed = CBBlocks.FROG_STOMACH_SEALED_MUCOSA.get().defaultBlockState();
-			for (BlockPos pos : FrogTailOpeningLayout.footprint(tail))
-				if (FrogTailOpeningLayout.isOuterRing(pos.getX() - tail.getX(), pos.getY() - tail.getY()))
-					level.setBlock(pos, sealed, Block.UPDATE_CLIENTS);
+		BlockPos tailAnchor = portalPos(o, width, height, PortalType.TAIL);
+		PortalLayout tail = openTailLayout(tailAnchor);
+		PortalLayout mouth = new PortalLayout(portalPos(o, width, height, PortalType.MOUTH), PORTAL_SIZE, Direction.SOUTH);
+		if (newRoom || (!hasTail(level, tail, room.factory()) && canRepairPortal(level, tail))) {
+			if (newRoom)
+				clearPortalAccess(level, tail);
+			if (room.factory() || !newRoom && (isPortalOpen(level, tail) || hasOpenFrame(level, tail)))
+				placeOpenPortal(level, index, PortalType.TAIL, tail, false);
+			else
+				placeClosedTail(level, tailAnchor);
 		}
-		clearPortalAccess(level, mouth);
-		placeWallRing(level, mouth, true);
-		activatePortal(level, index, PortalType.MOUTH, mouth, false);
+		if (newRoom || (!hasOpenPortal(level, mouth) && canRepairPortal(level, mouth))) {
+			if (newRoom)
+				clearPortalAccess(level, mouth);
+			placeOpenPortal(level, index, PortalType.MOUTH, mouth, false);
+		}
 
 		// Remove the old, single floor portal when an existing room is migrated to the walled exit.
 		BlockPos legacyPortal = o.offset(2, 1, 2);
-		if (level.getBlockState(legacyPortal).is(CBBlocks.FROG_DIGESTIVE_TRACT.get()))
+		if (isPortalOpen(level, mouth) && hasTail(level, tail, room.factory())
+			&& level.getBlockState(legacyPortal).is(CBBlocks.FROG_DIGESTIVE_TRACT.get()))
 			level.setBlock(legacyPortal, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
 
 		if (generateEcology) {
 			FrogStomachEcology.generate(level, index, o, width, height);
 			spawnInitialSlimes(level, o, width, height);
 		}
+	}
+
+	private static boolean canRepairPortal(ServerLevel level, PortalLayout layout) {
+		for (BlockPos pos : layout.footprint()) {
+			BlockState state = level.getBlockState(pos);
+			if (!state.isAir() && !state.is(CBBlocks.FROG_DIGESTIVE_TRACT.get())
+				&& !state.is(CBBlocks.FROG_DIGESTIVE_TRACT_WALL.get())
+				&& !state.is(CBBlocks.FROG_DIGESTIVE_TRACT_VALVE.get())
+				&& !state.is(CBBlocks.FROG_STOMACH_SEALED_MUCOSA.get()))
+				return false;
+		}
+		return true;
+	}
+
+	public static void createRoom(ServerLevel level, long index, boolean factory) {
+		FrogStomachRoom room = new FrogStomachRoom(origin(index), width(), height(), factory, FrogStomachRoom.LIGHTING_VERSION);
+		buildRoom(level, index, room, true, !factory);
+		FrogStomachSavedData.get(level.getServer()).setRoom(index, room);
+		FrogStomachLightingPacket.broadcast(level, index, room);
+	}
+
+	public static boolean updateLighting(ServerLevel level, long index, boolean factory) {
+		FrogStomachSavedData data = FrogStomachSavedData.get(level.getServer());
+		FrogStomachRoom room = data.getRoom(index);
+		if (room == null)
+			room = FrogStomachRoomMigration.find(level, index, factory);
+		if (room == null)
+			return false;
+		if (room.lightingVersion() >= FrogStomachRoom.LIGHTING_VERSION)
+			return true;
+		FrogStomachRoomMigration.upgrade(level, index, room);
+		FrogStomachRoom updated = room.withCurrentLighting();
+		data.setRoom(index, updated);
+		FrogStomachLightingPacket.broadcast(level, index, updated);
+		var casing = data.getCasing(index);
+		if (casing != null)
+			FrogStomachCasingPacket.broadcast(level.getServer(), index, casing);
+		return true;
 	}
 
 	private static void spawnInitialSlimes(ServerLevel level, BlockPos origin, int width, int height) {
@@ -283,9 +360,9 @@ public final class FrogStomachSpace {
 	}
 
 	/** Prevents generated folds and fungi from intruding into either portal's framed approach. */
-	static boolean isPortalApproachProtected(long index, BlockPos pos) {
-		return mouthLayout(index).protectsApproach(pos)
-			|| openTailLayout(tailPortalPos(index)).protectsApproach(pos);
+	static boolean isPortalApproachProtected(ServerLevel level, long index, BlockPos pos) {
+		return new PortalLayout(savedPortalPos(level, index, PortalType.MOUTH), PORTAL_SIZE, Direction.SOUTH).protectsApproach(pos)
+			|| openTailLayout(savedPortalPos(level, index, PortalType.TAIL)).protectsApproach(pos);
 	}
 
 	private static boolean isVine(BlockState state) {
@@ -305,11 +382,11 @@ public final class FrogStomachSpace {
 	public static boolean tryActivatePortal(ServerLevel level, BlockPos filledWallPos) {
 		if (!level.dimension().equals(FrogStomachDimensions.FROG_STOMACH))
 			return false;
-		long index = spaceIndexAt(filledWallPos);
+		long index = spaceIndexAt(level, filledWallPos);
 		if (index < 0)
 			return false;
 
-		BlockPos anchor = tailPortalPos(index);
+		BlockPos anchor = savedPortalPos(level, index, PortalType.TAIL);
 		PortalLayout closed = closedTailLayout(anchor);
 		if (isSocketAt(closed, filledWallPos) && hasFrame(level, closed, true, true)
 			&& hasPanels(level, closed, false) && hasSealedRing(level, anchor))
@@ -326,7 +403,10 @@ public final class FrogStomachSpace {
 		if (!isSocketAt(large, filledWallPos) || !hasFrame(level, large, false, true) || isPortalOpen(level, large))
 			return false;
 
-		activatePortal(level, index, PortalType.TAIL, large, true);
+		if (canRepairPortal(level, large))
+			placeOpenPortal(level, index, PortalType.TAIL, large, true);
+		else
+			activatePortal(level, index, PortalType.TAIL, large, true);
 		return true;
 	}
 
@@ -335,16 +415,19 @@ public final class FrogStomachSpace {
 		return part != null && part.hasSocket();
 	}
 
-	private static boolean hasTail(ServerLevel level, BlockPos anchor) {
+	private static boolean hasTail(ServerLevel level, PortalLayout open, boolean factory) {
+		BlockPos anchor = open.anchor();
 		if (level.getBlockState(anchor).is(CBBlocks.FROG_TAIL_OPENING.get()))
 			return true;
+		if (factory)
+			return hasOpenPortal(level, open);
+		if (isPortalOpen(level, open))
+			return hasOpenFrame(level, open);
 		PortalLayout closed = closedTailLayout(anchor);
 		PortalLayout previous = previousTailLayout(anchor);
-		PortalLayout open = openTailLayout(anchor);
 		return (hasFrame(level, closed, true, false) && hasPanels(level, closed, false))
 			|| (hasFrame(level, previous, true, false) && hasPanels(level, previous, true))
-			|| hasFrame(level, open, false, false)
-			|| (hasExpandedFrame(level, anchor) && isPortalOpen(level, open));
+			|| hasFrame(level, open, false, false);
 	}
 
 	private static boolean hasPanels(ServerLevel level, PortalLayout tail, boolean allowPortal) {
@@ -389,14 +472,18 @@ public final class FrogStomachSpace {
 		return true;
 	}
 
-	private static boolean hasExpandedFrame(ServerLevel level, BlockPos anchor) {
+	private static boolean hasOpenPortal(ServerLevel level, PortalLayout layout) {
+		return isPortalOpen(level, layout) && hasOpenFrame(level, layout);
+	}
+
+	private static boolean hasOpenFrame(ServerLevel level, PortalLayout layout) {
 		for (var piece : FrogTailOpeningLayout.MOVING_FRAME)
-			if (level.getBlockState(piece.destination(anchor))
-				!= FrogTailOpeningLayout.frameState(piece.part(), Direction.NORTH, true))
+			if (level.getBlockState(piece.destination(layout.anchor()))
+				!= FrogTailOpeningLayout.openFrameState(piece.part(), layout.facing()))
 				return false;
-		for (var piece : FrogTailOpeningLayout.PLAIN_FRAME)
-			if (level.getBlockState(piece.destination(anchor))
-				!= FrogTailOpeningLayout.frameState(piece.part(), Direction.NORTH, false))
+		for (var piece : FrogTailOpeningLayout.GROWING_FRAME)
+			if (level.getBlockState(piece.destination(layout.anchor()))
+				!= FrogTailOpeningLayout.openFrameState(piece.part(), layout.facing()))
 				return false;
 		return true;
 	}
@@ -428,21 +515,32 @@ public final class FrogStomachSpace {
 	}
 
 	static void finishTailOpening(ServerLevel level, long index, BlockPos anchor) {
-		for (var piece : FrogTailOpeningLayout.MOVING_FRAME)
-			level.setBlock(piece.destination(anchor), FrogTailOpeningLayout.frameState(piece.part(), Direction.NORTH, true),
-				Block.UPDATE_CLIENTS);
-		for (var piece : FrogTailOpeningLayout.PLAIN_FRAME)
-			level.setBlock(piece.destination(anchor), FrogTailOpeningLayout.frameState(piece.part(), Direction.NORTH, false),
-				Block.UPDATE_CLIENTS);
-		activatePortal(level, index, PortalType.TAIL, openTailLayout(anchor), true);
+		placeOpenPortal(level, index, PortalType.TAIL, openTailLayout(anchor), true);
 	}
 
-	private static void placeWallRing(ServerLevel level, PortalLayout layout, boolean activated) {
-		for (BlockPos pos : layout.footprint()) {
-			Part part = layout.partAt(pos);
+	private static void placeOpenPortal(ServerLevel level, long index, PortalType type, PortalLayout layout,
+		boolean playEffect) {
+		for (var piece : FrogTailOpeningLayout.MOVING_FRAME)
+			level.setBlock(piece.destination(layout.anchor()),
+				FrogTailOpeningLayout.openFrameState(piece.part(), layout.facing()), Block.UPDATE_CLIENTS);
+		for (var piece : FrogTailOpeningLayout.GROWING_FRAME)
+			level.setBlock(piece.destination(layout.anchor()),
+				FrogTailOpeningLayout.openFrameState(piece.part(), layout.facing()), Block.UPDATE_CLIENTS);
+		activatePortal(level, index, type, layout, playEffect);
+	}
+
+	private static void placeClosedTail(ServerLevel level, BlockPos anchor) {
+		PortalLayout closed = closedTailLayout(anchor);
+		for (BlockPos pos : closed.footprint()) {
+			Part part = closed.partAt(pos);
 			if (part != null)
-				level.setBlock(pos, FrogTailOpeningLayout.frameState(part, layout.facing(), activated), Block.UPDATE_CLIENTS);
+				level.setBlock(pos, FrogTailOpeningLayout.frameState(part, closed.facing(), false), Block.UPDATE_CLIENTS);
 		}
+		placeTailValve(level, closed);
+		BlockState sealed = CBBlocks.FROG_STOMACH_SEALED_MUCOSA.get().defaultBlockState();
+		for (BlockPos pos : FrogTailOpeningLayout.footprint(anchor))
+			if (FrogTailOpeningLayout.isOuterRing(pos.getX() - anchor.getX(), pos.getY() - anchor.getY()))
+				level.setBlock(pos, sealed, Block.UPDATE_CLIENTS);
 	}
 
 	private static void placeTailValve(ServerLevel level, PortalLayout tail) {

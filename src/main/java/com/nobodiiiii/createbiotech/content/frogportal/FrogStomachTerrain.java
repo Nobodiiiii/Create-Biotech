@@ -301,6 +301,11 @@ final class FrogStomachTerrain {
 		return springJoin && lining == Cell.MUCOSA ? Cell.FOLD_Y : lining;
 	}
 
+	boolean isCeilingLayer(int y) {
+		// Include the backing cap and its expanded inner surface, scaled with the room height.
+		return y >= Math.min(top - 2, y(30) - 1);
+	}
+
 	private int profileIndex(int x, int y, int z) {
 		return (x * (edge + 1) + z) * (top + 1) + y;
 	}

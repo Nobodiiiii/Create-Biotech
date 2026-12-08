@@ -56,12 +56,12 @@ public class FrogTailOpeningRenderer implements BlockEntityRenderer<FrogTailOpen
 		float progress = FrogTailOpeningLayout.eased(opening.progress(partialTick));
 		renderMucosa(level, anchor, progress, pose, buffers, overlay);
 		for (var piece : FrogTailOpeningLayout.MOVING_FRAME) {
-			BlockState state = FrogTailOpeningLayout.frameState(piece.part(), Direction.NORTH, true);
+			BlockState state = FrogTailOpeningLayout.openFrameState(piece.part(), Direction.NORTH);
 			drawBlock(state, piece.bounds(progress), level, anchor, pose, buffers, overlay);
 		}
 		if (progress > 0) {
-			for (var piece : FrogTailOpeningLayout.PLAIN_FRAME) {
-				BlockState state = FrogTailOpeningLayout.frameState(piece.part(), Direction.NORTH, false);
+			for (var piece : FrogTailOpeningLayout.GROWING_FRAME) {
+				BlockState state = FrogTailOpeningLayout.openFrameState(piece.part(), Direction.NORTH);
 				drawBlock(state, piece.bounds(progress), level, anchor, pose, buffers, overlay);
 			}
 		}
@@ -138,16 +138,35 @@ public class FrogTailOpeningRenderer implements BlockEntityRenderer<FrogTailOpen
 		TextureAtlasSprite sprite = blocks.getBlockModel(FrogTailOpeningLayout.portalState()).getParticleIcon(ModelData.EMPTY);
 		VertexConsumer out = buffers.getBuffer(Sheets.translucentCullBlockSheet());
 		Rect aperture = FrogTailOpeningLayout.aperture(progress);
-		for (int y = 0; y < FrogTailOpeningLayout.OPEN_SIZE; y++) {
-			for (int x = 0; x < FrogTailOpeningLayout.OPEN_SIZE; x++) {
+		int span = FrogTailOpeningLayout.OPEN_SIZE;
+		for (int y = 0; y < span; y++) {
+			for (int x = 0; x < span; x++) {
 				Rect tile = new Rect(Math.max(x, aperture.left()), Math.max(y, aperture.bottom()),
 					Math.min(x + 1, aperture.right()), Math.min(y + 1, aperture.top()));
 				int ambient = lightAt(level, anchor, x, y);
 				int light = LightTexture.pack(Math.max(11, LightTexture.block(ambient)), LightTexture.sky(ambient));
-				drawFace(out, pose.last(), sprite, tile, x, y, PORTAL_FRONT, false, light, overlay);
-				drawFace(out, pose.last(), sprite, tile, x, y, PORTAL_BACK, true, light, overlay);
+				drawPortalFace(out, pose.last(), sprite, tile, span, PORTAL_FRONT, false, light, overlay);
+				drawPortalFace(out, pose.last(), sprite, tile, span, PORTAL_BACK, true, light, overlay);
 			}
 		}
+	}
+
+	private static void drawPortalFace(VertexConsumer out, PoseStack.Pose pose, TextureAtlasSprite sprite, Rect bounds,
+		int span, float z, boolean back, int light, int overlay) {
+		if (bounds.width() <= 0 || bounds.height() <= 0)
+			return;
+		float a = back ? bounds.left() : bounds.right();
+		float b = back ? bounds.right() : bounds.left();
+		float invSpan = 1.0f / span;
+		float u0 = sprite.getU((back ? a : span - a) * invSpan);
+		float u1 = sprite.getU((back ? b : span - b) * invSpan);
+		float v0 = sprite.getV((span - bounds.top()) * invSpan);
+		float v1 = sprite.getV((span - bounds.bottom()) * invSpan);
+		int normalZ = back ? 1 : -1;
+		vertex(out, pose, a, bounds.top(), z, u0, v0, normalZ, light, overlay);
+		vertex(out, pose, a, bounds.bottom(), z, u0, v1, normalZ, light, overlay);
+		vertex(out, pose, b, bounds.bottom(), z, u1, v1, normalZ, light, overlay);
+		vertex(out, pose, b, bounds.top(), z, u1, v0, normalZ, light, overlay);
 	}
 
 	private static int lightAt(Level level, BlockPos anchor, int x, int y) {

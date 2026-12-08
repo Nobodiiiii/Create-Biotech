@@ -89,6 +89,8 @@
     "client.FactoryPanelConnectionHandlerMixin",
     "client.FlapStuffsMixin",
     "client.FluidTankRendererMixin",
+    "client.FrogStomachLightSectionStorageMixin",
+    "client.FrogStomachSkyLightStorageMixin",
     "client.FunnelRendererMixin",
     "client.FunnelVisualMixin",
     "client.GoggleOverlayRendererMixin",

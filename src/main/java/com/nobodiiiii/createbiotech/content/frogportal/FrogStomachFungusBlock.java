@@ -133,10 +133,10 @@ public class FrogStomachFungusBlock extends Block implements BonemealableBlock {
 	public static boolean grow(ServerLevel level, RandomSource random, BlockPos origin,
 		Direction growthDirection) {
 		long spaceIndex = level.dimension().equals(FrogStomachDimensions.FROG_STOMACH)
-			? FrogStomachSpace.spaceIndexAt(origin)
+			? FrogStomachSpace.spaceIndexAt(level, origin)
 			: -1L;
 		return grow(level, random, origin, growthDirection, FrogStomachFungusGeometry.create(random.nextLong()),
-			pos -> spaceIndex < 0 || !FrogStomachSpace.isPortalApproachProtected(spaceIndex, pos));
+			pos -> spaceIndex < 0 || !FrogStomachSpace.isPortalApproachProtected(level, spaceIndex, pos));
 	}
 
 	static boolean grow(ServerLevel level, RandomSource random, BlockPos origin,

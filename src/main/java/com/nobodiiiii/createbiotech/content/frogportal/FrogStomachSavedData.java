@@ -16,6 +16,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.Vec3;
@@ -37,6 +38,8 @@ public class FrogStomachSavedData extends SavedData {
 	private long nextIndex = 0L;
 	private final Map<ReturnKey, Location> returnPoints = new HashMap<>();
 	private final Map<Long, FrogLocation> frogLocations = new HashMap<>();
+	private final Map<Long, FrogStomachRoom> rooms = new HashMap<>();
+	private final Map<Long, Long> roomByChunk = new HashMap<>();
 
 	public static FrogStomachSavedData get(MinecraftServer server) {
 		return server.overworld()
@@ -46,9 +49,31 @@ public class FrogStomachSavedData extends SavedData {
 
 	/** Allocate and return the next free space index. */
 	public long allocateSpace() {
-		long index = nextIndex++;
+		long index = Math.max(nextIndex, FrogStomachSpace.FIRST_SPACED_INDEX);
+		nextIndex = index + 1;
 		setDirty();
 		return index;
+	}
+
+	@Nullable
+	public FrogStomachRoom getRoom(long index) {
+		return rooms.get(index);
+	}
+
+	public long roomInChunk(ChunkPos chunk) {
+		return roomByChunk.getOrDefault(chunk.toLong(), -1L);
+	}
+
+	void setRoom(long index, FrogStomachRoom room) {
+		FrogStomachRoom previous = rooms.put(index, room);
+		if (room.equals(previous))
+			return;
+		if (previous != null)
+			ChunkPos.rangeClosed(previous.firstChunk(), previous.lastChunk())
+				.forEach(chunk -> roomByChunk.remove(chunk.toLong(), index));
+		ChunkPos.rangeClosed(room.firstChunk(), room.lastChunk())
+			.forEach(chunk -> roomByChunk.put(chunk.toLong(), index));
+		setDirty();
 	}
 
 	public void setReturn(UUID uuid, long spaceIndex, ResourceKey<Level> dimension, Vec3 pos) {
@@ -108,6 +133,18 @@ public class FrogStomachSavedData extends SavedData {
 			frogs.add(frogTag);
 		}
 		tag.put("FrogLocations", frogs);
+		ListTag roomTags = new ListTag();
+		rooms.forEach((index, room) -> {
+			CompoundTag roomTag = new CompoundTag();
+			roomTag.putLong("SpaceIndex", index);
+			roomTag.putLong("Origin", room.origin().asLong());
+			roomTag.putInt("Width", room.width());
+			roomTag.putInt("Height", room.height());
+			roomTag.putBoolean("Factory", room.factory());
+			roomTag.putInt("LightingVersion", room.lightingVersion());
+			roomTags.add(roomTag);
+		});
+		tag.put("Rooms", roomTags);
 		return tag;
 	}
 
@@ -148,6 +185,17 @@ public class FrogStomachSavedData extends SavedData {
 							: null));
 			} catch (IllegalArgumentException ignored) {}
 		}
+		for (Tag rawRoom : tag.getList("Rooms", Tag.TAG_COMPOUND)) {
+			CompoundTag room = (CompoundTag) rawRoom;
+			if (!room.contains("SpaceIndex", Tag.TAG_LONG) || !room.contains("Origin", Tag.TAG_LONG)
+				|| !room.contains("Factory", Tag.TAG_BYTE))
+				continue;
+			try {
+				data.setRoom(room.getLong("SpaceIndex"), new FrogStomachRoom(BlockPos.of(room.getLong("Origin")),
+					room.getInt("Width"), room.getInt("Height"), room.getBoolean("Factory"), room.getInt("LightingVersion")));
+			} catch (IllegalArgumentException ignored) {}
+		}
+		data.setDirty(false);
 		return data;
 	}
 

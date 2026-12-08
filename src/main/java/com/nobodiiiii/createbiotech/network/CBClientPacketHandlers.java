@@ -5,6 +5,7 @@ import com.nobodiiiii.createbiotech.content.surgery.stats.BionicStatsPacket;
 import com.nobodiiiii.createbiotech.client.BionicTraitDonorIndex;
 import com.nobodiiiii.createbiotech.client.BionicTraitClientRules;
 import com.nobodiiiii.createbiotech.client.FrogStomachWallModel;
+import com.nobodiiiii.createbiotech.client.FrogStomachClientLighting;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket;
 import com.nobodiiiii.createbiotech.entity.ai.BionicHeadDataPacket;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTraitDonorsPacket;
@@ -17,6 +18,7 @@ import com.nobodiiiii.createbiotech.content.endermanstockkeeper.GaugeCraftPrevie
 import com.nobodiiiii.createbiotech.content.endermanstockkeeper.GaugeCraftJobsPacket;
 import com.nobodiiiii.createbiotech.content.endermanstockkeeper.GaugeCraftTreePacket;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachCasingPacket;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachLightingPacket;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogEatPacket;
 import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltEntityAnimationPacket;
 import com.nobodiiiii.createbiotech.content.shulkerpackager.ShulkerPackagerPlacementPacket;
@@ -56,6 +58,9 @@ final class CBClientPacketHandlers {
 		} else if (packet instanceof FrogStomachCasingPacket frogStomachCasing) {
 			if (player != null && player.level() instanceof ClientLevel level)
 				FrogStomachWallModel.update(level, frogStomachCasing);
+		} else if (packet instanceof FrogStomachLightingPacket lighting) {
+			if (player != null && player.level() instanceof ClientLevel level)
+				FrogStomachClientLighting.update(level, lighting);
 		} else if (packet instanceof SonicDogCannonFirePacket sonicDogCannonFire) {
 			sonicDogCannonFire.handle(player);
 		} else if (packet instanceof SonicDogCannonChargeSoundPacket sonicDogCannonChargeSound) {

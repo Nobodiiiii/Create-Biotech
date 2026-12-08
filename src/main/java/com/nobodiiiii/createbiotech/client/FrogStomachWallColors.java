@@ -14,6 +14,7 @@ import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSpace;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
@@ -78,20 +79,30 @@ final class FrogStomachWallColors {
 
 		// Section mesh builders pass a render-region view, which has no public dimension key.
 		Level level = view instanceof Level actualLevel ? actualLevel : Minecraft.getInstance().level;
-		if (level == null || !level.dimension().equals(FrogStomachDimensions.FROG_STOMACH)
-			|| !CBConfigs.SERVER_SPEC.isLoaded())
+		if (!(level instanceof ClientLevel clientLevel) || !level.dimension().equals(FrogStomachDimensions.FROG_STOMACH))
 			return colors.fallback();
 
 		int width;
 		int height;
-		try {
-			width = FrogStomachSpace.width();
-			height = FrogStomachSpace.height();
-		} catch (IllegalStateException unloadedConfig) {
-			// The server config can unload while a background mesh is still being built.
-			return colors.fallback();
+		BlockPos local;
+		FrogStomachClientLighting lighting = FrogStomachClientLighting.forLevel(clientLevel);
+		var room = lighting == null ? null : lighting.roomAt(pos);
+		if (room != null) {
+			width = room.width();
+			height = room.height();
+			local = pos.subtract(room.origin());
+		} else {
+			if (!CBConfigs.SERVER_SPEC.isLoaded())
+				return colors.fallback();
+			try {
+				width = FrogStomachSpace.width();
+				height = FrogStomachSpace.height();
+			} catch (IllegalStateException unloadedConfig) {
+				// The server config can unload while a background mesh is still being built.
+				return colors.fallback();
+			}
+			local = FrogStomachSpace.localPos(pos, width, height);
 		}
-		BlockPos local = FrogStomachSpace.localPos(pos, width, height);
 		if (local == null)
 			return colors.fallback();
 

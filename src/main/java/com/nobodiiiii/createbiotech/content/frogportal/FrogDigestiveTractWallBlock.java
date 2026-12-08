@@ -208,7 +208,7 @@ public class FrogDigestiveTractWallBlock extends Block {
 			};
 		}
 
-		private Part mirror() {
+		Part mirror() {
 			return switch (this) {
 				case LEFT -> RIGHT;
 				case RIGHT -> LEFT;

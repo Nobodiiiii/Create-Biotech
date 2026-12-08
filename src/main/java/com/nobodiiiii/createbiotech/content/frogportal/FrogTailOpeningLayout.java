@@ -32,11 +32,11 @@ final class FrogTailOpeningLayout {
 		new MovingFrame(3, 1, 1, 0, Part.LEFT),
 		new MovingFrame(3, 2, 1, 0, Part.LEFT));
 
-	static final List<PlainFrame> PLAIN_FRAME = List.of(
-		new PlainFrame(0, -1, Part.PLAIN_BOTTOM), new PlainFrame(3, -1, Part.PLAIN_BOTTOM),
-		new PlainFrame(0, 4, Part.PLAIN_TOP), new PlainFrame(3, 4, Part.PLAIN_TOP),
-		new PlainFrame(-1, 0, Part.PLAIN_RIGHT), new PlainFrame(-1, 3, Part.PLAIN_RIGHT),
-		new PlainFrame(4, 0, Part.PLAIN_LEFT), new PlainFrame(4, 3, Part.PLAIN_LEFT));
+	static final List<GrowingFrame> GROWING_FRAME = List.of(
+		new GrowingFrame(0, -1, Part.PLAIN_BOTTOM), new GrowingFrame(3, -1, Part.PLAIN_BOTTOM),
+		new GrowingFrame(0, 4, Part.PLAIN_TOP), new GrowingFrame(3, 4, Part.PLAIN_TOP),
+		new GrowingFrame(-1, 0, Part.RIGHT), new GrowingFrame(-1, 3, Part.RIGHT),
+		new GrowingFrame(4, 0, Part.LEFT), new GrowingFrame(4, 3, Part.LEFT));
 
 	private FrogTailOpeningLayout() {}
 
@@ -71,6 +71,10 @@ final class FrogTailOpeningLayout {
 			.setValue(FrogDigestiveTractWallBlock.HAS_SLIME, filled && part.hasSocket());
 	}
 
+	static BlockState openFrameState(Part part, Direction facing) {
+		return frameState(facing == Direction.SOUTH ? part.mirror() : part, facing, true);
+	}
+
 	static BlockState valveState(boolean positiveX, boolean upper) {
 		return CBBlocks.FROG_DIGESTIVE_TRACT_VALVE.get().defaultBlockState()
 			.setValue(FrogDigestiveTractBehaviour.AXIS, Direction.Axis.X)
@@ -94,7 +98,7 @@ final class FrogTailOpeningLayout {
 		}
 	}
 
-	record PlainFrame(int x, int y, Part part) {
+	record GrowingFrame(int x, int y, Part part) {
 		BlockPos destination(BlockPos anchor) {
 			return anchor.offset(x, y, 0);
 		}

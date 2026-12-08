@@ -27,6 +27,7 @@ import com.nobodiiiii.createbiotech.content.endermanstockkeeper.GaugeCraftTreePa
 import com.nobodiiiii.createbiotech.content.endermanstockkeeper.GaugeCraftTreeRequestPacket;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogEatPacket;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachCasingPacket;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachLightingPacket;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastBalloonMagnetTargetPacket;
 import com.nobodiiiii.createbiotech.content.honeycombgauge.HoneycombGaugeRecipePlacementPacket;
 import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltEntityAnimationPacket;
@@ -81,7 +82,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 public final class CBPackets {
 
-	private static final String NETWORK_VERSION = "72";
+	private static final String NETWORK_VERSION = "73";
 	private static final List<ServerRegistration<?>> SERVERBOUND = new ArrayList<>();
 	private static final List<ClientRegistration<?>> CLIENTBOUND = new ArrayList<>();
 	private static final Map<Class<?>, Integer> SERVERBOUND_IDS = new HashMap<>();
@@ -213,6 +214,7 @@ public final class CBPackets {
 		registerClient(ComputerProgramPacket.ProgramUpdate.class, ComputerProgramPacket.ProgramUpdate::new,
 			ComputerProgramPacket.ProgramUpdate::write);
 		registerClient(FrogStomachCasingPacket.class, FrogStomachCasingPacket::new, FrogStomachCasingPacket::write);
+		registerClient(FrogStomachLightingPacket.class, FrogStomachLightingPacket::new, FrogStomachLightingPacket::write);
 
 		CatnipPacketRegistry registry = new CatnipPacketRegistry(CreateBiotech.MOD_ID, NETWORK_VERSION);
 		registry.registerPacket(new CatnipPacketRegistry.PacketType<>(
