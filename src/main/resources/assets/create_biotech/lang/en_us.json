@@ -121,8 +121,6 @@
   "block.create_biotech.frog_stomach_fungus_cap.tooltip.summary": "A cap formed from _elastic fibers_",
   "block.create_biotech.frog_stomach_fungus_cap.tooltip.condition1": "When Part of a Contraption",
   "block.create_biotech.frog_stomach_fungus_cap.tooltip.behaviour1": "_Flings_ creatures it hits",
-  "block.create_biotech.frog_stomach_fungus_cap.tooltip.condition2": "When Landed On",
-  "block.create_biotech.frog_stomach_fungus_cap.tooltip.behaviour2": "Prevents _fall damage_. Entities _bounce_ at half the speed of a Slime Block. Sneaking cancels the bounce",
   "block.create_biotech.frog_stomach_secretion": "Frog Stomach Secretion",
   "block.create_biotech.frog_stomach_secretion.tooltip.summary": "Slimy and sticky. _Blocks_ creatures, but lets dropped items _pass through_",
   "block.create_biotech.frog_stomach_secretion.tooltip.condition1": "When a Nearby Slime Dies",

@@ -121,8 +121,6 @@
   "block.create_biotech.frog_stomach_fungus_cap.tooltip.summary": "_弹性纤维_形成的伞盖",
   "block.create_biotech.frog_stomach_fungus_cap.tooltip.condition1": "作为动态结构的一部分时",
   "block.create_biotech.frog_stomach_fungus_cap.tooltip.behaviour1": "_弹飞_撞到的生物",
-  "block.create_biotech.frog_stomach_fungus_cap.tooltip.condition2": "落到伞盖上时",
-  "block.create_biotech.frog_stomach_fungus_cap.tooltip.behaviour2": "免除_摔落伤害_。以黏液块一半的速度_反弹_，潜行可取消反弹",
   "block.create_biotech.frog_stomach_secretion": "青蛙胃袋分泌物",
   "block.create_biotech.frog_stomach_secretion.tooltip.summary": "黏糊糊的。会_阻挡_生物，但允许掉落物_透过_",
   "block.create_biotech.frog_stomach_secretion.tooltip.condition1": "附近史莱姆死亡时",
