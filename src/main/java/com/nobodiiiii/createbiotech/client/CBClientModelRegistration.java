@@ -132,6 +132,7 @@ final class CBClientModelRegistration {
 	}
 
 	static void modifyBakedModels(ModelEvent.ModifyBakingResult event) {
+		FrogStemDuctModel.register(event);
 		var models = event.getModels();
 		TextureAtlasSprite wheelParticle = event.getTextureGetter().apply(new Material(
 			InventoryMenu.BLOCK_ATLAS, ResourceLocation.withDefaultNamespace("block/oak_planks")));

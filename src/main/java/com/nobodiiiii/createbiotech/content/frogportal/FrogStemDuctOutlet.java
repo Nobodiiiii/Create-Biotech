@@ -111,14 +111,15 @@ final class FrogStemDuctOutlet implements IAirCurrentSource {
 		}
 
 		void tickOutlet(Level level) {
+			// Compatibility hooks can initialize airflow state in AirCurrent.tick().
+			super.tick();
+
 			// The stock particle factory looks for a block entity at the outlet position.
 			if (level.isClientSide && level.random.nextFloat() < AllConfigs.client().fanParticleDensity.get()) {
 				float offset = pushing ? 0.5f : maxDistance + 0.5f;
 				Vec3 spawn = Vec3.atCenterOf(pos).add(Vec3.atLowerCornerOf(side.getNormal()).scale(offset));
 				level.addParticle(particle, spawn.x, spawn.y, spawn.z, 0, 0, 0);
 			}
-			tickAffectedEntities(level);
-			tickAffectedHandlers();
 		}
 	}
 }

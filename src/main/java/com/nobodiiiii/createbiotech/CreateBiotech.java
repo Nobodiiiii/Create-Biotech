@@ -8,6 +8,7 @@ import com.nobodiiiii.createbiotech.content.shulkerpackager.ShulkerPackagerArmIn
 import com.nobodiiiii.createbiotech.content.bufferpad.BufferPadMovementBehaviour;
 import com.nobodiiiii.createbiotech.content.experience.ExperienceOpenPipeEffectHandler;
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultCompat;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStemDuctBehaviour;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSecretionSpreading;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSlimeSpawning;
 import com.nobodiiiii.createbiotech.content.giantfrog.FrogPackageContentsReloadListener;
@@ -129,6 +130,7 @@ public class CreateBiotech {
 			CBDisplayTargets.register();
 			ExperienceOpenPipeEffectHandler.register();
 			ExplosionProofItemVaultCompat.register();
+			FrogStemDuctBehaviour.registerPropulsion();
 			BlockStressValues.IMPACTS.register(CBBlocks.EXPERIENCE_PUMP.get(), () -> 4.0d);
 			BlockStressValues.IMPACTS.register(CBBlocks.POWERED_CAPTURE_NET.get(),
 				() -> BlockStressValues.getImpact(AllBlocks.MECHANICAL_ARM.get()));

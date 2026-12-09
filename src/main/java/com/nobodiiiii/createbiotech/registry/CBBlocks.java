@@ -29,6 +29,7 @@ import com.nobodiiiii.createbiotech.content.frogportal.FrogPortalCasingBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractValveBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractWallBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachFungusBlock;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachFungusStemBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachFoldBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSecretionBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachMucosaBlock;
@@ -463,9 +464,9 @@ public class CBBlocks {
 		BLOCKS.register("frog_stomach_fungus",
 			() -> new FrogStomachFungusBlock(Block.Properties.ofFullCopy(Blocks.CRIMSON_FUNGUS)));
 
-	public static final DeferredHolder<Block, RotatedPillarBlock> FROG_STOMACH_FUNGUS_STEM =
+	public static final DeferredHolder<Block, FrogStomachFungusStemBlock> FROG_STOMACH_FUNGUS_STEM =
 		BLOCKS.register("frog_stomach_fungus_stem",
-			() -> new RotatedPillarBlock(Block.Properties.ofFullCopy(Blocks.CRIMSON_STEM)
+			() -> new FrogStomachFungusStemBlock(Block.Properties.ofFullCopy(Blocks.CRIMSON_STEM)
 				.strength(0.2f)));
 
 	public static final DeferredHolder<Block, RotatedPillarBlock> FROG_STOMACH_FUNGUS_CAP =

@@ -26,7 +26,7 @@ import net.minecraft.util.FastColor;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.Level;
 
-public final class FrogStomachWallColors {
+final class FrogStomachWallColors {
 
 	private static final Logger LOGGER = LogUtils.getLogger();
 	private static final int TEXTURE_SIZE = 48;
@@ -82,11 +82,6 @@ public final class FrogStomachWallColors {
 	static int color(GiantFrogVariant variant) {
 		Palette palette = palettes.get(variant);
 		return palette == null ? variant.fallbackColor() : palette.fallback();
-	}
-
-	public static int portalParticleColor(ClientLevel level, BlockPos pos) {
-		FrogStomachRoom room = roomAt(level, pos);
-		return room == null ? 0xFF8FCCA4 : color(room.variant());
 	}
 
 	static int blockColor(@Nullable BlockAndTintGetter view, @Nullable BlockPos pos, int tintIndex) {
