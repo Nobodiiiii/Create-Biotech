@@ -18,7 +18,7 @@
 | 加载器 | NeoForge 21.1.234（范围 `[21.1.219,)`，通过 `net.neoforged.moddev`） |
 | Java | 21 |
 | 模组 id / 版本 | `create_biotech` / 见 [gradle.properties](gradle.properties) |
-| 硬依赖 | Create 6.0.10（`[6.0.10,6.0.12)`）、Ponderer Lib 0.1.1（CurseForge 外置，Modrinth 内嵌）；Registrate、Flywheel、Ponder 由 Create 提供；`sable-companion` 通过 JarJar 内嵌 |
+| 硬依赖 | Create 6.0.10（`[6.0.10,6.0.12)`）、Ponderer Lib 0.1.3（CurseForge 外置，Modrinth 内嵌）；Registrate、Flywheel、Ponder 由 Create 提供；`sable-companion` 通过 JarJar 内嵌 |
 | 软依赖 | JEI、Jade、KubeJS、Sable（另含可选 Alternate Current 红石兼容） |
 | Mixin 配置 | [create_biotech.mixins.json](src/main/resources/create_biotech.mixins.json)、[create_biotech_sable.mixins.json](src/main/resources/create_biotech_sable.mixins.json)、[create_biotech_alternate_current.mixins.json](src/main/resources/create_biotech_alternate_current.mixins.json) |
 | 映射表 | Parchment 2024.11.17 |

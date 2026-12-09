@@ -8,7 +8,7 @@
 
 | 用途 | 版本 | Maven 坐标 |
 | --- | --- | --- |
-| 编译、开发运行及 Modrinth 内嵌 Lib | 0.1.1，NeoForge 1.21.1 | `maven.modrinth:voXQB5Hr:zGf6mIsf` |
+| 编译、开发运行及 Modrinth 内嵌 Lib | 0.1.3，NeoForge 1.21.1 | `maven.modrinth:voXQB5Hr:1uB9uSO8` |
 | 开发运行编辑器 | 1.12.0，NeoForge 1.21.1 | `maven.modrinth:the-ponderer:8UWz9exc` |
 
 Lib 和编辑器属于同一个 Modrinth 项目，必须使用不同的模块别名，避免 Gradle 的同模块版本冲突处理替换掉其中一个。版本 ID 固定具体加载器文件，不依赖同名版本在不同加载器之间的选择顺序。更新依赖时同时更新可读版本号、坐标和 Lib 的兼容范围。
@@ -24,7 +24,7 @@ Lib 和编辑器属于同一个 Modrinth 项目，必须使用不同的模块别
 | `build/release/curseforge/create_biotech-<mc>-<version>.jar` | 外置，玩家单独安装 Ponderer Lib | Create 与 `ponderer-lib`（项目 ID `1808352`）为 requiredDependency |
 | `build/release/modrinth/create_biotech-<mc>-<version>.jar` | 通过 NeoForge JarJar 内嵌 | Create 必需，具体 Lib 版本标为 embedded |
 
-普通 `build/libs/create_biotech-<mc>-<version>.jar` 仍要求外置 Lib，用于开发和快速启动。Lib 的模组 ID 始终为 `pondererlib`，宿主元数据保留必需依赖，内嵌时由加载器满足。Modrinth 分发保留基础 JAR 的全部内容和原有 JarJar 依赖，增加独立的 Lib JAR，不合并 Lib 的类。内嵌记录使用其自有 Maven 身份 `com.nododiiiii:RuntimeNeoForge`、语义版本 `0.1.1` 和兼容范围 `[0.1.1,0.2.0)`，不把下载用的 Modrinth 版本 ID 当作库版本。Lib 自带的 Ponder/Flywheel 后备依赖保留原样；其 Ponder 身份已按参考项目与 Create 提供的新版协调。
+普通 `build/libs/create_biotech-<mc>-<version>.jar` 仍要求外置 Lib，用于开发和快速启动。Lib 的模组 ID 始终为 `pondererlib`，宿主元数据保留必需依赖，内嵌时由加载器满足。Modrinth 分发保留基础 JAR 的全部内容和原有 JarJar 依赖，增加独立的 Lib JAR，不合并 Lib 的类。内嵌记录使用其自有 Maven 身份 `com.nododiiiii:RuntimeNeoForge`、语义版本 `0.1.3` 和兼容范围 `[0.1.3,0.2.0)`，不把下载用的 Modrinth 版本 ID 当作库版本。Lib 自带的 Ponder/Flywheel 后备依赖保留原样；其 Ponder 身份已按参考项目与 Create 提供的新版协调。
 
 ## 本地仅测试
 

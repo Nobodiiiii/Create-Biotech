@@ -17,6 +17,7 @@
 - **青蛙胃袋环境与尾门**：新增青蛙胃袋生物群系与光照同步，重制地形、贴图及尾部瓣膜张开动画，移至独立的巨型青蛙创造标签分类，并补充相关方块的提示与堆肥支持。
 - **史莱姆套装伪装**：为史莱姆套装潜行伪装移动补充史莱姆跳跃动画。
 - **渲染与兼容**：优化吞噬者与拟态部件的半透明凝胶渲染和 Iris 阴影绘制顺序，放宽部分客户端 Mixin 注入要求。
+- Modrinth 发行包内置的 Ponderer Lib 升级至 0.1.3。
 
 ### 修复
 
@@ -38,6 +39,7 @@
 - Added the Frog Stomach biome and lighting synchronization, reworked stomach terrain, textures, and the tail-valve opening animation, moved giant-frog content into its own creative tab section, and added Shift tooltips and composting support.
 - Added slime hopping animations when moving while disguised in Slime Armor.
 - Improved translucent gel rendering for Devourers and mimic parts, adjusted Iris entity shadow ordering, and relaxed optional client mixin requirements.
+- Updated the Ponderer Lib bundled in the Modrinth release to 0.1.3.
 
 ### Fixes
 

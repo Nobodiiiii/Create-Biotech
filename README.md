@@ -18,7 +18,7 @@ This README is mainly for contributors and AI coding agents. If you want a playe
 | Loader | NeoForge 21.1.234 (range `[21.1.219,)`, via `net.neoforged.moddev`) |
 | Java | 21 |
 | Mod id / version | `create_biotech` / see [gradle.properties](gradle.properties) |
-| Hard deps | Create 6.0.10 (`[6.0.10,6.0.12)`), Ponderer Lib 0.1.1 (external on CurseForge, embedded on Modrinth); Registrate, Flywheel and Ponder supplied by Create; `sable-companion` embedded via JarJar |
+| Hard deps | Create 6.0.10 (`[6.0.10,6.0.12)`), Ponderer Lib 0.1.3 (external on CurseForge, embedded on Modrinth); Registrate, Flywheel and Ponder supplied by Create; `sable-companion` embedded via JarJar |
 | Soft deps | JEI, Jade, KubeJS, Sable (plus optional Alternate Current redstone compat) |
 | Mixin configs | [create_biotech.mixins.json](src/main/resources/create_biotech.mixins.json), [create_biotech_sable.mixins.json](src/main/resources/create_biotech_sable.mixins.json), [create_biotech_alternate_current.mixins.json](src/main/resources/create_biotech_alternate_current.mixins.json) |
 | Mappings | Parchment 2024.11.17 |
