@@ -36,9 +36,24 @@ public final class FrogDigestiveTractBehaviour {
 	}
 
 	static BlockState getStateForPlacement(BlockState defaultState, BlockPlaceContext context) {
-		Direction.Axis facingAxis = context.getHorizontalDirection().getAxis();
-		Direction.Axis portalAxis = facingAxis == Direction.Axis.Z ? Direction.Axis.X : Direction.Axis.Z;
-		return defaultState.setValue(AXIS, portalAxis);
+		if (!context.isSecondaryUseActive() && !context.replacingClickedOnBlock()) {
+			Direction face = context.getClickedFace();
+			BlockState clicked = context.getLevel().getBlockState(context.getClickedPos().relative(face.getOpposite()));
+			Direction.Axis plane = null;
+			if (clicked.getBlock() instanceof FrogDigestiveTractBlock)
+				plane = clicked.getValue(AXIS);
+			else if (clicked.getBlock() instanceof FrogDigestiveTractWallBlock)
+				plane = perpendicularHorizontalAxis(clicked.getValue(FrogDigestiveTractWallBlock.FACING).getAxis());
+			else if (clicked.getBlock() instanceof FrogDigestiveTractValveBlock)
+				plane = Direction.Axis.X;
+			if (plane != null && (face.getAxis().isVertical() || face.getAxis() == plane))
+				return defaultState.setValue(AXIS, plane);
+		}
+		return defaultState.setValue(AXIS, perpendicularHorizontalAxis(context.getHorizontalDirection().getAxis()));
+	}
+
+	private static Direction.Axis perpendicularHorizontalAxis(Direction.Axis axis) {
+		return axis == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X;
 	}
 
 	static void entityInside(Portal portal, BlockState state, Level level, BlockPos pos, Entity entity) {
@@ -69,8 +84,7 @@ public final class FrogDigestiveTractBehaviour {
 
 	static BlockState rotate(BlockState state, Rotation rot) {
 		return switch (rot) {
-			case COUNTERCLOCKWISE_90, CLOCKWISE_90 -> state.setValue(AXIS,
-				state.getValue(AXIS) == Direction.Axis.Z ? Direction.Axis.X : Direction.Axis.Z);
+			case COUNTERCLOCKWISE_90, CLOCKWISE_90 -> state.setValue(AXIS, perpendicularHorizontalAxis(state.getValue(AXIS)));
 			default -> state;
 		};
 	}

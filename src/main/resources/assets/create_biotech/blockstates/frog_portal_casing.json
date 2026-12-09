@@ -1,5 +1,8 @@
 {
   "variants": {
-    "": { "model": "create:block/andesite_casing" }
+    "material=casing": { "model": "create:block/andesite_casing" },
+    "material=mucosa": { "model": "create_biotech:block/frog_stomach_mucosa" },
+    "material=fold_x": { "model": "create_biotech:block/frog_stomach_fold", "x": 90, "y": 90 },
+    "material=fold_z": { "model": "create_biotech:block/frog_stomach_fold", "x": 90 }
   }
 }

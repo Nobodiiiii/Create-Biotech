@@ -14,13 +14,11 @@ import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 
 public final class GiantFrogItemRenderer extends MachineCreatureItemRenderer {
-	private static final int STEPS_PER_ROUND = 2;
-	private static final int ROUNDS = 4;
-	private static final float SCALE_PER_ROUND = 0.11f;
-	private static final float ITEM_SCALE_MULTIPLIER = 1.56f;
+	private static final int ASSEMBLY_STEPS = 8;
+	private static final float FINISHED_ITEM_SCALE = 1.9812f;
 
 	public GiantFrogItemRenderer() {
-		super(MachineCreatureModels.frog(), 0.83f);
+		super(MachineCreatureModels.frog(), FINISHED_ITEM_SCALE);
 	}
 
 	@Override
@@ -36,12 +34,16 @@ public final class GiantFrogItemRenderer extends MachineCreatureItemRenderer {
 
 	@Override
 	protected float scaleFor(ItemStack stack, ItemDisplayContext displayContext) {
-		int completedRounds = ROUNDS;
-		if (stack.is(CBItems.INCOMPLETE_GIANT_FROG.get())) {
-			SequencedAssembly assembly = stack.get(AllDataComponents.SEQUENCED_ASSEMBLY);
-			completedRounds = assembly == null ? 0 : Mth.clamp(assembly.step() / STEPS_PER_ROUND, 0, ROUNDS);
-		}
-		float scale = (super.scaleFor(stack, displayContext) + completedRounds * SCALE_PER_ROUND) * ITEM_SCALE_MULTIPLIER;
-		return displayContext == ItemDisplayContext.GUI ? scale : scale * 2;
+		float finishedScale = super.scaleFor(stack, displayContext);
+		if (displayContext != ItemDisplayContext.GUI)
+			finishedScale *= 2;
+		if (!stack.is(CBItems.INCOMPLETE_GIANT_FROG.get()))
+			return finishedScale;
+
+		// The frog first appears on step 1, after the box receives its first filling.
+		SequencedAssembly assembly = stack.get(AllDataComponents.SEQUENCED_ASSEMBLY);
+		int step = assembly == null ? 1 : Mth.clamp(assembly.step(), 1, ASSEMBLY_STEPS);
+		float growth = (step - 1f) / (ASSEMBLY_STEPS - 1);
+		return Mth.lerp(growth, 1.0f, finishedScale);
 	}
 }

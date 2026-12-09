@@ -14,6 +14,7 @@ import javax.annotation.Nullable;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSpace.PortalType;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachTerrain.Cell;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
+import com.nobodiiiii.createbiotech.registry.CBFluids;
 
 import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
@@ -51,6 +52,7 @@ final class FrogStomachEcology {
 	private final BlockState mucosa = CBBlocks.FROG_STOMACH_MUCOSA.get().defaultBlockState();
 	private final BlockState fold = CBBlocks.FROG_STOMACH_FOLD.get().defaultBlockState();
 	private final BlockState secretion = CBBlocks.FROG_STOMACH_SECRETION.get().defaultBlockState();
+	private final BlockState liquidLivingSlime = CBFluids.LIQUID_LIVING_SLIME_BLOCK.get().defaultBlockState();
 	private final BlockState fungus = CBBlocks.FROG_STOMACH_FUNGUS.get().defaultBlockState();
 	private final List<BlockPos> waterfallSources = new ArrayList<>();
 	private final Set<BlockPos> reservedMoundColumns = new HashSet<>();
@@ -394,7 +396,11 @@ final class FrogStomachEcology {
 		cells.forEach(pos -> set(pos, secretion));
 		if (embedCore && !enclosed.isEmpty()) {
 			BlockPos core = enclosed.remove(random.nextInt(enclosed.size()));
-			set(core, random.nextInt(4) != 0 ? froglight(random) : Blocks.SLIME_BLOCK.defaultBlockState());
+			set(core, switch (random.nextInt(4)) {
+				case 0 -> Blocks.SLIME_BLOCK.defaultBlockState();
+				case 1 -> liquidLivingSlime;
+				default -> froglight(random);
+			});
 		}
 		for (BlockPos pos : enclosed) {
 			int roll = random.nextInt(EMBEDDED_CONTENT_CHANCE);
@@ -402,6 +408,8 @@ final class FrogStomachEcology {
 				set(pos, froglight(random));
 			else if (roll == 1)
 				set(pos, Blocks.SLIME_BLOCK.defaultBlockState());
+			else if (roll == 2)
+				set(pos, liquidLivingSlime);
 		}
 	}
 

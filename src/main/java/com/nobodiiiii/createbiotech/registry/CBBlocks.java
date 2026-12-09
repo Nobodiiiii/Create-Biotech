@@ -29,6 +29,7 @@ import com.nobodiiiii.createbiotech.content.frogportal.FrogPortalCasingBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractValveBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractWallBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachFungusBlock;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachFungusCapBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachFungusStemBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachFoldBlock;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSecretionBlock;
@@ -76,7 +77,6 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.IronBarsBlock;
-import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.TransparentBlock;
 import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
@@ -469,9 +469,9 @@ public class CBBlocks {
 			() -> new FrogStomachFungusStemBlock(Block.Properties.ofFullCopy(Blocks.CRIMSON_STEM)
 				.strength(0.2f)));
 
-	public static final DeferredHolder<Block, RotatedPillarBlock> FROG_STOMACH_FUNGUS_CAP =
+	public static final DeferredHolder<Block, FrogStomachFungusCapBlock> FROG_STOMACH_FUNGUS_CAP =
 		BLOCKS.register("frog_stomach_fungus_cap",
-			() -> new RotatedPillarBlock(Block.Properties.ofFullCopy(Blocks.NETHER_WART_BLOCK)
+			() -> new FrogStomachFungusCapBlock(Block.Properties.ofFullCopy(Blocks.NETHER_WART_BLOCK)
 				.strength(0.2f)));
 
 	// Slime-like secretion that absorbs slime experience and spreads across supported surfaces.

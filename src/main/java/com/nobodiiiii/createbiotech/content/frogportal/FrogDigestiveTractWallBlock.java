@@ -11,6 +11,7 @@ import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -98,6 +99,13 @@ public class FrogDigestiveTractWallBlock extends Block {
 	}
 
 	@Override
+	public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
+		super.setPlacedBy(level, pos, state, placer, stack);
+		if (level instanceof ServerLevel server && state.getValue(HAS_SLIME))
+			FrogDigestiveTractFrame.tryFill(server, pos, state);
+	}
+
+	@Override
 	protected ItemInteractionResult useItemOn(ItemStack heldItem, BlockState state, Level level, BlockPos pos,
 		Player player, InteractionHand hand, BlockHitResult hit) {
 		if (!state.getValue(PART).hasSocket() || !heldItem.is(Items.SLIME_BALL) || state.getValue(HAS_SLIME))
@@ -107,12 +115,15 @@ public class FrogDigestiveTractWallBlock extends Block {
 
 		BlockState filledState = state.setValue(HAS_SLIME, true);
 		Block.pushEntitiesUp(state, filledState, level, pos);
-		level.setBlock(pos, filledState, Block.UPDATE_CLIENTS);
+		if (!level.setBlock(pos, filledState, Block.UPDATE_CLIENTS))
+			return ItemInteractionResult.FAIL;
 		level.updateNeighbourForOutputSignal(pos, this);
 		heldItem.consume(1, player);
 		level.playSound(null, pos, SoundEvents.SLIME_BLOCK_PLACE, SoundSource.BLOCKS, 1.0f, 1.0f);
-		if (level instanceof ServerLevel serverLevel)
+		if (level instanceof ServerLevel serverLevel) {
+			FrogDigestiveTractFrame.tryFill(serverLevel, pos, filledState);
 			FrogStomachSpace.tryActivatePortal(serverLevel, pos);
+		}
 		return ItemInteractionResult.CONSUME;
 	}
 

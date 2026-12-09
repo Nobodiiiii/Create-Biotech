@@ -72,7 +72,7 @@ public class FrogDigestiveTractBlockEntity extends SmartBlockEntity {
 		return output;
 	}
 
-	public void setBinding(long index, FrogStomachSpace.PortalType type) {
+	public void setBinding(long index, @Nullable FrogStomachSpace.PortalType type) {
 		spaceIndex = index;
 		portalType = type;
 		setChanged();

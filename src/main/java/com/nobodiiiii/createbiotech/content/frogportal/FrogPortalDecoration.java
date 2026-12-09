@@ -2,6 +2,8 @@ package com.nobodiiiii.createbiotech.content.frogportal;
 
 import java.util.function.BiConsumer;
 
+import com.nobodiiiii.createbiotech.content.frogportal.FrogPortalCasingBlock.Material;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSpace.PortalType;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
 
 import net.minecraft.core.BlockPos;
@@ -9,7 +11,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.PipeBlock;
-import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** Portal-relative geometry of the entrance platform and descending exit stairs. */
@@ -22,40 +23,27 @@ final class FrogPortalDecoration {
 
 	private FrogPortalDecoration() {}
 
-	static void installCased(ServerLevel level, BlockPos anchor, Direction inward, boolean tail, boolean replaceOrganic) {
-		visitApproach(anchor, inward, tail, (pos, state) -> {
+	static void install(ServerLevel level, BlockPos anchor, Direction inward, PortalType type, boolean cased) {
+		boolean tail = type == PortalType.TAIL;
+		visitApproach(anchor, inward, tail, (pos, casedState) -> {
+			BlockState desired = cased ? casedState : CBBlocks.FROG_PORTAL_CASING.get().defaultBlockState()
+				.setValue(FrogPortalCasingBlock.MATERIAL, organicMaterial(casedState, tail));
 			BlockState existing = level.getBlockState(pos);
-			if (existing.isAir() || isCasedDecoration(existing) || replaceOrganic && existing == organicState(state, tail))
-				level.setBlock(pos, state, PLACE_FLAGS);
+			if (existing != desired && (existing.isAir() || isDecoration(existing)))
+				level.setBlock(pos, desired, PLACE_FLAGS);
 		});
 	}
 
-	static void installOrganic(ServerLevel level, BlockPos anchor, Direction inward, boolean tail) {
-		visitApproach(anchor, inward, tail, (pos, state) -> {
-			BlockState existing = level.getBlockState(pos);
-			if (existing.isAir() || isCasedDecoration(existing))
-				level.setBlock(pos, organicState(state, tail), PLACE_FLAGS);
-		});
-	}
-
-	static void removeCased(ServerLevel level, BlockPos anchor, Direction inward, boolean tail) {
-		visitApproach(anchor, inward, tail, (pos, ignored) -> {
-			if (isCasedDecoration(level.getBlockState(pos)))
-				level.removeBlock(pos, false);
-		});
-	}
-
-	static boolean isCasedDecoration(BlockState state) {
+	static boolean isDecoration(BlockState state) {
 		return state.is(CBBlocks.FROG_PORTAL_CASING.get()) || state.is(CBBlocks.FROG_PORTAL_BARS.get());
 	}
 
-	private static BlockState organicState(BlockState state, boolean tail) {
+	private static Material organicMaterial(BlockState state, boolean tail) {
 		if (state.is(CBBlocks.FROG_PORTAL_CASING.get()))
-			return CBBlocks.FROG_STOMACH_MUCOSA.get().defaultBlockState();
+			return Material.MUCOSA;
 		// The entrance's front rail runs across X. The sides and stair rails run along Z.
 		boolean across = !tail && (state.getValue(PipeBlock.EAST) || state.getValue(PipeBlock.WEST));
-		return CBBlocks.FROG_STOMACH_FOLD.get().defaultBlockState()
-			.setValue(RotatedPillarBlock.AXIS, across ? Direction.Axis.X : Direction.Axis.Z);
+		return across ? Material.FOLD_X : Material.FOLD_Z;
 	}
 
 	private static void visitApproach(BlockPos anchor, Direction inward, boolean tail,

@@ -35,6 +35,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -144,8 +145,6 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			be.tickMouthBeltPassengers(serverLevel, pos, state);
 			return;
 		}
-		// Return an item buffered by an ordinary frog in an older save.
-		be.dropBeltTransferItem();
 		be.tickHunting(serverLevel, pos, state);
 	}
 
@@ -350,15 +349,13 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			spaceIndex = data.allocateSpace();
 			BlockState state = getBlockState();
 			FrogStomachSpace.createRoom(frogLevel, spaceIndex, GiantFrogBlock.isFactory(state),
-				state.getValue(GiantFrogBlock.VARIANT));
+				state.getValue(GiantFrogBlock.VARIANT), casing != null);
 			hasSpace = true;
 			setChanged();
 		} else {
 			FrogStomachRoom room = data.getRoom(spaceIndex);
-			if (room == null)
+			if (room == null || !FrogStomachSpace.hasBoundMouth(frogLevel, spaceIndex, room))
 				return -1L;
-			if (!FrogStomachSpace.isBuilt(frogLevel, room))
-				FrogStomachSpace.repairRoom(frogLevel, spaceIndex, room);
 		}
 		recordFrogLocation(server);
 		return spaceIndex;
@@ -380,13 +377,23 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	public void setCasing(@Nullable Block casing) {
 		if (this.casing == casing)
 			return;
+		boolean casingToggled = (this.casing == null) != (casing == null);
 		this.casing = casing;
-		if (level instanceof ServerLevel serverLevel)
-			recordFrogLocation(serverLevel.getServer());
+		if (level instanceof ServerLevel serverLevel) {
+			MinecraftServer server = serverLevel.getServer();
+			if (hasSpace && casingToggled) {
+				ServerLevel stomach = server.getLevel(FrogStomachDimensions.FROG_STOMACH);
+				if (stomach != null)
+					FrogStomachSpace.syncCasedPortals(stomach, spaceIndex, casing != null);
+			}
+			recordFrogLocation(server);
+		}
 		notifyUpdate();
 	}
 
 	public void setSpaceIndex(long index) {
+		if (index < 0)
+			return;
 		spaceIndex = index;
 		hasSpace = true;
 		setChanged();
@@ -404,13 +411,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		ResourceLocation casingId = casing == null ? null : BuiltInRegistries.BLOCK.getKey(casing);
 		ResourceLocation previousCasing = data.getCasing(spaceIndex);
 		data.setFrogLocation(spaceIndex, serverLevel.dimension(), worldPosition, getFacing(getBlockState()), casingId);
-		boolean casingChanged = !Objects.equals(previousCasing, casingId);
-		if (casingChanged || !frogLocationRecorded && casingId != null) {
-			ServerLevel stomach = server.getLevel(FrogStomachDimensions.FROG_STOMACH);
-			if (stomach != null)
-				FrogStomachSpace.syncCasedPortals(stomach, spaceIndex, previousCasing == null && casingId != null);
-		}
-		if (casingChanged)
+		if (!Objects.equals(previousCasing, casingId))
 			FrogStomachCasingPacket.broadcast(server, spaceIndex, casingId);
 		frogLocationRecorded = true;
 	}
@@ -512,11 +513,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			return;
 
 		ItemStack transferred = beltTransferItem.stack.copy();
-		BlockState state = getBlockState();
-		Vec3 dropPos = GiantFrogBlock.isFactory(state)
-			? getBeltTransferPosition(1.0f).add(Vec3.atLowerCornerOf(worldPosition))
-			: Vec3.atBottomCenterOf(GiantFrogBlock.getMouthExitPos(worldPosition, getFacing(state)))
-				.add(0.0d, BELT_ITEM_Y, 0.0d);
+		Vec3 dropPos = getBeltTransferPosition(1.0f).add(Vec3.atLowerCornerOf(worldPosition));
 		clearBeltTransfer();
 		dropItemAtBeltTransfer(transferred, dropPos);
 		setChanged();
@@ -713,7 +710,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		tag.putLong("SpaceIndex", spaceIndex);
 		if (casing != null)
 			tag.putString("Casing", BuiltInRegistries.BLOCK.getKey(casing).toString());
-		if (hasActiveBeltTransfer()) {
+		if (GiantFrogBlock.isFactory(getBlockState()) && hasActiveBeltTransfer()) {
 			tag.put("BeltTransferItem", beltTransferItem.serializeNBT(registries));
 			tag.putInt("BeltTransferAge", beltTransferAge);
 			tag.putFloat("BeltTransferDuration", beltTransferDuration);
@@ -725,15 +722,15 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		super.read(tag, registries, clientPacket);
 		if (!GiantFrogBlock.isMain(getBlockState()))
 			return;
-		hasSpace = tag.getBoolean("HasSpace");
-		spaceIndex = tag.getLong("SpaceIndex");
-		ResourceLocation casingId = tag.contains("Casing") ? ResourceLocation.tryParse(tag.getString("Casing")) : null;
-		casing = casingId == null || !GiantFrogBlock.isFactory(getBlockState())
-			? null
-			: BuiltInRegistries.BLOCK.getOptional(casingId).orElse(null);
+		spaceIndex = tag.contains("SpaceIndex", Tag.TAG_LONG) ? tag.getLong("SpaceIndex") : -1L;
+		hasSpace = tag.getBoolean("HasSpace") && spaceIndex >= 0;
+		boolean factory = GiantFrogBlock.isFactory(getBlockState());
+		ResourceLocation casingId = factory && tag.contains("Casing", Tag.TAG_STRING)
+			? ResourceLocation.tryParse(tag.getString("Casing")) : null;
+		casing = casingId == null ? null : BuiltInRegistries.BLOCK.getOptional(casingId).orElse(null);
 		frogLocationRecorded = false;
 		beltTransferRoomReady = false;
-		if (tag.contains("BeltTransferItem")) {
+		if (factory && tag.contains("BeltTransferItem", Tag.TAG_COMPOUND)) {
 			beltTransferItem = TransportedItemStack.read(tag.getCompound("BeltTransferItem"), registries);
 			beltTransferAge = tag.getInt("BeltTransferAge");
 			previousBeltTransferAge = beltTransferAge;

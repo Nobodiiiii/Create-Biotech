@@ -1,22 +1,17 @@
 package com.nobodiiiii.createbiotech.content.frogportal;
 
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.PriorityQueue;
-import java.util.Set;
-import java.util.function.Function;
-import java.util.function.Predicate;
+import java.util.Objects;
 
 import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
-import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStemDuctNetwork.Flow;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStemDuctNetwork.Intake;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStemDuctNetwork.Port;
 import com.simibubi.create.AllBlockEntityTypes;
 import com.simibubi.create.api.event.BlockEntityBehaviourEvent;
 import com.simibubi.create.content.kinetics.fan.AirCurrent;
@@ -26,11 +21,9 @@ import com.simibubi.create.content.kinetics.fan.processing.FanProcessingType;
 import com.simibubi.create.foundation.blockEntity.behaviour.BehaviourType;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 
-import dev.ryanhcode.sable.companion.SubLevelAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -44,16 +37,15 @@ public final class FrogStemDuctBehaviour extends BlockEntityBehaviour {
 	private static final BehaviourType<FrogStemDuctBehaviour> TYPE = new BehaviourType<>();
 	private static final int INLET_CHECK_INTERVAL = 6;
 	private static final int DUCT_RECHECK_INTERVAL = 10;
-	private static final int ENTITY_SEARCH_INTERVAL = 6;
-	private static final float MIN_FLOW_DISTANCE = 0.25f;
-	private static final float LOSS_PER_STEM = 0.125f;
-	private static final float LOSS_PER_TURN = 0.25f;
 	private static boolean propulsionEnabled;
 
 	private final EncasedFanBlockEntity fan;
 	private final int checkPhase;
 	private Map<BlockPos, BlockState> watchedBlocks = Map.of();
-	private Map<Port, FrogStemDuctOutlet> outlets = Map.of();
+	@Nullable
+	private Intake intake;
+	@Nullable
+	private Flow flow;
 	@Nullable
 	private Direction lastFacing;
 	private float lastSpeed;
@@ -84,8 +76,8 @@ public final class FrogStemDuctBehaviour extends BlockEntityBehaviour {
 	public void tick() {
 		Level level = getWorld();
 		float speed = fan.getSpeed();
-		if (level == null || fan.isVirtual() || speed == 0) {
-			if (lastFacing != null)
+		if (level == null || fan.isVirtual() || !Float.isFinite(speed) || speed == 0) {
+			if (lastFacing != null || intake != null)
 				unload();
 			return;
 		}
@@ -96,23 +88,24 @@ public final class FrogStemDuctBehaviour extends BlockEntityBehaviour {
 		int interval = watchedBlocks.isEmpty() ? INLET_CHECK_INTERVAL : DUCT_RECHECK_INTERVAL;
 		if (facing != lastFacing || speed != lastSpeed || range != lastRange || tick % interval == 0
 			|| watchedBlocksChanged(level)) {
-			rebuild(level, facing, range);
+			updateIntake(level, findIntake(level, facing, range, speed));
 			lastFacing = facing;
 			lastSpeed = speed;
 			lastRange = range;
 		}
-
-		for (FrogStemDuctOutlet outlet : outlets.values())
-			outlet.tick(level, tick % ENTITY_SEARCH_INTERVAL == 0);
 	}
 
 	@Override
 	public void unload() {
-		outlets.values().forEach(FrogStemDuctOutlet::close);
-		outlets = Map.of();
+		Level level = getWorld();
+		if (intake != null && level != null) {
+			updateIntake(level, null);
+		} else {
+			intake = null;
+			setFlow(null);
+		}
 		watchedBlocks = Map.of();
 		lastFacing = null;
-		updatePropulsionTracking(getWorld());
 	}
 
 	EncasedFanBlockEntity getFan() {
@@ -125,14 +118,34 @@ public final class FrogStemDuctBehaviour extends BlockEntityBehaviour {
 	}
 
 	Collection<FrogStemDuctOutlet> getCurrentOutlets(ServerLevel level) {
-		if (outlets.isEmpty() || !matchesFanState() || watchedBlocksChanged(level))
+		if (flow == null || flow.outlets().isEmpty() || !flow.isCurrent(level))
 			return List.of();
-		return outlets.values();
+		return flow.outlets().values();
 	}
 
-	private void updatePropulsionTracking(@Nullable Level level) {
-		if (propulsionEnabled && level instanceof ServerLevel serverLevel)
-			FrogStemDuctPropulsion.track(serverLevel, this, !outlets.isEmpty());
+	double getDuctFanRange() {
+		return flow == null ? 0 : flow.fanRange();
+	}
+
+	boolean contributesToFlow() {
+		return flow != null && intake != null && intake.pushing() == flow.pushing();
+	}
+
+	void setFlow(@Nullable Flow flow) {
+		this.flow = flow;
+		if (propulsionEnabled && getWorld() instanceof ServerLevel serverLevel)
+			FrogStemDuctPropulsion.track(serverLevel, this, flow != null && !flow.outlets().isEmpty());
+	}
+
+	boolean hasIntake(Level level, Intake intake) {
+		return this.intake == intake && matchesFanState() && !watchedBlocksChanged(level);
+	}
+
+	private void updateIntake(Level level, @Nullable Intake updated) {
+		if (Objects.equals(intake, updated))
+			return;
+		intake = updated;
+		FrogStemDuctNetwork.update(level, this, updated);
 	}
 
 	@Nullable
@@ -140,24 +153,29 @@ public final class FrogStemDuctBehaviour extends BlockEntityBehaviour {
 		if (!level.isLoaded(fanPos))
 			return null;
 		FrogStemDuctBehaviour behaviour = BlockEntityBehaviour.get(level, fanPos, TYPE);
-		return behaviour == null ? null : behaviour.outlets.get(new Port(stemPos, side));
+		return behaviour == null || behaviour.flow == null ? null : behaviour.flow.outlets().get(new Port(stemPos, side));
 	}
 
-	private void rebuild(Level level, Direction facing, float range) {
+	@Nullable
+	private Intake findIntake(Level level, Direction facing, float range, float speed) {
+		watchedBlocks = Map.of();
+		if (!Float.isFinite(range) || range <= 0)
+			return null;
 		BlockPos fanPos = getPos();
 		float straightRange = AirCurrent.getFlowLimit(level, fanPos, range, facing);
 		int gap = (int) straightRange;
 		float remaining = range - gap;
-		if (straightRange != gap || remaining < MIN_FLOW_DISTANCE) {
-			unload();
-			return;
-		}
+		if (straightRange != gap || remaining <= 0)
+			return null;
 
 		BlockPos inlet = fanPos.relative(facing, gap + 1);
-		BlockState inletState = loadedState(level, inlet);
-		if (FrogStomachFungusStemBlock.stemAxis(inletState) != facing.getAxis()) {
-			unload();
-			return;
+		BlockState inletState = FrogStemDuctNetwork.loadedState(level, inlet);
+		Direction inletSide = facing.getOpposite();
+		if (!FrogStomachFungusStemBlock.hasOpenEnd(inletState, inletSide)) {
+			// Reopening a capped intake should register the fan on the next tick.
+			if (FrogStomachFungusStemBlock.stemAxis(inletState) == facing.getAxis())
+				watchedBlocks = Map.of(inlet, inletState);
+			return null;
 		}
 
 		boolean pushing = fan.getAirFlowDirection() == facing;
@@ -174,119 +192,15 @@ public final class FrogStemDuctBehaviour extends BlockEntityBehaviour {
 				inheritedType = type;
 		}
 
-		SubLevelAccess subLevel = SubLevelCompat.getContaining(level, inlet);
-		List<Exit> exits = findExits(new Port(inlet, facing), inletState, remaining, watched, pos -> loadedState(level, pos),
-			port -> canVent(level, port, subLevel));
-		Map<Port, FrogStemDuctOutlet> nextOutlets = new LinkedHashMap<>();
-		for (Exit exit : exits) {
-			float distance = exit.range() / exits.size();
-			Port port = exit.port();
-			FrogStemDuctOutlet outlet = outlets.get(port);
-			if (outlet == null)
-				outlet = new FrogStemDuctOutlet(fan, port.pos(), port.direction());
-			outlet.rebuild(distance, exits.size(), pushing, inheritedType);
-			nextOutlets.put(port, outlet);
-			// Include the first obstruction or unloaded position so a newly open ray refreshes immediately.
-			int watchLimit = Math.min(Mth.ceil(distance), Mth.floor(outlet.getAirCurrent().maxDistance) + 1);
-			watchOutletRay(level, port, watchLimit, watched);
-		}
-		outlets.forEach((port, outlet) -> {
-			if (!nextOutlets.containsKey(port))
-				outlet.close();
-		});
-		outlets = nextOutlets;
 		watchedBlocks = watched;
-		updatePropulsionTracking(level);
-	}
-
-	private static boolean canVent(Level level, Port port, @Nullable SubLevelAccess subLevel) {
-		BlockPos front = port.pos().relative(port.direction());
-		if (subLevel != null && !level.isOutsideBuildHeight(front) && !level.isLoaded(front)
-			&& SubLevelCompat.getContaining(level, front) == subLevel)
-			return true;
-		return AirCurrent.getFlowLimit(level, port.pos(), 1, port.direction()) >= MIN_FLOW_DISTANCE;
-	}
-
-	private static List<Exit> findExits(Port inlet, BlockState inletState, float remaining, Map<BlockPos, BlockState> watched,
-		Function<BlockPos, BlockState> stateAt, Predicate<Port> canVent) {
-		if (!FrogStomachFungusStemBlock.hasOpenEnd(inletState, inlet.direction().getOpposite()))
-			return List.of();
-		List<Exit> exits = new ArrayList<>();
-		PriorityQueue<Path> queue = new PriorityQueue<>(Comparator.comparingDouble(Path::loss));
-		Set<Port> visited = new HashSet<>();
-		// The face receiving air from the fan cannot also act as an outlet through a loop.
-		visited.add(new Port(inlet.pos(), inlet.direction().getOpposite()));
-		enqueueStem(queue, visited, inlet.pos(), inletState, inlet.direction(), LOSS_PER_STEM);
-
-		while (!queue.isEmpty()) {
-			Path path = queue.remove();
-			double range = remaining - path.loss();
-			// This path has the most range left. No later outlet can support another equal share.
-			if (range / (exits.size() + 1) < MIN_FLOW_DISTANCE)
-				break;
-			Port port = path.port();
-			if (!visited.add(port))
-				continue;
-			BlockPos nextPos = port.pos().relative(port.direction());
-			BlockState nextState = stateAt.apply(nextPos);
-			watched.put(nextPos, nextState);
-
-			Direction.Axis nextAxis = FrogStomachFungusStemBlock.stemAxis(nextState);
-			Direction.Axis travelAxis = port.direction().getAxis();
-			// A side opening needs the end of another stem. It cannot vent directly into the room.
-			if (travelAxis != path.axis() && travelAxis != nextAxis)
-				continue;
-			if (nextAxis == null) {
-				if (canVent.test(port))
-					exits.add(new Exit(port, (float) range));
-				continue;
-			}
-			if (FrogStomachFungusStemBlock.isCapped(nextState, port.direction().getOpposite()))
-				continue;
-
-			enqueueStem(queue, visited, nextPos, nextState, port.direction(), path.loss() + LOSS_PER_STEM);
-		}
-		return exits;
-	}
-
-	private static void enqueueStem(PriorityQueue<Path> queue, Set<Port> visited, BlockPos pos, BlockState state,
-		Direction incoming, double loss) {
-		Direction.Axis axis = state.getValue(FrogStomachFungusStemBlock.AXIS);
-		Direction back = incoming.getOpposite();
-		for (Direction direction : Direction.values()) {
-			if (direction == back || FrogStomachFungusStemBlock.isCapped(state, direction))
-				continue;
-			Port port = new Port(pos, direction);
-			if (!visited.contains(port))
-				queue.add(new Path(port, axis, loss + (direction == incoming ? 0 : LOSS_PER_TURN)));
-		}
-	}
-
-	private static void watchOutletRay(Level level, Port port, int limit, Map<BlockPos, BlockState> watched) {
-		for (int offset = 1; offset <= limit; offset++) {
-			BlockPos pos = port.pos().relative(port.direction(), offset);
-			watched.put(pos, loadedState(level, pos));
-			if (port.direction().getAxis().isHorizontal()) {
-				BlockPos below = pos.below();
-				watched.put(below, loadedState(level, below));
-			}
-		}
+		return new Intake(this, new Port(inlet, inletSide), range, remaining, Math.abs(speed), pushing, inheritedType);
 	}
 
 	private boolean watchedBlocksChanged(Level level) {
 		for (var entry : watchedBlocks.entrySet()) {
-			if (loadedState(level, entry.getKey()) != entry.getValue())
+			if (FrogStemDuctNetwork.loadedState(level, entry.getKey()) != entry.getValue())
 				return true;
 		}
 		return false;
 	}
-
-	@Nullable
-	private static BlockState loadedState(Level level, BlockPos pos) {
-		return level.isLoaded(pos) ? level.getBlockState(pos) : null;
-	}
-
-	private record Port(BlockPos pos, Direction direction) {}
-	private record Path(Port port, Direction.Axis axis, double loss) {}
-	private record Exit(Port port, float range) {}
 }

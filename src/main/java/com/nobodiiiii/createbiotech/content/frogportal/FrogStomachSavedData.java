@@ -1,9 +1,7 @@
 package com.nobodiiiii.createbiotech.content.frogportal;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
@@ -44,7 +42,6 @@ public class FrogStomachSavedData extends SavedData {
 	private final Map<Long, FrogLocation> frogLocations = new HashMap<>();
 	private final Map<Long, FrogStomachRoom> rooms = new HashMap<>();
 	private final Map<Long, Long> roomByChunk = new HashMap<>();
-	private final Set<Long> initializedOrganicApproaches = new HashSet<>();
 
 	public static FrogStomachSavedData get(MinecraftServer server) {
 		return server.overworld()
@@ -55,6 +52,8 @@ public class FrogStomachSavedData extends SavedData {
 	/** Allocate and return the next free space index. */
 	public long allocateSpace() {
 		long index = Math.max(nextIndex, FrogStomachSpace.FIRST_ROOM_INDEX);
+		while (rooms.containsKey(index))
+			index++;
 		nextIndex = index + 1;
 		setDirty();
 		return index;
@@ -67,15 +66,6 @@ public class FrogStomachSavedData extends SavedData {
 
 	public long roomInChunk(ChunkPos chunk) {
 		return roomByChunk.getOrDefault(chunk.toLong(), -1L);
-	}
-
-	boolean hasInitializedOrganicApproaches(long index) {
-		return initializedOrganicApproaches.contains(index);
-	}
-
-	void markOrganicApproachesInitialized(long index) {
-		if (initializedOrganicApproaches.add(index))
-			setDirty();
 	}
 
 	void setRoom(long index, FrogStomachRoom room) {
@@ -156,8 +146,6 @@ public class FrogStomachSavedData extends SavedData {
 			roomTag.putInt("Height", room.height());
 			roomTag.putBoolean("Factory", room.factory());
 			roomTag.putString("Variant", room.variant().getSerializedName());
-			if (hasInitializedOrganicApproaches(index))
-				roomTag.putBoolean("OrganicApproaches", true);
 			roomTags.add(roomTag);
 		});
 		tag.put("Rooms", roomTags);
@@ -170,36 +158,28 @@ public class FrogStomachSavedData extends SavedData {
 		ListTag entries = tag.getList("ReturnPoints", Tag.TAG_COMPOUND);
 		for (Tag rawEntry : entries) {
 			CompoundTag entryTag = (CompoundTag) rawEntry;
-			try {
-				if (!entryTag.contains("SpaceIndex", Tag.TAG_LONG))
-					continue;
-				ResourceLocation dimensionId = ResourceLocation.parse(entryTag.getString("Dimension"));
-				ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, dimensionId);
-				Vec3 pos = readReturnPos(entryTag);
-				if (pos == null)
-					continue;
+			if (!entryTag.contains("SpaceIndex", Tag.TAG_LONG) || !entryTag.hasUUID("UUID"))
+				continue;
+			ResourceKey<Level> dimension = readDimension(entryTag);
+			Vec3 pos = readReturnPos(entryTag);
+			if (dimension != null && pos != null)
 				data.returnPoints.put(new ReturnKey(entryTag.getUUID("UUID"), entryTag.getLong("SpaceIndex")),
 					new Location(dimension, pos));
-			} catch (IllegalArgumentException ignored) {}
 		}
 
 		ListTag frogs = tag.getList("FrogLocations", Tag.TAG_COMPOUND);
 		for (Tag rawFrog : frogs) {
 			CompoundTag frogTag = (CompoundTag) rawFrog;
-			try {
-				if (!frogTag.contains("SpaceIndex", Tag.TAG_LONG) || !frogTag.contains("Pos", Tag.TAG_LONG))
-					continue;
-				ResourceLocation dimensionId = ResourceLocation.parse(frogTag.getString("Dimension"));
-				ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, dimensionId);
-				Direction facing = Direction.byName(frogTag.getString("Facing"));
-				if (facing == null || facing.getAxis().isVertical())
-					continue;
-				data.frogLocations.put(frogTag.getLong("SpaceIndex"),
-					new FrogLocation(dimension, BlockPos.of(frogTag.getLong("Pos")), facing,
-						frogTag.contains("Casing", Tag.TAG_STRING)
-							? ResourceLocation.tryParse(frogTag.getString("Casing"))
-							: null));
-			} catch (IllegalArgumentException ignored) {}
+			if (!frogTag.contains("SpaceIndex", Tag.TAG_LONG) || !frogTag.contains("Pos", Tag.TAG_LONG))
+				continue;
+			ResourceKey<Level> dimension = readDimension(frogTag);
+			Direction facing = Direction.byName(frogTag.getString("Facing"));
+			if (dimension == null || facing == null || facing.getAxis().isVertical())
+				continue;
+			ResourceLocation casing = frogTag.contains("Casing", Tag.TAG_STRING)
+				? ResourceLocation.tryParse(frogTag.getString("Casing")) : null;
+			data.frogLocations.put(frogTag.getLong("SpaceIndex"),
+				new FrogLocation(dimension, BlockPos.of(frogTag.getLong("Pos")), facing, casing));
 		}
 		for (Tag rawRoom : tag.getList("Rooms", Tag.TAG_COMPOUND)) {
 			CompoundTag room = (CompoundTag) rawRoom;
@@ -211,8 +191,6 @@ public class FrogStomachSavedData extends SavedData {
 				data.setRoom(index, new FrogStomachRoom(BlockPos.of(room.getLong("Origin")),
 					room.getInt("Width"), room.getInt("Height"), room.getBoolean("Factory"),
 					GiantFrogVariant.fromName(room.getString("Variant"))));
-				if (room.getBoolean("OrganicApproaches"))
-					data.initializedOrganicApproaches.add(index);
 			} catch (IllegalArgumentException ignored) {}
 		}
 		data.setDirty(false);
@@ -220,11 +198,18 @@ public class FrogStomachSavedData extends SavedData {
 	}
 
 	@Nullable
+	private static ResourceKey<Level> readDimension(CompoundTag tag) {
+		String name = tag.getString("Dimension");
+		ResourceLocation id = name.isEmpty() ? null : ResourceLocation.tryParse(name);
+		return id == null ? null : ResourceKey.create(Registries.DIMENSION, id);
+	}
+
+	@Nullable
 	private static Vec3 readReturnPos(CompoundTag tag) {
-		if (tag.contains("X", Tag.TAG_DOUBLE) && tag.contains("Y", Tag.TAG_DOUBLE)
-			&& tag.contains("Z", Tag.TAG_DOUBLE))
-			return new Vec3(tag.getDouble("X"), tag.getDouble("Y"), tag.getDouble("Z"));
-		return null;
+		if (!tag.contains("X", Tag.TAG_DOUBLE) || !tag.contains("Y", Tag.TAG_DOUBLE) || !tag.contains("Z", Tag.TAG_DOUBLE))
+			return null;
+		double x = tag.getDouble("X"), y = tag.getDouble("Y"), z = tag.getDouble("Z");
+		return Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z) ? new Vec3(x, y, z) : null;
 	}
 
 	private record ReturnKey(UUID uuid, long spaceIndex) {}

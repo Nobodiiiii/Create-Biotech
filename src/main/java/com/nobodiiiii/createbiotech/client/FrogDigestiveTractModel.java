@@ -23,7 +23,7 @@ import net.neoforged.neoforge.client.model.BakedModelWrapper;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import net.neoforged.neoforge.client.model.data.ModelProperty;
 
-/** Maps connected frog digestive tract portal planes (up to 4x4) onto one shared circular sprite. */
+/** Maps connected frog digestive tract portal planes onto the center of a shared 4x4 sprite. */
 public final class FrogDigestiveTractModel extends BakedModelWrapper<BakedModel> {
 
 	private static final int MAX_SPAN = 4;
@@ -50,8 +50,6 @@ public final class FrogDigestiveTractModel extends BakedModelWrapper<BakedModel>
 
 		int width = Math.min(MAX_SPAN, leftSteps + 1 + rightSteps);
 		int height = Math.min(MAX_SPAN, downSteps + 1 + upSteps);
-		if (width <= 1 && height <= 1)
-			return data;
 
 		int localH = Math.min(width - 1, leftSteps);
 		int localY = Math.min(height - 1, downSteps);
@@ -98,12 +96,14 @@ public final class FrogDigestiveTractModel extends BakedModelWrapper<BakedModel>
 		boolean invertH = face == Direction.NORTH || face == Direction.EAST;
 		int col = invertH ? (tile.width() - 1 - tile.localH()) : tile.localH();
 		int row = tile.height() - 1 - tile.localY();
+		float cropLeft = (MAX_SPAN - tile.width()) / 2f;
+		float cropTop = (MAX_SPAN - tile.height()) / 2f;
 
 		for (int vertex = 0; vertex < 4; vertex++) {
 			float uNorm = (BakedQuadHelper.getU(vertices, vertex) - u0) / (u1 - u0);
 			float vNorm = (BakedQuadHelper.getV(vertices, vertex) - v0) / (v1 - v0);
-			float mappedU = (col + uNorm) / tile.width();
-			float mappedV = (row + vNorm) / tile.height();
+			float mappedU = (cropLeft + col + uNorm) / MAX_SPAN;
+			float mappedV = (cropTop + row + vNorm) / MAX_SPAN;
 			BakedQuadHelper.setU(vertices, vertex, sprite.getU(mappedU));
 			BakedQuadHelper.setV(vertices, vertex, sprite.getV(mappedV));
 		}

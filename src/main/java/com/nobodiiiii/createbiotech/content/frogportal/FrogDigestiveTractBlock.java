@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.content.frogportal;
 
 import javax.annotation.Nullable;
 
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSpace.PortalType;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogBlock;
 import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
 
@@ -10,6 +11,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -53,6 +56,15 @@ public class FrogDigestiveTractBlock extends Block implements EntityBlock, Porta
 	}
 
 	@Override
+	public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
+		super.setPlacedBy(level, pos, state, placer, stack);
+		// Creative pick-block can copy a generated portal's binding into the placed item.
+		if (level instanceof ServerLevel server && server.dimension().equals(FrogStomachDimensions.FROG_STOMACH)
+			&& server.getBlockEntity(pos) instanceof FrogDigestiveTractBlockEntity portal && portal.getSpaceIndex() >= 0)
+			portal.setBinding(-1L, null);
+	}
+
+	@Override
 	protected void entityInside(BlockState state, Level level, BlockPos pos, Entity entity) {
 		FrogDigestiveTractBehaviour.entityInside(this, state, level, pos, entity);
 	}
@@ -68,15 +80,21 @@ public class FrogDigestiveTractBlock extends Block implements EntityBlock, Porta
 		FrogDigestiveTractBlockEntity portal = level.getBlockEntity(pos) instanceof FrogDigestiveTractBlockEntity tract
 			? tract : null;
 		long spaceIndex = portal == null ? -1L : portal.getSpaceIndex();
+		PortalType portalType = portal == null ? null : portal.getPortalType();
+		if ((spaceIndex < 0 || portalType == null) && level.dimension().equals(FrogStomachDimensions.FROG_STOMACH)) {
+			spaceIndex = FrogStomachSpace.spaceIndexAt(level, pos);
+			portalType = PortalType.MOUTH;
+		}
 		FrogStomachSavedData data = FrogStomachSavedData.get(level.getServer());
-		FrogStomachSavedData.FrogLocation frog = spaceIndex >= 0 ? data.getFrogLocation(spaceIndex) : null;
+		FrogStomachSavedData.FrogLocation frog = spaceIndex >= 0 && portalType != null
+			? data.getFrogLocation(spaceIndex) : null;
 
 		ServerLevel dest = null;
 		Vec3 target;
 		if (frog != null)
 			dest = level.getServer().getLevel(frog.dimension());
 		if (dest != null) {
-			boolean atTail = portal.getPortalType() != FrogStomachSpace.PortalType.MOUTH;
+			boolean atTail = portalType == PortalType.TAIL;
 			if (atTail) {
 				FrogPortalBeltTransfer.BeltOutput output = FrogPortalBeltTransfer.getTailOutput(level, spaceIndex);
 				Vec3 landing = output == null ? null : output.passengerLanding(entity, 0.0d);

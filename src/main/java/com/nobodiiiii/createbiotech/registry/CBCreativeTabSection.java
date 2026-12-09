@@ -10,6 +10,7 @@ public enum CBCreativeTabSection {
 	TRANSMISSION_AND_LOGISTICS("transmission_and_logistics", "power_transmission"),
 	DEVICES_AND_EQUIPMENT("devices_and_equipment", "functional_devices"),
 	ENCHANTMENT_AND_EXPERIENCE("enchantment_and_experience", "enchantment"),
+	GIANT_FROG("giant_frog"),
 	MATERIALS_AND_DECORATION("materials_and_decoration", "materials"),
 	WORK_IN_PROGRESS("work_in_progress");
 

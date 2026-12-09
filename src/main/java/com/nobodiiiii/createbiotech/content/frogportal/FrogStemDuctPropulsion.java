@@ -109,7 +109,8 @@ final class FrogStemDuctPropulsion {
 						shipOutlets.add(new ThrustOutlet(pos, outlet.getAirFlowDirection().getOpposite(), range));
 				}
 				if (!shipOutlets.isEmpty()) {
-					Propulsion propulsion = new Propulsion(duct, ship, actor.getPropeller(), shipOutlets, fan.getMaxDistance());
+					Propulsion propulsion = new Propulsion(duct, ship, actor.getPropeller(), shipOutlets,
+						duct.getDuctFanRange(), duct.contributesToFlow());
 					candidates.computeIfAbsent(ship, ignored -> new IdentityHashMap<>()).put(actor, propulsion);
 				}
 			}
@@ -159,7 +160,7 @@ final class FrogStemDuctPropulsion {
 	private record ThrustOutlet(BlockPos pos, Direction reaction, float range) {}
 
 	private record Propulsion(FrogStemDuctBehaviour duct, ServerSubLevel ship, BlockEntityPropeller fan,
-		List<ThrustOutlet> outlets, float fanRange) {
+		List<ThrustOutlet> outlets, double fanRange, boolean contributes) {
 		private void apply(double timeStep, ForceGroup propulsionGroup) {
 			double fanImpulse = fan.getScaledThrust() * timeStep;
 			if (fanImpulse == 0 || !Double.isFinite(fanImpulse))
@@ -175,6 +176,8 @@ final class FrogStemDuctPropulsion {
 				forces.getForceTotal().applyImpulseAtPoint(ship, point, direct.negate());
 			}
 
+			if (!contributes)
+				return;
 			for (ThrustOutlet outlet : outlets) {
 				double impulse = Math.abs(fanImpulse) * (outlet.range() / fanRange);
 				Vector3d normal = JOMLConversion.atLowerCornerOf(outlet.reaction().getNormal());

@@ -204,6 +204,20 @@ public class CBCreativeModeTabs {
 			visible(CBItems.EXPERIENCE_CLUSTER.get()),
 			visible(CBItems.ENCHANTMENT_BOOK_COPY.get())));
 
+		sections.add(section(CBCreativeTabSection.GIANT_FROG,
+			visible(CBItems.GIANT_FROG.get()),
+			visible(CBItems.GIANT_FROG_FACTORY.get()),
+			visible(CBItems.FROG_STOMACH_WALL.get()),
+			visible(CBItems.FROG_STOMACH_MUCOSA.get()),
+			visible(CBItems.FROG_STOMACH_FOLD.get()),
+			visible(CBItems.FROG_STOMACH_SECRETION.get()),
+			visible(CBItems.FROG_STOMACH_FUNGUS_CAP.get()),
+			visible(CBItems.FROG_STOMACH_FUNGUS_STEM.get()),
+			visible(CBItems.FROG_STOMACH_FUNGUS.get()),
+			visible(CBItems.FROG_DIGESTIVE_TRACT_WALL.get()),
+			visible(CBItems.FROG_DIGESTIVE_TRACT_VALVE.get()),
+			visible(CBItems.FROG_DIGESTIVE_TRACT.get())));
+
 		sections.add(section(CBCreativeTabSection.MATERIALS_AND_DECORATION,
 			visible(CBItems.BIONIC_MECHANISM.get()),
 			visible(CBItems.ASURINE_ALLOY.get()),
@@ -227,20 +241,7 @@ public class CBCreativeModeTabs {
 
 		sections.add(section(CBCreativeTabSection.WORK_IN_PROGRESS,
 			visible(CBItems.GREENPRINT.get()),
-			visible(CBItems.GREENPRINT_TABLE.get()),
-			visible(CBItems.GIANT_FROG.get()),
-			visible(CBItems.GIANT_FROG_FACTORY.get()),
-			searchOnly(CBItems.FROG_STOMACH_WALL.get()),
-			visible(CBItems.FROG_STOMACH_MUCOSA.get()),
-			searchOnly(CBItems.FROG_STOMACH_SEALED_MUCOSA.get()),
-			visible(CBItems.FROG_STOMACH_FOLD.get()),
-			visible(CBItems.FROG_STOMACH_FUNGUS.get()),
-			visible(CBItems.FROG_STOMACH_FUNGUS_STEM.get()),
-			visible(CBItems.FROG_STOMACH_FUNGUS_CAP.get()),
-			visible(CBItems.FROG_STOMACH_SECRETION.get()),
-			searchOnly(CBItems.FROG_DIGESTIVE_TRACT.get()),
-			searchOnly(CBItems.FROG_DIGESTIVE_TRACT_VALVE.get()),
-			searchOnly(CBItems.FROG_DIGESTIVE_TRACT_WALL.get())));
+			visible(CBItems.GREENPRINT_TABLE.get())));
 
 		return sections;
 	}

@@ -37,6 +37,11 @@ public class FrogTailOpeningBlockEntity extends BlockEntity {
 		if (!(level instanceof ServerLevel server) || opening.spaceIndex < 0)
 			return;
 		if (!opening.footprintPrepared) {
+			if (!FrogStomachSpace.isTailOpeningAt(server, opening.spaceIndex, pos)) {
+				opening.spaceIndex = -1;
+				opening.setChanged();
+				return;
+			}
 			// Restore reservations before resuming, including when the frame crosses a chunk edge.
 			FrogStomachSpace.prepareTailOpening(server, pos);
 			opening.footprintPrepared = true;

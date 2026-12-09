@@ -21,7 +21,7 @@ final class FrogStemDuctOutlet implements IAirCurrentSource {
 	private final FrogStemDuctParticleOption particle;
 	private final OutletAirCurrent current = new OutletAirCurrent();
 	private float range;
-	private int outletCount;
+	private float speed;
 	private boolean outward;
 	private boolean closed;
 	@Nullable
@@ -34,15 +34,19 @@ final class FrogStemDuctOutlet implements IAirCurrentSource {
 		particle = new FrogStemDuctParticleOption(fan.getBlockPos(), pos, side);
 	}
 
-	void rebuild(float range, int outletCount, boolean pushing, @Nullable FanProcessingType inheritedType) {
+	void rebuild(float range, float speed, boolean pushing, @Nullable FanProcessingType inheritedType) {
 		this.range = range;
-		this.outletCount = outletCount;
+		this.speed = speed;
 		this.outward = pushing;
 		this.inheritedType = inheritedType;
 		boolean firstBuild = current.direction == null;
 		current.rebuild();
 		if (firstBuild)
 			current.findEntities();
+	}
+
+	boolean isOwnedBy(EncasedFanBlockEntity fan) {
+		return this.fan == fan;
 	}
 
 	void tick(Level level, boolean findEntities) {
@@ -85,7 +89,7 @@ final class FrogStemDuctOutlet implements IAirCurrentSource {
 
 	@Override
 	public float getSpeed() {
-		return fan.getSpeed() / outletCount;
+		return Math.copySign(speed, fan.getSpeed());
 	}
 
 	@Override
