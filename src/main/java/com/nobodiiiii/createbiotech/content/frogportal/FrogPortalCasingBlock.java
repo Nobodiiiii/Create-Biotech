@@ -3,7 +3,6 @@ package com.nobodiiiii.createbiotech.content.frogportal;
 import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
-import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.decoration.encasing.CasingBlock;
 
 import net.minecraft.core.BlockPos;
@@ -12,6 +11,7 @@ import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.BlockGetter;
@@ -25,6 +25,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.HitResult;
 
 public final class FrogPortalCasingBlock extends CasingBlock {
 	static final EnumProperty<Material> MATERIAL = EnumProperty.create("material", Material.class);
@@ -44,8 +45,9 @@ public final class FrogPortalCasingBlock extends CasingBlock {
 	}
 
 	@Override
-	public String getDescriptionId() {
-		return AllBlocks.ANDESITE_CASING.get().getDescriptionId();
+	public ItemStack getCloneItemStack(BlockState state, HitResult target, LevelReader level, BlockPos pos,
+		Player player) {
+		return materialState(state, level, pos).getCloneItemStack(target, level, pos, player);
 	}
 
 	@Override
