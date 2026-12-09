@@ -1,5 +1,51 @@
 # Changelog
 
+## 2.1.0
+
+### 中文
+
+### 新增功能
+
+- **巨型青蛙**：正式实装拥有异次元胃袋的巨型青蛙，支持温带、热带、寒带三种变体及序列组装配方；会吞入附近的史莱姆和穿齐史莱姆套装潜行的玩家，搬运后保留对应胃袋空间，胃袋壁色调随变体变化。
+- **巨型青蛙工厂**：内部中空的工厂化巨型青蛙，可在胃袋内搭建工厂并随外部保持加载；出入口对齐的传送带可跨空间运送物品和乘客，手持机壳右击可统一更换内外机壳。
+- **胃菇菌柄风道**：青蛙胃菇菌柄可连接并引导鼓风机气流，用扳手右击端面可封住或打开出口。
+- **胃菇伞盖弹射**：青蛙胃菇伞盖可缓冲并回弹坠落生物，作为动态结构撞击生物时会将其弹飞并附加 Q弹效果。
+- **青蛙胃袋分泌物**：半透明冒泡方块，可阻挡生物并允许掉落物和经验球透过，潜行可钻入其中；附近史莱姆死亡时会吸收经验并蔓延。
+
+### 改进
+
+- **青蛙胃袋环境与尾门**：新增青蛙胃袋生物群系与光照同步，重制地形、贴图及尾部瓣膜张开动画，移至独立的巨型青蛙创造标签分类，并补充相关方块的提示与堆肥支持。
+- **史莱姆套装伪装**：为史莱姆套装潜行伪装移动补充史莱姆跳跃动画。
+- **渲染与兼容**：优化吞噬者与拟态部件的半透明凝胶渲染和 Iris 阴影绘制顺序，放宽部分客户端 Mixin 注入要求。
+
+### 修复
+
+- 修复飞行仿生生物追击目标或自爆蓄力时仍触发低空游荡移动的问题。
+- 修复拟态生物死亡时仍显示原版死亡烟雾粒子和原实体阴影的问题。
+
+### English
+
+### New Features
+
+- Added the full release of Giant Frogs, oversized frogs with private extradimensional stomachs in temperate, warm, and cold variants with sequenced-assembly recipes; they swallow nearby slimes and sneaking players in full Slime Armor, retain their stomach when moved, and tint stomach walls to match each variant.
+- Added the Giant Frog Factory with a hollow buildable stomach that stays loaded alongside the exterior, supports cross-portal belt transfers for items and passengers, and applies casings to both exterior and interior when right-clicked.
+- Added Encased Fan airflow ducting to Frog Stomach Fungus Stems, with wrench interaction to cap or open stem ends.
+- Added fall cushioning and rebound to Frog Stomach Fungus Caps, plus flinging and the Bouncing effect when hitting creatures as part of a contraption.
+- Added Frog Stomach Secretion as a translucent bubbling block that blocks creatures while letting dropped items and experience orbs pass through, lets sneaking players sink inside, and spreads by absorbing experience from nearby dying slimes.
+
+### Improvements
+
+- Added the Frog Stomach biome and lighting synchronization, reworked stomach terrain, textures, and the tail-valve opening animation, moved giant-frog content into its own creative tab section, and added Shift tooltips and composting support.
+- Added slime hopping animations when moving while disguised in Slime Armor.
+- Improved translucent gel rendering for Devourers and mimic parts, adjusted Iris entity shadow ordering, and relaxed optional client mixin requirements.
+
+### Fixes
+
+- Fixed flying bionic creatures triggering low-altitude wandering while pursuing targets or swelling to self-destruct.
+- Fixed mimics still spawning vanilla death poof particles and rendering the original entity's ground shadow during mimic death.
+
+---
+
 ## 2.0.1
 
 ### 中文

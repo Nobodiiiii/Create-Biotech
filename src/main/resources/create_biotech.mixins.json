@@ -94,7 +94,6 @@
     "client.FunnelRendererMixin",
     "client.FunnelVisualMixin",
     "client.GoggleOverlayRendererMixin",
-    "client.HumanoidArmorLayerMixin",
     "client.ItemApplicationCategoryMixin",
 	"client.ItemPickerMenuMixin",
 	"client.ItemInHandRendererPossessionMixin",
