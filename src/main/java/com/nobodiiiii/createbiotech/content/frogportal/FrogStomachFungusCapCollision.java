@@ -1,9 +1,8 @@
 package com.nobodiiiii.createbiotech.content.frogportal;
 
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.WeakHashMap;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
@@ -23,6 +22,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
@@ -37,13 +37,11 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
 @EventBusSubscriber(modid = CreateBiotech.MOD_ID)
 public final class FrogStomachFungusCapCollision {
 
-	private static final int BOUNCING_DURATION = 2 * 20;
 	private static final double IMPACT_EPSILON = 1.0e-4;
 	private static final double CAP_RADIUS = Math.sqrt(3) / 2;
 	private static final Vec3 PIVOT = Vec3.atCenterOf(BlockPos.ZERO);
 	private static final CollisionList CAP_COLLIDER = new CollisionList();
-	private static final WorldAttached<Map<AbstractContraptionEntity, TrackedCaps>> TRACKED_CAPS =
-		new WorldAttached<>(level -> new WeakHashMap<>());
+	private static final WorldAttached<CollisionState> COLLISIONS = new WorldAttached<>(level -> new CollisionState());
 
 	static {
 		new CollisionList.Populate(CAP_COLLIDER).append(0, 0, 0, .5, .5, .5);
@@ -51,25 +49,56 @@ public final class FrogStomachFungusCapCollision {
 
 	private FrogStomachFungusCapCollision() {}
 
-	// Check before Create resolves contact. Its server-side collider skips players.
+	// Capture contact before Create can separate the hitboxes.
 	@SubscribeEvent(priority = EventPriority.HIGH)
-	public static void onLevelTick(LevelTickEvent.Post event) {
+	public static void detectImpacts(LevelTickEvent.Post event) {
 		if (!(event.getLevel() instanceof ServerLevel level))
 			return;
 
-		Map<AbstractContraptionEntity, TrackedCaps> tracked = TRACKED_CAPS.get(level);
-		Set<LivingEntity> launched = new HashSet<>();
+		CollisionState collisions = COLLISIONS.get(level);
+		collisions.hasCaps = false;
 		for (var reference : ContraptionHandler.loadedContraptions.get(level).values()) {
 			AbstractContraptionEntity entity = reference.get();
 			if (entity == null || !entity.isAlive() || entity.getContraption() == null
 				|| level.tickRateManager().isEntityFrozen(entity))
 				continue;
 
-			TrackedCaps caps = tracked.computeIfAbsent(entity, key -> new TrackedCaps(key.getContraption()));
-			if (!caps.positions.isEmpty())
-				caps.tick(level, entity, launched);
+			TrackedCaps caps = collisions.trackedCaps.computeIfAbsent(entity, key -> new TrackedCaps(key.getContraption()));
+			if (!caps.positions.isEmpty()) {
+				collisions.hasCaps = true;
+				caps.tick(level, entity, collisions);
+			}
 		}
 	}
+
+	// Apply the launch after Create's collision response has finished adjusting entity motion.
+	@SubscribeEvent(priority = EventPriority.LOW)
+	public static void applyImpacts(LevelTickEvent.Post event) {
+		if (!(event.getLevel() instanceof ServerLevel level))
+			return;
+
+		CollisionState collisions = COLLISIONS.get(level);
+		collisions.impacts.forEach((target, impact) -> {
+			if (target.isAlive() && target.level() == level)
+				launch(level, target, impact);
+		});
+		collisions.impacts.clear();
+
+		// Player movement packets can update positions between level ticks.
+		collisions.previousPlayerPositions.clear();
+		if (collisions.hasCaps)
+			for (ServerPlayer player : level.players())
+				collisions.previousPlayerPositions.put(player, player.position());
+	}
+
+	private static class CollisionState {
+		private final Map<AbstractContraptionEntity, TrackedCaps> trackedCaps = new WeakHashMap<>();
+		private final Map<LivingEntity, Impact> impacts = new HashMap<>();
+		private final Map<ServerPlayer, Vec3> previousPlayerPositions = new HashMap<>();
+		private boolean hasCaps;
+	}
+
+	private record Impact(Vec3 normal, double closingSpeed, double capApproachSpeed, AbstractContraptionEntity source) {}
 
 	private static class TrackedCaps {
 		private final List<BlockPos> positions;
@@ -82,7 +111,7 @@ public final class FrogStomachFungusCapCollision {
 				.map(StructureBlockInfo::pos).toList();
 		}
 
-		void tick(ServerLevel level, AbstractContraptionEntity entity, Set<LivingEntity> launched) {
+		void tick(ServerLevel level, AbstractContraptionEntity entity, CollisionState collisions) {
 			Pose current = Pose.capture(entity);
 			Pose previous = previousPose;
 			long gameTime = level.getGameTime();
@@ -106,21 +135,24 @@ public final class FrogStomachFungusCapCollision {
 				AABB sweptBounds = new AABB(previousCenter, currentCenter).inflate(CAP_RADIUS + IMPACT_EPSILON);
 				for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, sweptBounds,
 					candidate -> candidate.isAlive() && entity.canCollideWith(candidate)
-						&& !level.tickRateManager().isEntityFrozen(candidate) && !launched.contains(candidate))) {
+						&& !level.tickRateManager().isEntityFrozen(candidate) && !collisions.impacts.containsKey(candidate))) {
 					AABB body = target.getBoundingBox();
 					Vec3 center = body.getCenter();
-					Vec3 start = previousRotation.transform(center.subtract(previousCenter));
+					Vec3 previousPosition = target instanceof ServerPlayer player
+						? collisions.previousPlayerPositions.getOrDefault(player, player.position())
+						: new Vec3(target.xo, target.yo, target.zo);
+					Vec3 movement = target.position().subtract(previousPosition);
+					Vec3 stationaryStart = previousRotation.transform(center.subtract(previousCenter));
+					Vec3 start = stationaryStart.subtract(previousRotation.transform(movement));
 					Vec3 end = currentRotation.transform(center.subtract(currentCenter));
 					Vec3 normal = findImpactNormal(body, currentRotation, start, end, nearbyColliders);
-					double impact = start.subtract(end).dot(normal);
-					if (impact <= IMPACT_EPSILON || isCovered(contraption, pos, Direction.getNearest(normal)))
+					double capApproachSpeed = stationaryStart.subtract(end).dot(normal);
+					if (capApproachSpeed <= IMPACT_EPSILON || isCovered(contraption, pos, Direction.getNearest(normal)))
 						continue;
 
+					double closingSpeed = start.subtract(end).dot(normal);
 					Vec3 worldNormal = currentRotation.transformTransposed(normal);
-					if (target.getDeltaMovement().dot(worldNormal) >= impact)
-						continue;
-					launch(level, target, worldNormal, impact, entity);
-					launched.add(target);
+					collisions.impacts.put(target, new Impact(worldNormal, closingSpeed, capApproachSpeed, entity));
 				}
 			}
 		}
@@ -160,12 +192,16 @@ public final class FrogStomachFungusCapCollision {
 			&& neighbor.state().isFaceSturdy(contraption.getContraptionWorld(), neighborPos, face.getOpposite());
 	}
 
-	private static void launch(ServerLevel level, LivingEntity target, Vec3 normal, double impact,
-		AbstractContraptionEntity source) {
-		double speed = Mth.clamp(.65 + impact, .75, 1.8);
-		double lift = .35 * (1 - Math.abs(normal.y));
-		target.addEffect(new MobEffectInstance(CBMobEffects.BOUNCING, BOUNCING_DURATION), source);
-		target.setDeltaMovement(normal.scale(speed).add(0, lift, 0));
+	private static void launch(ServerLevel level, LivingEntity target, Impact impact) {
+		Vec3 normal = impact.normal();
+		double horizontalSpeed = Mth.clamp(.65 + impact.closingSpeed() * 1.4, .75, 2.4);
+		// Keep the stronger horizontal launch from multiplying the height of tilted or vertical hits.
+		double verticalSpeed = Mth.clamp(.65 + impact.capApproachSpeed(), .75, 1.8);
+		double lift = .40 * (1 - Math.abs(normal.y)) + .05 * Math.max(0, normal.y);
+		double bouncingSeconds = Math.min(2 + impact.closingSpeed() * 2, 6);
+		int bouncingTicks = Mth.floor(bouncingSeconds * 20);
+		target.addEffect(new MobEffectInstance(CBMobEffects.BOUNCING, bouncingTicks), impact.source());
+		target.setDeltaMovement(normal.x * horizontalSpeed, normal.y * verticalSpeed + lift, normal.z * horizontalSpeed);
 		target.setOnGround(false);
 		target.resetFallDistance();
 		target.hasImpulse = true;

@@ -57,13 +57,20 @@ final class FrogStemDuctModel extends BakedModelWrapper<BakedModel> {
 				case Z -> BlockModelRotation.X90_Y0;
 			};
 			event.getModels().computeIfPresent(BlockModelShaper.stateToModelLocation(state),
-				(location, model) -> new FrogStemDuctModel(model, rotation, side, end));
+				(location, model) -> new FrogStemDuctModel(model, state, rotation, side, end));
 		}
 	}
 
-	private FrogStemDuctModel(BakedModel originalModel, BlockModelRotation rotation,
+	private FrogStemDuctModel(BakedModel originalModel, BlockState state, BlockModelRotation rotation,
 		TextureAtlasSprite side, TextureAtlasSprite end) {
 		super(originalModel);
+		var matrix = rotation.getRotation().getMatrix();
+		Direction top = Direction.rotate(matrix, Direction.UP);
+		int axialOpenings = 0;
+		if (!FrogStomachFungusStemBlock.isCapped(state, top))
+			axialOpenings |= FrogStemDuctShape.sideBit(Direction.UP);
+		if (!FrogStomachFungusStemBlock.isCapped(state, top.getOpposite()))
+			axialOpenings |= FrogStemDuctShape.sideBit(Direction.DOWN);
 		int lateral = FrogStemDuctShape.lateralSides(Axis.Y);
 		for (int mask = 1; mask <= FrogStemDuctShape.ALL_SIDES; mask++) {
 			if ((mask & ~lateral) != 0)
@@ -71,11 +78,11 @@ final class FrogStemDuctModel extends BakedModelWrapper<BakedModel> {
 			int worldMask = 0;
 			for (Direction direction : DIRECTIONS) {
 				if ((mask & FrogStemDuctShape.sideBit(direction)) != 0) {
-					Direction rotated = Direction.rotate(rotation.getRotation().getMatrix(), direction);
+					Direction rotated = Direction.rotate(matrix, direction);
 					worldMask |= FrogStemDuctShape.sideBit(rotated);
 				}
 			}
-			junctions[worldMask] = bake(FrogStemDuctShape.forConnections(Axis.Y, mask), rotation, side, end);
+			junctions[worldMask] = bake(FrogStemDuctShape.forOpenings(Axis.Y, mask | axialOpenings), rotation, side, end);
 		}
 	}
 

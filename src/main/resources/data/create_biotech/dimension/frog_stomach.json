@@ -3,7 +3,7 @@
   "generator": {
     "type": "minecraft:flat",
     "settings": {
-      "biome": "minecraft:the_void",
+      "biome": "create_biotech:frog_stomach",
       "features": false,
       "lakes": false,
       "layers": [],

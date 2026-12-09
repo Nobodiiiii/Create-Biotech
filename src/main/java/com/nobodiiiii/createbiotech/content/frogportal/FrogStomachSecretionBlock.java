@@ -48,6 +48,8 @@ public class FrogStomachSecretionBlock extends HalfTransparentBlock {
 	private static final double SLIDE_SPEED = -0.05;
 	private static final double SINK_SPEED = SLIDE_SPEED / 2.0;
 	private static final double DROP_VERTICAL_DRAG = 0.98;
+	// With standard gravity, this keeps the player's unassisted descent near the drop sink speed.
+	private static final Vec3 PLAYER_IMMERSION_MOVEMENT = new Vec3(0.32, 0.32, 0.32);
 	private static final int IMMERSION_DAMAGE_INTERVAL = 40;
 
 	public FrogStomachSecretionBlock(Properties properties) {
@@ -63,7 +65,7 @@ public class FrogStomachSecretionBlock extends HalfTransparentBlock {
 	protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
 		if (context instanceof EntityCollisionContext entityContext) {
 			Entity entity = entityContext.getEntity();
-			if (isDrop(entity) || entity instanceof Player && context.isDescending())
+			if (isDrop(entity) || entity instanceof Player player && (context.isDescending() || isImmersed(level, player)))
 				return Shapes.empty();
 			// Experience orbs check whether they are stuck without passing an entity. Keep the
 			// solid shape in the block-state cache for support, pathfinding and block growth.
@@ -82,8 +84,17 @@ public class FrogStomachSecretionBlock extends HalfTransparentBlock {
 	protected void entityInside(BlockState state, Level level, BlockPos pos, Entity entity) {
 		Vec3 velocity = entity.getDeltaMovement();
 		if (isDrop(entity)) {
-			if (!entity.onGround())
-				limitSinkSpeed(entity, velocity);
+			// Drops apply drag after moving, then gravity before their next move.
+			if (!entity.onGround()) {
+				double minimumVelocity = (SINK_SPEED + entity.getGravity()) / DROP_VERTICAL_DRAG;
+				limitSinkSpeed(entity, velocity, minimumVelocity);
+			}
+			return;
+		}
+
+		if (entity instanceof Player player && pos.equals(player.blockPosition()) && isImmersed(level, player)) {
+			if (!player.isSpectator())
+				player.makeStuckInBlock(state, PLAYER_IMMERSION_MOVEMENT);
 			return;
 		}
 
@@ -109,12 +120,17 @@ public class FrogStomachSecretionBlock extends HalfTransparentBlock {
 		return entity instanceof ItemEntity || entity instanceof ExperienceOrb;
 	}
 
-	private static void limitSinkSpeed(Entity entity, Vec3 velocity) {
-		// These entities apply drag after moving, then gravity before their next move.
-		double minimumVelocity = (SINK_SPEED + entity.getGravity()) / DROP_VERTICAL_DRAG;
+	private static void limitSinkSpeed(Entity entity, Vec3 velocity, double minimumVelocity) {
 		if (velocity.y < minimumVelocity)
 			entity.setDeltaMovement(velocity.x, minimumVelocity, velocity.z);
 		entity.resetFallDistance();
+	}
+
+	private static boolean isImmersed(BlockGetter level, Player player) {
+		BlockPos feet = player.blockPosition();
+		return level.getBlockState(feet).getBlock() instanceof FrogStomachSecretionBlock
+			&& (player.getY() < feet.getY() + TOP - SLIDE_TOLERANCE
+				|| level.getBlockState(feet.above()).getBlock() instanceof FrogStomachSecretionBlock);
 	}
 
 	@SubscribeEvent
@@ -123,9 +139,7 @@ public class FrogStomachSecretionBlock extends HalfTransparentBlock {
 			|| player.tickCount % IMMERSION_DAMAGE_INTERVAL != 0)
 			return;
 
-		BlockPos pos = player.blockPosition();
-		if (player.getY() < pos.getY() + TOP - SLIDE_TOLERANCE
-			&& player.level().getBlockState(pos).getBlock() instanceof FrogStomachSecretionBlock)
+		if (isImmersed(player.level(), player))
 			player.hurt(player.damageSources().generic(), 1.0f);
 	}
 

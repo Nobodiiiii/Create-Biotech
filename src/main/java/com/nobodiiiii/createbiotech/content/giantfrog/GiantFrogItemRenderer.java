@@ -10,6 +10,7 @@ import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe.
 
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 
 public final class GiantFrogItemRenderer extends MachineCreatureItemRenderer {
@@ -34,12 +35,13 @@ public final class GiantFrogItemRenderer extends MachineCreatureItemRenderer {
 	}
 
 	@Override
-	protected float scaleFor(ItemStack stack) {
+	protected float scaleFor(ItemStack stack, ItemDisplayContext displayContext) {
 		int completedRounds = ROUNDS;
 		if (stack.is(CBItems.INCOMPLETE_GIANT_FROG.get())) {
 			SequencedAssembly assembly = stack.get(AllDataComponents.SEQUENCED_ASSEMBLY);
 			completedRounds = assembly == null ? 0 : Mth.clamp(assembly.step() / STEPS_PER_ROUND, 0, ROUNDS);
 		}
-		return (super.scaleFor(stack) + completedRounds * SCALE_PER_ROUND) * ITEM_SCALE_MULTIPLIER;
+		float scale = (super.scaleFor(stack, displayContext) + completedRounds * SCALE_PER_ROUND) * ITEM_SCALE_MULTIPLIER;
+		return displayContext == ItemDisplayContext.GUI ? scale : scale * 2;
 	}
 }

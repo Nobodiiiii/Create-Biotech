@@ -10,7 +10,6 @@ import com.nobodiiiii.createbiotech.content.experience.ExperienceOpenPipeEffectH
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultCompat;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStemDuctBehaviour;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSecretionSpreading;
-import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSlimeSpawning;
 import com.nobodiiiii.createbiotech.content.giantfrog.FrogPackageContentsReloadListener;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastBalloonRopeShearsInteraction;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastHelmMovingInteraction;
@@ -100,7 +99,6 @@ public class CreateBiotech {
 		BionicTraitRegistry.register();
 		registerAllayEvents();
 		NeoForge.EVENT_BUS.addListener(CreateBiotech::registerReloadListeners);
-		FrogStomachSlimeSpawning.register();
 		FrogStomachSecretionSpreading.register();
 	}
 

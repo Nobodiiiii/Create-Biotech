@@ -1,13 +1,14 @@
 package com.nobodiiiii.createbiotech.content.frogportal;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -15,6 +16,7 @@ import java.util.function.Predicate;
 import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
 import com.simibubi.create.AllBlockEntityTypes;
 import com.simibubi.create.api.event.BlockEntityBehaviourEvent;
 import com.simibubi.create.content.kinetics.fan.AirCurrent;
@@ -24,6 +26,7 @@ import com.simibubi.create.content.kinetics.fan.processing.FanProcessingType;
 import com.simibubi.create.foundation.blockEntity.behaviour.BehaviourType;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 
+import dev.ryanhcode.sable.companion.SubLevelAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -39,8 +42,6 @@ import net.neoforged.fml.common.EventBusSubscriber;
 public final class FrogStemDuctBehaviour extends BlockEntityBehaviour {
 
 	private static final BehaviourType<FrogStemDuctBehaviour> TYPE = new BehaviourType<>();
-	private static final int MAX_STEMS = 32;
-	private static final int MAX_OUTLETS = 4;
 	private static final int INLET_CHECK_INTERVAL = 6;
 	private static final int DUCT_RECHECK_INTERVAL = 10;
 	private static final int ENTITY_SEARCH_INTERVAL = 6;
@@ -173,8 +174,9 @@ public final class FrogStemDuctBehaviour extends BlockEntityBehaviour {
 				inheritedType = type;
 		}
 
-		List<Exit> exits = findExits(new Port(inlet, facing), remaining, watched, pos -> loadedState(level, pos),
-			port -> AirCurrent.getFlowLimit(level, port.pos(), 1, port.direction()) >= MIN_FLOW_DISTANCE);
+		SubLevelAccess subLevel = SubLevelCompat.getContaining(level, inlet);
+		List<Exit> exits = findExits(new Port(inlet, facing), inletState, remaining, watched, pos -> loadedState(level, pos),
+			port -> canVent(level, port, subLevel));
 		Map<Port, FrogStemDuctOutlet> nextOutlets = new LinkedHashMap<>();
 		for (Exit exit : exits) {
 			float distance = exit.range() / exits.size();
@@ -197,29 +199,37 @@ public final class FrogStemDuctBehaviour extends BlockEntityBehaviour {
 		updatePropulsionTracking(level);
 	}
 
-	private static List<Exit> findExits(Port inlet, float remaining, Map<BlockPos, BlockState> watched,
+	private static boolean canVent(Level level, Port port, @Nullable SubLevelAccess subLevel) {
+		BlockPos front = port.pos().relative(port.direction());
+		if (subLevel != null && !level.isOutsideBuildHeight(front) && !level.isLoaded(front)
+			&& SubLevelCompat.getContaining(level, front) == subLevel)
+			return true;
+		return AirCurrent.getFlowLimit(level, port.pos(), 1, port.direction()) >= MIN_FLOW_DISTANCE;
+	}
+
+	private static List<Exit> findExits(Port inlet, BlockState inletState, float remaining, Map<BlockPos, BlockState> watched,
 		Function<BlockPos, BlockState> stateAt, Predicate<Port> canVent) {
-		List<Exit> exits = new ArrayList<>(MAX_OUTLETS);
-		ArrayDeque<Path> queue = new ArrayDeque<>();
+		if (!FrogStomachFungusStemBlock.hasOpenEnd(inletState, inlet.direction().getOpposite()))
+			return List.of();
+		List<Exit> exits = new ArrayList<>();
+		PriorityQueue<Path> queue = new PriorityQueue<>(Comparator.comparingDouble(Path::loss));
 		Set<Port> visited = new HashSet<>();
-		Set<BlockPos> stems = new HashSet<>();
 		// The face receiving air from the fan cannot also act as an outlet through a loop.
 		visited.add(new Port(inlet.pos(), inlet.direction().getOpposite()));
-		enqueueStem(queue, visited, inlet.pos(), inlet.direction().getAxis(), inlet.direction(), 1, 0);
-		stems.add(inlet.pos());
-		float weakestExitRange = Float.POSITIVE_INFINITY;
+		enqueueStem(queue, visited, inlet.pos(), inletState, inlet.direction(), LOSS_PER_STEM);
 
-		while (!queue.isEmpty() && exits.size() < MAX_OUTLETS) {
-			Path path = queue.removeFirst();
-			float range = remaining - path.stems() * LOSS_PER_STEM - path.turns() * LOSS_PER_TURN;
-			if (range < MIN_FLOW_DISTANCE)
-				continue;
+		while (!queue.isEmpty()) {
+			Path path = queue.remove();
+			double range = remaining - path.loss();
+			// This path has the most range left. No later outlet can support another equal share.
+			if (range / (exits.size() + 1) < MIN_FLOW_DISTANCE)
+				break;
 			Port port = path.port();
+			if (!visited.add(port))
+				continue;
 			BlockPos nextPos = port.pos().relative(port.direction());
 			BlockState nextState = stateAt.apply(nextPos);
 			watched.put(nextPos, nextState);
-			if (nextState == null)
-				continue;
 
 			Direction.Axis nextAxis = FrogStomachFungusStemBlock.stemAxis(nextState);
 			Direction.Axis travelAxis = port.direction().getAxis();
@@ -227,43 +237,29 @@ public final class FrogStemDuctBehaviour extends BlockEntityBehaviour {
 			if (travelAxis != path.axis() && travelAxis != nextAxis)
 				continue;
 			if (nextAxis == null) {
-				float sharedRange = Math.min(weakestExitRange, range) / (exits.size() + 1);
-				if (sharedRange >= MIN_FLOW_DISTANCE && canVent.test(port)) {
-					exits.add(new Exit(port, range));
-					weakestExitRange = Math.min(weakestExitRange, range);
-				}
+				if (canVent.test(port))
+					exits.add(new Exit(port, (float) range));
 				continue;
 			}
-
-			if (path.stems() == MAX_STEMS || (stems.size() == MAX_STEMS && !stems.contains(nextPos)))
+			if (FrogStomachFungusStemBlock.isCapped(nextState, port.direction().getOpposite()))
 				continue;
-			stems.add(nextPos);
-			enqueueStem(queue, visited, nextPos, nextAxis, port.direction(), path.stems() + 1, path.turns());
+
+			enqueueStem(queue, visited, nextPos, nextState, port.direction(), path.loss() + LOSS_PER_STEM);
 		}
 		return exits;
 	}
 
-	private static void enqueueStem(ArrayDeque<Path> queue, Set<Port> visited, BlockPos pos, Direction.Axis axis,
-		Direction incoming, int stems, int turns) {
-		// Prefer the axial path when several outlets compete for the limit.
-		if (incoming.getAxis() == axis) {
-			enqueue(queue, visited, new Port(pos, incoming), axis, stems, turns);
-		} else {
-			Direction axial = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE);
-			enqueue(queue, visited, new Port(pos, axial), axis, stems, turns + 1);
-			enqueue(queue, visited, new Port(pos, axial.getOpposite()), axis, stems, turns + 1);
-		}
+	private static void enqueueStem(PriorityQueue<Path> queue, Set<Port> visited, BlockPos pos, BlockState state,
+		Direction incoming, double loss) {
+		Direction.Axis axis = state.getValue(FrogStomachFungusStemBlock.AXIS);
 		Direction back = incoming.getOpposite();
-		for (Direction side : Direction.values()) {
-			if (side.getAxis() != axis && side != back)
-				enqueue(queue, visited, new Port(pos, side), axis, stems, turns + (side == incoming ? 0 : 1));
+		for (Direction direction : Direction.values()) {
+			if (direction == back || FrogStomachFungusStemBlock.isCapped(state, direction))
+				continue;
+			Port port = new Port(pos, direction);
+			if (!visited.contains(port))
+				queue.add(new Path(port, axis, loss + (direction == incoming ? 0 : LOSS_PER_TURN)));
 		}
-	}
-
-	private static void enqueue(ArrayDeque<Path> queue, Set<Port> visited, Port port, Direction.Axis axis,
-		int stems, int turns) {
-		if (visited.add(port))
-			queue.addLast(new Path(port, axis, stems, turns));
 	}
 
 	private static void watchOutletRay(Level level, Port port, int limit, Map<BlockPos, BlockState> watched) {
@@ -291,6 +287,6 @@ public final class FrogStemDuctBehaviour extends BlockEntityBehaviour {
 	}
 
 	private record Port(BlockPos pos, Direction direction) {}
-	private record Path(Port port, Direction.Axis axis, int stems, int turns) {}
+	private record Path(Port port, Direction.Axis axis, double loss) {}
 	private record Exit(Port port, float range) {}
 }

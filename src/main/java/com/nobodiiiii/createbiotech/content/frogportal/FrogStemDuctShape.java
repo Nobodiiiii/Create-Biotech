@@ -29,8 +29,8 @@ public final class FrogStemDuctShape extends ArrayVoxelShape {
 		return ALL_SIDES & ~(sideBit(positive) | sideBit(positive.getOpposite()));
 	}
 
-	public static FrogStemDuctShape forConnections(Axis axis, int sideConnections) {
-		return SHAPES[axis.ordinal()][sideConnections];
+	public static FrogStemDuctShape forOpenings(Axis axis, int openings) {
+		return SHAPES[axis.ordinal()][openings];
 	}
 
 	public static float pixelEdge(int index) {
@@ -44,23 +44,20 @@ public final class FrogStemDuctShape extends ArrayVoxelShape {
 	private static FrogStemDuctShape[][] buildShapes() {
 		FrogStemDuctShape[][] shapes = new FrogStemDuctShape[Axis.values().length][ALL_SIDES + 1];
 		for (Axis axis : Axis.values()) {
-			int lateral = lateralSides(axis);
-			for (int connections = 0; connections <= ALL_SIDES; connections++) {
-				if ((connections & ~lateral) == 0)
-					shapes[axis.ordinal()][connections] = buildShape(axis, connections);
-			}
+			for (int openings = 0; openings <= ALL_SIDES; openings++)
+				shapes[axis.ordinal()][openings] = buildShape(axis, openings);
 		}
 		return shapes;
 	}
 
-	private static FrogStemDuctShape buildShape(Axis axis, int connections) {
+	private static FrogStemDuctShape buildShape(Axis axis, int openings) {
 		var cells = new BitSetDiscreteVoxelShape(GRID_SIZE, GRID_SIZE, GRID_SIZE);
 		for (int x = 0; x < GRID_SIZE; x++) {
 			for (int y = 0; y < GRID_SIZE; y++) {
 				for (int z = 0; z < GRID_SIZE; z++) {
-					if (!insideBore(axis, connections, Axis.X, x, y, z)
-						&& !insideBore(axis, connections, Axis.Y, y, x, z)
-						&& !insideBore(axis, connections, Axis.Z, z, x, y))
+					if (!insideBore(axis, openings, Axis.X, x, y, z)
+						&& !insideBore(axis, openings, Axis.Y, y, x, z)
+						&& !insideBore(axis, openings, Axis.Z, z, x, y))
 						cells.fill(x, y, z);
 				}
 			}
@@ -68,17 +65,17 @@ public final class FrogStemDuctShape extends ArrayVoxelShape {
 		return new FrogStemDuctShape(cells);
 	}
 
-	private static boolean insideBore(Axis stemAxis, int connections, Axis boreAxis, int depth, int u, int v) {
+	private static boolean insideBore(Axis stemAxis, int openings, Axis boreAxis, int depth, int u, int v) {
 		// Omit the four corner cells from the 8 by 8 opening.
 		if (u == 0 || v == 0 || u == GRID_SIZE - 1 || v == GRID_SIZE - 1 || (u != CENTER && v != CENTER))
 			return false;
-		if (boreAxis == stemAxis)
+		if (boreAxis == stemAxis && depth > 0 && depth < GRID_SIZE - 1)
 			return true;
-		// The middle layer is already open where a side bore meets the axial bore.
-		if (depth == CENTER)
+		// Side bores stop where they reach the permanent middle of the axial bore.
+		if (boreAxis != stemAxis && depth == CENTER)
 			return false;
 		AxisDirection end = depth < CENTER ? AxisDirection.NEGATIVE : AxisDirection.POSITIVE;
 		Direction side = Direction.fromAxisAndDirection(boreAxis, end);
-		return (connections & sideBit(side)) != 0;
+		return (openings & sideBit(side)) != 0;
 	}
 }

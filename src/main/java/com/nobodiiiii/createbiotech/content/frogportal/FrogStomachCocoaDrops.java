@@ -27,12 +27,15 @@ public final class FrogStomachCocoaDrops {
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-		if (!(event.getLevel() instanceof ServerLevel level) || event.getHand() != InteractionHand.MAIN_HAND
+		if (!(event.getLevel() instanceof ServerLevel level)
+			|| !level.dimension().equals(FrogStomachDimensions.FROG_STOMACH)
+			|| event.getHand() != InteractionHand.MAIN_HAND
 			|| event.getEntity().isSpectator() || event.getUseBlock().isFalse())
 			return;
 
 		BlockPos pos = event.getPos();
-		if (!level.getBlockState(pos).is(COCOA_DROP_BLOCKS) || level.random.nextInt(67) != 0)
+		if (!level.getBlockState(pos).is(COCOA_DROP_BLOCKS) || FrogStomachMaterials.casingAt(level, pos) != null
+			|| level.random.nextInt(67) != 0)
 			return;
 
 		ItemStack cocoaBeans = new ItemStack(Items.COCOA_BEANS);

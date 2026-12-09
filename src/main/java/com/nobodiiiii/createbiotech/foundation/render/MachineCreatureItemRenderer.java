@@ -38,7 +38,7 @@ public abstract class MachineCreatureItemRenderer extends BlockEntityWithoutLeve
 		GuiEntityItemElement.ofModel((pose, buffers, light) -> renderAtFeet(stack, pose, buffers, light, overlay))
 			.blockCentered()
 			.geometryCenter(center)
-			.fixedScale(scaleFor(stack))
+			.fixedScale(scaleFor(stack, displayContext))
 			.yRotation(GuiEntityItemElement.baseYRotation(displayContext) + additionalYRotation(stack, displayContext))
 			.packedLight(packedLight)
 			.render(poseStack, buffer);
@@ -46,7 +46,7 @@ public abstract class MachineCreatureItemRenderer extends BlockEntityWithoutLeve
 
 	protected abstract void prepareModel(ItemStack stack, boolean measuring);
 
-	protected float scaleFor(ItemStack stack) {
+	protected float scaleFor(ItemStack stack, ItemDisplayContext displayContext) {
 		return scale;
 	}
 

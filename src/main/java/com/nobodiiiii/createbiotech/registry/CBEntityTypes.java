@@ -7,6 +7,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CardboardBoxEntity;
 import com.nobodiiiii.createbiotech.content.dingdongchicken.DingDongChickenEntity;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSlimeSpawning;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastHotAirBalloonEntity;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastHotAirBalloonSeatEntity;
 import com.simibubi.create.content.logistics.box.PackageEntity;
@@ -129,6 +130,8 @@ public class CBEntityTypes {
 	}
 
 	private static void registerSpawnPlacements(RegisterSpawnPlacementsEvent event) {
+		event.register(EntityType.SLIME, FrogStomachSlimeSpawning::checkSpawnRules,
+			RegisterSpawnPlacementsEvent.Operation.REPLACE);
 		event.register(DEVOURER.get(), (level, pos, type) -> SpawnPlacements.isSpawnPositionOk(EntityType.SLIME, level, pos),
 			SpawnPlacements.getHeightmapType(EntityType.SLIME),
 			(type, level, reason, pos, random) -> SpawnPlacements.checkSpawnRules(EntityType.SLIME, level, reason, pos, random),

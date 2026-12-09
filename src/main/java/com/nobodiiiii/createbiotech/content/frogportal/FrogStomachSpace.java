@@ -21,8 +21,8 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -259,7 +259,7 @@ public final class FrogStomachSpace {
 				for (int y = origin.getY() + 1; y <= maxSpawnY; y++) {
 					spawnPos.set(x, y, z);
 					BlockState support = level.getBlockState(spawnPos.below());
-					if (FrogStomachSlimeSpawning.isSlimeSpawnSurface(support)
+					if (support.is(FrogStomachSlimeSpawning.SLIMES_SPAWNABLE_ON)
 						&& level.getBlockState(spawnPos).isAir()
 						&& level.getBlockState(spawnPos.above()).isAir())
 						positions.add(spawnPos.immutable());

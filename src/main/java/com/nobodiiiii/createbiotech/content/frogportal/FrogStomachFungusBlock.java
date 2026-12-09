@@ -1,5 +1,7 @@
 package com.nobodiiiii.createbiotech.content.frogportal;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
@@ -147,6 +149,7 @@ public class FrogStomachFungusBlock extends Block implements BonemealableBlock {
 		Direction firstAxis = firstPerpendicularAxis(growthDirection);
 		Direction secondAxis = secondPerpendicularAxis(growthDirection);
 		BlockPos.MutableBlockPos target = new BlockPos.MutableBlockPos();
+		Set<BlockPos> occupied = new HashSet<>();
 		for (FrogStomachFungusGeometry.Cell cell : geometry.cells()) {
 			setTarget(target, origin, growthDirection, firstAxis, secondAxis, cell);
 			if (level.isOutsideBuildHeight(target) || !canOccupy.test(target))
@@ -156,6 +159,7 @@ public class FrogStomachFungusBlock extends Block implements BonemealableBlock {
 				&& current.is(CBBlocks.FROG_STOMACH_FUNGUS.get());
 			if (!current.isAir() && !replaceableOrigin)
 				return false;
+			occupied.add(target.immutable());
 		}
 
 		BlockState stem = CBBlocks.FROG_STOMACH_FUNGUS_STEM.get().defaultBlockState()
@@ -164,16 +168,28 @@ public class FrogStomachFungusBlock extends Block implements BonemealableBlock {
 		BlockState cap = CBBlocks.FROG_STOMACH_FUNGUS_CAP.get().defaultBlockState()
 			.setValue(BlockStateProperties.AXIS, growthDirection.getAxis());
 		for (FrogStomachFungusGeometry.Cell cell : geometry.cells()) {
+			setTarget(target, origin, growthDirection, firstAxis, secondAxis, cell);
 			BlockState state = switch (cell.part()) {
-				case STEM -> stem;
+				case STEM -> capExposedEnds(stem, target, growthDirection, occupied, level);
 				case MUCOSA -> mucosa;
 				case CAP -> cap;
 				case FROGLIGHT -> randomFroglight(random, growthDirection);
 			};
-			setTarget(target, origin, growthDirection, firstAxis, secondAxis, cell);
 			level.setBlock(target, state, Block.UPDATE_CLIENTS);
 		}
 		return true;
+	}
+
+	private static BlockState capExposedEnds(BlockState stem, BlockPos pos, Direction growthDirection,
+		Set<BlockPos> occupied, BlockGetter level) {
+		Direction base = growthDirection.getOpposite();
+		BlockPos tipNeighbor = pos.relative(growthDirection);
+		BlockPos baseNeighbor = pos.relative(base);
+		if (!occupied.contains(tipNeighbor) && level.getBlockState(tipNeighbor).isAir())
+			stem = FrogStomachFungusStemBlock.capEnd(stem, growthDirection);
+		if (!occupied.contains(baseNeighbor) && level.getBlockState(baseNeighbor).isAir())
+			stem = FrogStomachFungusStemBlock.capEnd(stem, base);
+		return stem;
 	}
 
 	private static BlockState randomFroglight(RandomSource random, Direction growthDirection) {

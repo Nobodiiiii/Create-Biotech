@@ -10,7 +10,6 @@ import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
 import com.nobodiiiii.createbiotech.registry.CBDataComponents;
-import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllTags;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 
@@ -161,7 +160,7 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 		Player player, InteractionHand hand, BlockHitResult hit) {
 		if (isFactory(state) && !player.isShiftKeyDown() && player.mayBuild()
 			&& stack.getItem() instanceof BlockItem item
-			&& (AllTags.AllBlockTags.CASING.matches(stack) || AllBlocks.ITEM_VAULT.isIn(stack))
+			&& AllTags.AllBlockTags.CASING.matches(stack)
 			&& level.getBlockEntity(getMainPos(pos, state)) instanceof GiantFrogBlockEntity frog
 			&& frog.getBlockState().is(this) && frog.getCasing() == null) {
 			if (level instanceof ServerLevel serverLevel) {

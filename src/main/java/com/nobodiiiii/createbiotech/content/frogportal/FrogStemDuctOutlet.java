@@ -46,6 +46,8 @@ final class FrogStemDuctOutlet implements IAirCurrentSource {
 	}
 
 	void tick(Level level, boolean findEntities) {
+		if (current.maxDistance == 0)
+			return;
 		if (findEntities)
 			current.findEntities();
 		current.tickOutlet(level);

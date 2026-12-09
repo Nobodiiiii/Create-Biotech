@@ -142,6 +142,8 @@ public class CreateBiotechClient {
 
 	@SubscribeEvent
 	public static void registerGuiOverlays(RegisterGuiLayersEvent event) {
+		event.registerBelow(VanillaGuiLayers.CAMERA_OVERLAYS, CreateBiotech.asResource("frog_stomach_secretion_overlay"),
+			FrogStomachSecretionOverlay::render);
 		event.registerAbove(VanillaGuiLayers.HOTBAR, CreateBiotech.asResource("ghast_balloon_magnet_prompt"),
 			GhastBalloonMagnetSnapOverlay.INSTANCE);
 		event.registerAbove(VanillaGuiLayers.HOTBAR, CreateBiotech.asResource("allay_courier_eta"),

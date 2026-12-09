@@ -10,6 +10,7 @@ import java.util.Set;
 
 import org.joml.Vector3d;
 
+import com.simibubi.create.content.kinetics.fan.AirCurrent;
 import com.simibubi.create.content.kinetics.fan.EncasedFanBlockEntity;
 
 import dev.ryanhcode.sable.Sable;
@@ -23,6 +24,7 @@ import dev.ryanhcode.sable.companion.math.JOMLConversion;
 import dev.ryanhcode.sable.platform.SableEventPlatform;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.neoforge.common.NeoForge;
@@ -97,11 +99,14 @@ final class FrogStemDuctPropulsion {
 				Collection<FrogStemDuctOutlet> outlets = duct.getCurrentOutlets(level);
 				if (outlets.isEmpty())
 					continue;
-				List<FrogStemDuctOutlet> shipOutlets = new ArrayList<>(outlets.size());
+				List<ThrustOutlet> shipOutlets = new ArrayList<>(outlets.size());
 				for (FrogStemDuctOutlet outlet : outlets) {
-					if (outlet.getAirCurrent().maxDistance > 0
-						&& Sable.HELPER.getContaining(level, outlet.getAirCurrentPos()) == ship)
-						shipOutlets.add(outlet);
+					BlockPos pos = outlet.getAirCurrentPos();
+					if (Sable.HELPER.getContaining(level, pos) != ship)
+						continue;
+					float range = thrustRange(level, ship, outlet);
+					if (range > 0)
+						shipOutlets.add(new ThrustOutlet(pos, outlet.getAirFlowDirection().getOpposite(), range));
 				}
 				if (!shipOutlets.isEmpty()) {
 					Propulsion propulsion = new Propulsion(duct, ship, actor.getPropeller(), shipOutlets, fan.getMaxDistance());
@@ -122,8 +127,39 @@ final class FrogStemDuctPropulsion {
 		}
 	}
 
+	private static float thrustRange(ServerLevel level, ServerSubLevel ship, FrogStemDuctOutlet outlet) {
+		float nominalRange = outlet.getMaxDistance();
+		float airRange = outlet.getAirCurrent().maxDistance;
+		int clearBlocks = (int) airRange;
+		if (airRange >= nominalRange || airRange != clearBlocks)
+			return airRange;
+
+		BlockPos origin = outlet.getAirCurrentPos();
+		Direction side = outlet.getAirflowOriginSide();
+		BlockPos stop = origin.relative(side, clearBlocks + 1);
+		if (level.isOutsideBuildHeight(stop) || level.isLoaded(stop))
+			return airRange;
+
+		// AirCurrent stops at missing plot chunks. For thrust those chunks are open space, but real
+		// obstructions farther along the ray may still belong to this ship.
+		for (int distance = clearBlocks + 1; distance < nominalRange; distance++) {
+			BlockPos pos = origin.relative(side, distance + 1);
+			if (Sable.HELPER.getContaining(level, pos) != ship)
+				break;
+			if (!level.isLoaded(pos))
+				continue;
+			float step = Math.min(1, nominalRange - distance);
+			float clear = AirCurrent.getFlowLimit(level, origin.relative(side, distance), step, side);
+			if (clear < step)
+				return distance + clear;
+		}
+		return nominalRange;
+	}
+
+	private record ThrustOutlet(BlockPos pos, Direction reaction, float range) {}
+
 	private record Propulsion(FrogStemDuctBehaviour duct, ServerSubLevel ship, BlockEntityPropeller fan,
-		List<FrogStemDuctOutlet> outlets, float fanRange) {
+		List<ThrustOutlet> outlets, float fanRange) {
 		private void apply(double timeStep, ForceGroup propulsionGroup) {
 			double fanImpulse = fan.getScaledThrust() * timeStep;
 			if (fanImpulse == 0 || !Double.isFinite(fanImpulse))
@@ -139,12 +175,10 @@ final class FrogStemDuctPropulsion {
 				forces.getForceTotal().applyImpulseAtPoint(ship, point, direct.negate());
 			}
 
-			for (FrogStemDuctOutlet outlet : outlets) {
-				// Range is already divided among the outlets and includes the pipe losses and the outlet obstruction.
-				double impulse = Math.abs(fanImpulse) * (outlet.getAirCurrent().maxDistance / fanRange);
-				Direction reaction = outlet.getAirFlowDirection().getOpposite();
-				Vector3d normal = JOMLConversion.atLowerCornerOf(reaction.getNormal());
-				Vector3d point = JOMLConversion.atCenterOf(outlet.getAirCurrentPos());
+			for (ThrustOutlet outlet : outlets) {
+				double impulse = Math.abs(fanImpulse) * (outlet.range() / fanRange);
+				Vector3d normal = JOMLConversion.atLowerCornerOf(outlet.reaction().getNormal());
+				Vector3d point = JOMLConversion.atCenterOf(outlet.pos());
 				point.fma(-0.5, normal);
 				forces.applyAndRecordPointForce(point, normal.mul(impulse));
 			}
