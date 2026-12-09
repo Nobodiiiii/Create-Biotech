@@ -52,6 +52,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.level.pathfinder.PathComputationType;
@@ -59,6 +60,7 @@ import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -66,6 +68,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifecycle.Part, IWrenchable {
 	public static final MapCodec<GiantFrogBlock> CODEC = simpleCodec(GiantFrogBlock::new);
 	public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
+	public static final EnumProperty<GiantFrogVariant> VARIANT = EnumProperty.create("variant", GiantFrogVariant.class);
 	public static final IntegerProperty X_OFFSET = IntegerProperty.create("x", 0, 2);
 	public static final IntegerProperty Y_OFFSET = IntegerProperty.create("y", 0, 1);
 	public static final IntegerProperty Z_OFFSET = IntegerProperty.create("z", 0, 2);
@@ -101,6 +104,7 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 		super(properties);
 		registerDefaultState(defaultBlockState()
 			.setValue(FACING, Direction.NORTH)
+			.setValue(VARIANT, GiantFrogVariant.TEMPERATE)
 			.setValue(X_OFFSET, CENTER_OFFSET)
 			.setValue(Y_OFFSET, 0)
 			.setValue(Z_OFFSET, CENTER_OFFSET));
@@ -113,7 +117,7 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 
 	@Override
 	protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-		builder.add(FACING, X_OFFSET, Y_OFFSET, Z_OFFSET);
+		builder.add(FACING, VARIANT, X_OFFSET, Y_OFFSET, Z_OFFSET);
 	}
 
 	@Override
@@ -121,7 +125,8 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 		BlockPos pos = context.getClickedPos();
 		if (!canPlaceAt(context.getLevel(), pos, context))
 			return null;
-		return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
+		return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite())
+			.setValue(VARIANT, GiantFrogVariant.fromStack(context.getItemInHand()));
 	}
 
 	@Override
@@ -130,7 +135,7 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 
 		// Placed on both sides like vanilla doors do: leaving the client with a lone
 		// anchor makes the frog's shape pop in only once the server's updates arrive.
-		BlockState partState = defaultBlockState().setValue(FACING, state.getValue(FACING));
+		BlockState partState = state;
 		forEachOccupiedOffset((x, y, z) -> {
 			if (x == CENTER_OFFSET && y == 0 && z == CENTER_OFFSET)
 				return;
@@ -143,7 +148,7 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 			return;
 		if (level.getBlockEntity(pos) instanceof GiantFrogBlockEntity frog) {
 			ResourceLocation casingId = stack.get(CBDataComponents.GIANT_FROG_CASING.get());
-			if (state.is(CBBlocks.GIANT_FROG_FACTORY.get()) && casingId != null)
+			if (isFactory(state) && casingId != null)
 				BuiltInRegistries.BLOCK.getOptional(casingId).ifPresent(frog::setCasing);
 			Long index = stack.get(CBDataComponents.FROG_STOMACH_SPACE.get());
 			if (index != null)
@@ -154,7 +159,7 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 	@Override
 	protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
 		Player player, InteractionHand hand, BlockHitResult hit) {
-		if (state.is(CBBlocks.GIANT_FROG_FACTORY.get()) && !player.isShiftKeyDown() && player.mayBuild()
+		if (isFactory(state) && !player.isShiftKeyDown() && player.mayBuild()
 			&& stack.getItem() instanceof BlockItem item
 			&& (AllTags.AllBlockTags.CASING.matches(stack) || AllBlocks.ITEM_VAULT.isIn(stack))
 			&& level.getBlockEntity(getMainPos(pos, state)) instanceof GiantFrogBlockEntity frog
@@ -182,7 +187,7 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 	public InteractionResult onSneakWrenched(BlockState state, UseOnContext context) {
 		Level level = context.getLevel();
 		BlockPos pos = context.getClickedPos();
-		if (!state.is(CBBlocks.GIANT_FROG_FACTORY.get())
+		if (!isFactory(state)
 			|| !(level.getBlockEntity(getMainPos(pos, state)) instanceof GiantFrogBlockEntity frog)
 			|| !frog.getBlockState().is(this) || frog.getCasing() == null)
 			return InteractionResult.PASS;
@@ -329,9 +334,21 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 		// Which parts drop is the loot table's call; all this adds is the stomach the
 		// frog is bound to, which lives in the block entity rather than in a component.
 		List<ItemStack> drops = super.getDrops(state, builder);
+		drops.forEach(stack -> {
+			if (stack.is(asItem()))
+				state.getValue(VARIANT).applyTo(stack);
+		});
 		if (builder.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof GiantFrogBlockEntity frog)
 			drops.forEach(stack -> addFrogComponents(stack, frog));
 		return drops;
+	}
+
+	@Override
+	public ItemStack getCloneItemStack(BlockState state, HitResult target, LevelReader level, BlockPos pos,
+		Player player) {
+		ItemStack stack = super.getCloneItemStack(state, target, level, pos, player);
+		state.getValue(VARIANT).applyTo(stack);
+		return stack;
 	}
 
 	public static AABB getBodyBounds(BlockPos pos) {
@@ -443,8 +460,12 @@ public class GiantFrogBlock extends BaseEntityBlock implements CBMultiBlockLifec
 			&& state.getValue(Z_OFFSET) == CENTER_OFFSET;
 	}
 
+	public static boolean isFactory(BlockState state) {
+		return state.is(CBBlocks.GIANT_FROG_FACTORY.get());
+	}
+
 	public static boolean isMouthInputPart(BlockState state) {
-		if (state.getValue(Y_OFFSET) != 0)
+		if (!isFactory(state) || state.getValue(Y_OFFSET) != 0)
 			return false;
 		Direction facing = state.getValue(FACING);
 		int x = state.getValue(X_OFFSET);

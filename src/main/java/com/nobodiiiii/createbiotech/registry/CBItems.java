@@ -26,6 +26,7 @@ import com.nobodiiiii.createbiotech.content.experience.HiddenExperienceItem;
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultItem;
 import com.nobodiiiii.createbiotech.content.cardboardbox.LargeCardboardBoxItem;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogItem;
+import com.nobodiiiii.createbiotech.content.giantfrog.IncompleteGiantFrogItem;
 import com.nobodiiiii.createbiotech.content.magmabelt.MagmaBeltConnectorItem;
 import com.nobodiiiii.createbiotech.content.magmacubeburner.MagmaCubeBurnerItem;
 import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltConnectorItem;
@@ -52,7 +53,6 @@ import com.nobodiiiii.createbiotech.content.wirelessterminal.WirelessTerminalIte
 import com.nobodiiiii.createbiotech.content.automaticfishreleasemachine.AutomaticFishReleaseMachineItem;
 import com.simibubi.create.content.logistics.tableCloth.TableClothBlockItem;
 import com.simibubi.create.content.decoration.MetalScaffoldingBlockItem;
-import com.simibubi.create.content.processing.sequenced.SequencedAssemblyItem;
 import com.nobodiiiii.createbiotech.foundation.item.BlockCenteredRenderedLivingEntityItem;
 import com.nobodiiiii.createbiotech.content.allay.block.allayport.AllayPortItem;
 import com.nobodiiiii.createbiotech.content.allay.item.allaycourier.AllayCourierItem;
@@ -326,14 +326,14 @@ public class CBItems {
 		() -> new GiantFrogItem(CBBlocks.GIANT_FROG.get(), new Item.Properties().stacksTo(1)));
 
 	public static final DeferredHolder<Item, Item> INCOMPLETE_GIANT_FROG = ITEMS.register("incomplete_giant_frog",
-		() -> new SequencedAssemblyItem(new Item.Properties()));
+		() -> new IncompleteGiantFrogItem(new Item.Properties(), "giant_frog"));
 
 	public static final DeferredHolder<Item, Item> GIANT_FROG_FACTORY = ITEMS.register("giant_frog_factory",
 		() -> new GiantFrogItem(CBBlocks.GIANT_FROG_FACTORY.get(), new Item.Properties().stacksTo(1)));
 
 	public static final DeferredHolder<Item, Item> INCOMPLETE_GIANT_FROG_FACTORY =
 		ITEMS.register("incomplete_giant_frog_factory",
-			() -> new SequencedAssemblyItem(new Item.Properties()));
+			() -> new IncompleteGiantFrogItem(new Item.Properties(), "giant_frog_factory"));
 
 	public static final DeferredHolder<Item, Item> FROG_STOMACH_WALL = ITEMS.register("frog_stomach_wall",
 		() -> new BlockItem(CBBlocks.FROG_STOMACH_WALL.get(), new Item.Properties()));

@@ -1,10 +1,14 @@
 package com.nobodiiiii.createbiotech.content.frogportal;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
+
+import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogVariant;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -40,6 +44,7 @@ public class FrogStomachSavedData extends SavedData {
 	private final Map<Long, FrogLocation> frogLocations = new HashMap<>();
 	private final Map<Long, FrogStomachRoom> rooms = new HashMap<>();
 	private final Map<Long, Long> roomByChunk = new HashMap<>();
+	private final Set<Long> initializedOrganicApproaches = new HashSet<>();
 
 	public static FrogStomachSavedData get(MinecraftServer server) {
 		return server.overworld()
@@ -62,6 +67,15 @@ public class FrogStomachSavedData extends SavedData {
 
 	public long roomInChunk(ChunkPos chunk) {
 		return roomByChunk.getOrDefault(chunk.toLong(), -1L);
+	}
+
+	boolean hasInitializedOrganicApproaches(long index) {
+		return initializedOrganicApproaches.contains(index);
+	}
+
+	void markOrganicApproachesInitialized(long index) {
+		if (initializedOrganicApproaches.add(index))
+			setDirty();
 	}
 
 	void setRoom(long index, FrogStomachRoom room) {
@@ -141,6 +155,9 @@ public class FrogStomachSavedData extends SavedData {
 			roomTag.putInt("Width", room.width());
 			roomTag.putInt("Height", room.height());
 			roomTag.putBoolean("Factory", room.factory());
+			roomTag.putString("Variant", room.variant().getSerializedName());
+			if (hasInitializedOrganicApproaches(index))
+				roomTag.putBoolean("OrganicApproaches", true);
 			roomTags.add(roomTag);
 		});
 		tag.put("Rooms", roomTags);
@@ -190,8 +207,12 @@ public class FrogStomachSavedData extends SavedData {
 				|| !room.contains("Factory", Tag.TAG_BYTE))
 				continue;
 			try {
-				data.setRoom(room.getLong("SpaceIndex"), new FrogStomachRoom(BlockPos.of(room.getLong("Origin")),
-					room.getInt("Width"), room.getInt("Height"), room.getBoolean("Factory")));
+				long index = room.getLong("SpaceIndex");
+				data.setRoom(index, new FrogStomachRoom(BlockPos.of(room.getLong("Origin")),
+					room.getInt("Width"), room.getInt("Height"), room.getBoolean("Factory"),
+					GiantFrogVariant.fromName(room.getString("Variant"))));
+				if (room.getBoolean("OrganicApproaches"))
+					data.initializedOrganicApproaches.add(index);
 			} catch (IllegalArgumentException ignored) {}
 		}
 		data.setDirty(false);

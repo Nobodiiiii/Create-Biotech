@@ -1,11 +1,14 @@
 package com.nobodiiiii.createbiotech.content.giantfrog;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.nobodiiiii.createbiotech.foundation.render.GiantFrogVariantModel;
 import com.nobodiiiii.createbiotech.foundation.render.MachineCreatureItemRenderer;
 import com.nobodiiiii.createbiotech.foundation.render.MachineCreatureModels;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.simibubi.create.AllDataComponents;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe.SequencedAssembly;
 
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 
@@ -22,6 +25,12 @@ public final class GiantFrogItemRenderer extends MachineCreatureItemRenderer {
 	@Override
 	protected void prepareModel(ItemStack stack, boolean measuring) {
 		GiantFrogVisual.prepareModel(model, false, 0);
+	}
+
+	@Override
+	protected void renderModel(ItemStack stack, PoseStack poseStack, MultiBufferSource buffer, int light, int overlay) {
+		model.renderAsItem(stack, poseStack, buffer, light, overlay,
+			GiantFrogVariantModel.quads(GiantFrogVariant.fromStack(stack), null));
 	}
 
 	@Override

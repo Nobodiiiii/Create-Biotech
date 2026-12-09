@@ -15,12 +15,15 @@ import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachDimensions;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachRoom;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSavedData;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSpace;
+import com.nobodiiiii.createbiotech.content.magmabelt.MagmaBeltBlock;
 import com.nobodiiiii.createbiotech.content.magmabelt.MagmaBeltBlockEntity;
-import com.nobodiiiii.createbiotech.content.slimebelt.SlimeBeltBlockEntity;
 import com.nobodiiiii.createbiotech.content.slimearmor.SlimeArmorHandler;
+import com.nobodiiiii.createbiotech.content.slimebelt.SlimeBeltBlock;
+import com.nobodiiiii.createbiotech.content.slimebelt.SlimeBeltBlockEntity;
+import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
 import com.nobodiiiii.createbiotech.network.CBPackets;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
-import com.nobodiiiii.createbiotech.registry.CBBlocks;
+import com.simibubi.create.content.kinetics.belt.BeltBlock;
 import com.simibubi.create.content.kinetics.belt.BeltBlockEntity;
 import com.simibubi.create.content.kinetics.belt.behaviour.DirectBeltInputBehaviour;
 import com.simibubi.create.content.kinetics.belt.transport.TransportedItemStack;
@@ -40,6 +43,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Slime;
 import net.minecraft.world.entity.player.Player;
@@ -135,22 +139,29 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		if (!be.frogLocationRecorded && (be.hasSpace || be.stomachChunkTicket != null))
 			be.recordFrogLocation(serverLevel.getServer());
 
-		be.tickServerBeltTransfer();
-		be.tickMouthBeltPassengers(serverLevel, pos, state);
-		if (be.pendingEat != null) {
-			be.tickPendingEat(serverLevel, pos, state);
+		if (GiantFrogBlock.isFactory(state)) {
+			be.tickServerBeltTransfer();
+			be.tickMouthBeltPassengers(serverLevel, pos, state);
 			return;
 		}
-		if (be.hasActiveBeltTransfer())
-			return;
+		// Return an item buffered by an ordinary frog in an older save.
+		be.dropBeltTransferItem();
+		be.tickHunting(serverLevel, pos, state);
+	}
 
-		if (be.eatCooldown > 0) {
-			be.eatCooldown--;
+	private void tickHunting(ServerLevel level, BlockPos pos, BlockState state) {
+		if (pendingEat != null) {
+			tickPendingEat(level, pos, state);
 			return;
 		}
 
-		be.eatCooldown = EAT_INTERVAL;
-		be.tryStartEating(serverLevel, pos, state);
+		if (eatCooldown > 0) {
+			eatCooldown--;
+			return;
+		}
+
+		eatCooldown = EAT_INTERVAL;
+		tryStartEating(level, pos, state);
 	}
 
 	private void tryStartEating(ServerLevel level, BlockPos pos, BlockState state) {
@@ -287,13 +298,12 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	}
 
 	public boolean isMouthHeldOpenByBelt() {
-		if (level == null || !GiantFrogBlock.isMain(getBlockState()))
+		BlockState state = getBlockState();
+		if (level == null || !GiantFrogBlock.isFactory(state) || !GiantFrogBlock.isMain(state))
 			return false;
-		Direction facing = getFacing(getBlockState());
-		BlockPos beltPos = GiantFrogBlock.getMouthInputPos(worldPosition, getBlockState())
-			.relative(facing);
-		Direction requiredMovement = facing.getOpposite();
-		return hasActiveBeltTransfer() || isBeltMovingToward(level, beltPos, requiredMovement);
+		Direction facing = getFacing(state);
+		BlockPos beltPos = GiantFrogBlock.getMouthExitPos(worldPosition, facing);
+		return hasActiveBeltTransfer() || isBeltMovingToward(level, beltPos, facing.getOpposite());
 	}
 
 	public float getTongueAnimationAge(float partialTicks) {
@@ -338,7 +348,9 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		FrogStomachSavedData data = FrogStomachSavedData.get(server);
 		if (!hasSpace) {
 			spaceIndex = data.allocateSpace();
-			FrogStomachSpace.createRoom(frogLevel, spaceIndex, getBlockState().is(CBBlocks.GIANT_FROG_FACTORY.get()));
+			BlockState state = getBlockState();
+			FrogStomachSpace.createRoom(frogLevel, spaceIndex, GiantFrogBlock.isFactory(state),
+				state.getValue(GiantFrogBlock.VARIANT));
 			hasSpace = true;
 			setChanged();
 		} else {
@@ -431,32 +443,30 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	}
 
 	private boolean canAcceptBeltInput(Direction side) {
-		return isMouthInputSide(side) && getMainFrog() != null;
+		return getFeedingBeltSpeed(side) > 0.0f && getMainFrog() != null;
 	}
 
 	private boolean isBeltTransferOccupied(Direction side) {
 		if (!isMouthInputSide(side))
 			return false;
 		GiantFrogBlockEntity mainFrog = getMainFrog();
-		return mainFrog == null || mainFrog.isBusyAtMouth();
+		return mainFrog == null || mainFrog.hasActiveBeltTransfer();
 	}
 
 	private boolean isMouthInputSide(Direction side) {
 		return GiantFrogBlock.isMouthInputPart(getBlockState()) && side == getFacing(getBlockState()).getOpposite();
 	}
 
-	private boolean isBusyAtMouth() {
-		return hasActiveBeltTransfer() || pendingEat != null;
-	}
-
 	private ItemStack handleBeltInsertion(TransportedItemStack transported, Direction side, boolean simulate) {
-		GiantFrogBlockEntity mainFrog = isMouthInputSide(side) ? getMainFrog() : null;
-		if (mainFrog == null || mainFrog.isBusyAtMouth())
+		float speed = getFeedingBeltSpeed(side);
+		GiantFrogBlockEntity mainFrog = speed > 0.0f ? getMainFrog() : null;
+		if (mainFrog == null || mainFrog.hasActiveBeltTransfer())
 			return transported.stack;
 		if (simulate)
 			return ItemStack.EMPTY;
 
-		mainFrog.beginBeltTransfer(transported, getBeltTransferDuration());
+		float duration = speed > 1.0E-4f ? BELT_TRANSFER_DISTANCE / speed : DEFAULT_BELT_TRANSFER_TICKS;
+		mainFrog.beginBeltTransfer(transported, duration);
 		return ItemStack.EMPTY;
 	}
 
@@ -502,7 +512,11 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			return;
 
 		ItemStack transferred = beltTransferItem.stack.copy();
-		Vec3 dropPos = getBeltTransferPosition(1.0f).add(Vec3.atLowerCornerOf(worldPosition));
+		BlockState state = getBlockState();
+		Vec3 dropPos = GiantFrogBlock.isFactory(state)
+			? getBeltTransferPosition(1.0f).add(Vec3.atLowerCornerOf(worldPosition))
+			: Vec3.atBottomCenterOf(GiantFrogBlock.getMouthExitPos(worldPosition, getFacing(state)))
+				.add(0.0d, BELT_ITEM_Y, 0.0d);
 		clearBeltTransfer();
 		dropItemAtBeltTransfer(transferred, dropPos);
 		setChanged();
@@ -525,27 +539,23 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		beltTransferRoomReady = false;
 	}
 
-	private float getBeltTransferDuration() {
-		if (level == null)
-			return DEFAULT_BELT_TRANSFER_TICKS;
+	private float getFeedingBeltSpeed(Direction side) {
+		if (level == null || !isMouthInputSide(side))
+			return 0.0f;
 
-		Direction facing = getFacing(getBlockState());
-		float speed = getBeltMovementSpeed(level, worldPosition.relative(facing));
-		if (speed <= 1.0E-4f || !Float.isFinite(speed))
-			return DEFAULT_BELT_TRANSFER_TICKS;
-
-		return BELT_TRANSFER_DISTANCE / speed;
-	}
-
-	private static float getBeltMovementSpeed(Level level, BlockPos pos) {
-		BlockEntity be = level.getBlockEntity(pos);
-		if (be instanceof BeltBlockEntity belt)
-			return Math.abs(belt.getDirectionAwareBeltMovementSpeed());
-		if (be instanceof SlimeBeltBlockEntity belt)
-			return Math.abs(belt.getDirectionAwareBeltMovementSpeed());
-		if (be instanceof MagmaBeltBlockEntity belt)
-			return Math.abs(belt.getDirectionAwareBeltMovementSpeed());
-		return 0.0f;
+		// Create also exposes direct input to machines such as saws and funnels.
+		BlockEntity source = SubLevelCompat.getLoadedBlockEntity(level, worldPosition.relative(side.getOpposite()));
+		float speed = switch (source) {
+			case BeltBlockEntity belt when BeltBlock.canTransportObjects(belt.getBlockState())
+				&& belt.getMovementFacing() == side -> belt.getDirectionAwareBeltMovementSpeed();
+			case MagmaBeltBlockEntity belt when MagmaBeltBlock.canTransportObjects(belt.getBlockState())
+				&& belt.getMovementFacing() == side -> belt.getDirectionAwareBeltMovementSpeed();
+			// The back track moves opposite the front track.
+			case SlimeBeltBlockEntity belt when SlimeBeltBlock.canTransportObjects(belt.getBlockState())
+				&& belt.getMovementFacing().getAxis() == side.getAxis() -> belt.getDirectionAwareBeltMovementSpeed();
+			case null, default -> 0.0f;
+		};
+		return Float.isFinite(speed) ? Math.abs(speed) : 0.0f;
 	}
 
 	private void dropBeltTransferRemainder(ItemStack stack) {
@@ -603,6 +613,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 			return null;
 		BlockPos mainPos = GiantFrogBlock.getMainPos(worldPosition, getBlockState());
 		if (level.getBlockEntity(mainPos) instanceof GiantFrogBlockEntity frog
+			&& GiantFrogBlock.isFactory(frog.getBlockState())
 			&& GiantFrogBlock.isMain(frog.getBlockState()))
 			return frog;
 		return null;
@@ -611,9 +622,8 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 	private static Slime findSlime(Level level, BlockPos pos, BlockState state) {
 		AABB bounds = getCaptureBounds(pos, state);
 		Vec3 frogCenter = getCaptureCenter(bounds);
-		// Magma cubes also inherit from Slime.
 		List<Slime> slimes = level.getEntitiesOfClass(Slime.class, bounds,
-			slime -> slime.canUsePortal(false) && !slime.isOnPortalCooldown());
+			slime -> slime.getType() == EntityType.SLIME && slime.canUsePortal(false) && !slime.isOnPortalCooldown());
 		return slimes.stream()
 			.min(Comparator.comparingDouble(slime -> slime.distanceToSqr(frogCenter)))
 			.orElse(null);
@@ -718,7 +728,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		hasSpace = tag.getBoolean("HasSpace");
 		spaceIndex = tag.getLong("SpaceIndex");
 		ResourceLocation casingId = tag.contains("Casing") ? ResourceLocation.tryParse(tag.getString("Casing")) : null;
-		casing = casingId == null || !getBlockState().is(CBBlocks.GIANT_FROG_FACTORY.get())
+		casing = casingId == null || !GiantFrogBlock.isFactory(getBlockState())
 			? null
 			: BuiltInRegistries.BLOCK.getOptional(casingId).orElse(null);
 		frogLocationRecorded = false;

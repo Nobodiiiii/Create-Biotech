@@ -1,0 +1,137 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "create_biotech:feature_enabled",
+      "feature": "frogStomach"
+    }
+  ],
+  "type": "create:sequenced_assembly",
+  "ingredient": {
+    "type": "neoforge:components",
+    "items": "create_biotech:giant_frog",
+    "components": {
+      "create_biotech:giant_frog_variant": "warm"
+    }
+  },
+  "loops": 1,
+  "results": [
+    {
+      "id": "create_biotech:giant_frog_factory",
+      "components": {
+        "create_biotech:giant_frog_variant": "warm"
+      }
+    }
+  ],
+  "sequence": [
+    {
+      "type": "create:deploying",
+      "ingredients": [
+        {
+          "item": "create_biotech:incomplete_giant_frog_factory"
+        },
+        {
+          "item": "minecraft:shears"
+        }
+      ],
+      "results": [
+        {
+          "id": "create_biotech:incomplete_giant_frog_factory",
+          "components": {
+            "create_biotech:giant_frog_variant": "warm"
+          }
+        }
+      ]
+    },
+    {
+      "type": "create_biotech:frog_contents_packaging",
+      "ingredients": [
+        {
+          "item": "create_biotech:incomplete_giant_frog_factory"
+        },
+        {
+          "item": "create:cardboard"
+        }
+      ],
+      "results": [
+        {
+          "id": "create_biotech:incomplete_giant_frog_factory",
+          "components": {
+            "create_biotech:giant_frog_variant": "warm"
+          }
+        },
+        {
+          "id": "create:cardboard_package_12x12"
+        }
+      ]
+    },
+    {
+      "type": "create_biotech:frog_contents_packaging",
+      "ingredients": [
+        {
+          "item": "create_biotech:incomplete_giant_frog_factory"
+        },
+        {
+          "item": "create:cardboard"
+        }
+      ],
+      "results": [
+        {
+          "id": "create_biotech:incomplete_giant_frog_factory",
+          "components": {
+            "create_biotech:giant_frog_variant": "warm"
+          }
+        },
+        {
+          "id": "create:cardboard_package_12x12"
+        }
+      ]
+    },
+    {
+      "type": "create_biotech:frog_contents_packaging",
+      "ingredients": [
+        {
+          "item": "create_biotech:incomplete_giant_frog_factory"
+        },
+        {
+          "item": "create:cardboard"
+        }
+      ],
+      "results": [
+        {
+          "id": "create_biotech:incomplete_giant_frog_factory",
+          "components": {
+            "create_biotech:giant_frog_variant": "warm"
+          }
+        },
+        {
+          "id": "create:cardboard_package_12x12"
+        }
+      ]
+    },
+    {
+      "type": "create:deploying",
+      "ingredients": [
+        {
+          "item": "create_biotech:incomplete_giant_frog_factory"
+        },
+        {
+          "item": "minecraft:string"
+        }
+      ],
+      "results": [
+        {
+          "id": "create_biotech:incomplete_giant_frog_factory",
+          "components": {
+            "create_biotech:giant_frog_variant": "warm"
+          }
+        }
+      ]
+    }
+  ],
+  "transitional_item": {
+    "id": "create_biotech:incomplete_giant_frog_factory",
+    "components": {
+      "create_biotech:giant_frog_variant": "warm"
+    }
+  }
+}

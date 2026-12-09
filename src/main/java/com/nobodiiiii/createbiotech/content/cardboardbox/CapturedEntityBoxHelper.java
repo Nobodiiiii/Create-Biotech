@@ -194,6 +194,10 @@ public class CapturedEntityBoxHelper {
 	}
 
 	public static ItemStack createFilledBox(Item boxItem, EntityType<?> entityType) {
+		return createFilledBox(boxItem, entityType, new CompoundTag());
+	}
+
+	static ItemStack createFilledBox(Item boxItem, EntityType<?> entityType, CompoundTag entityData) {
 		if (boxItem instanceof EmptyCardboardBoxItem emptyBox)
 			boxItem = emptyBox.filledBox();
 		if (!(boxItem instanceof CapturedEntityBoxItem))
@@ -205,7 +209,6 @@ public class CapturedEntityBoxHelper {
 		if (entityId == null)
 			return stack;
 
-		CompoundTag entityData = new CompoundTag();
 		entityData.putString("id", entityId.toString());
 		CompoundTag stackTag = CBItemData.getOrEmpty(stack);
 		stackTag.put(CAPTURED_ENTITY_TAG, entityData);

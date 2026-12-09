@@ -7,7 +7,29 @@
   ],
   "type": "create:sequenced_assembly",
   "ingredient": {
-    "item": "create_biotech:giant_frog"
+    "type": "neoforge:difference",
+    "base": {
+      "item": "create_biotech:giant_frog"
+    },
+    "subtracted": {
+      "type": "neoforge:compound",
+      "children": [
+        {
+          "type": "neoforge:components",
+          "items": "create_biotech:giant_frog",
+          "components": {
+            "create_biotech:giant_frog_variant": "warm"
+          }
+        },
+        {
+          "type": "neoforge:components",
+          "items": "create_biotech:giant_frog",
+          "components": {
+            "create_biotech:giant_frog_variant": "cold"
+          }
+        }
+      ]
+    }
   },
   "loops": 1,
   "results": [

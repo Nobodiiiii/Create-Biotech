@@ -1,5 +1,7 @@
 package com.nobodiiiii.createbiotech.client;
 
+import java.util.Map;
+
 import com.nobodiiiii.createbiotech.content.automaticfishreleasemachine.AutomaticFishReleaseMachineRenderer;
 import com.nobodiiiii.createbiotech.content.bionicmechanism.BionicMechanismItemRenderer;
 import com.nobodiiiii.createbiotech.content.experience.ExperiencePumpRenderer;
@@ -14,11 +16,13 @@ import com.nobodiiiii.createbiotech.content.capturenet.client.CaptureNetRenderer
 import com.nobodiiiii.createbiotech.content.capturenet.client.PoweredCaptureNetRenderer;
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultCTBehaviour;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogBeltExtension;
+import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogVariant;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTableModel;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalKitItemModel;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalKitItem;
 import com.nobodiiiii.createbiotech.content.universaljoint.HalfShaftVisual;
 import com.nobodiiiii.createbiotech.foundation.render.MachineCreatureModels;
+import com.nobodiiiii.createbiotech.foundation.render.GiantFrogVariantModel;
 import com.simibubi.create.content.logistics.tableCloth.TableClothModel;
 import com.nobodiiiii.createbiotech.content.allay.client.render.AllayPortRenderer;
 import com.nobodiiiii.createbiotech.registry.CBItems;
@@ -147,6 +151,16 @@ final class CBClientModelRegistration {
 			ModelResourceLocation.inventory(CBItems.BORROWED_SURGICAL_TOOL.getId()));
 		shareSurgicalKitModel(models, ModelResourceLocation.inventory(CBItems.CREATIVE_SURGICAL_KIT.getId()),
 			ModelResourceLocation.inventory(CBItems.BORROWED_CREATIVE_SURGICAL_TOOL.getId()));
+
+		Map<GiantFrogVariant, TextureAtlasSprite> frogTextures = Map.of(
+			GiantFrogVariant.WARM, event.getTextureGetter().apply(
+				new Material(InventoryMenu.BLOCK_ATLAS, GiantFrogVariant.WARM.spriteId())),
+			GiantFrogVariant.COLD, event.getTextureGetter().apply(
+				new Material(InventoryMenu.BLOCK_ATLAS, GiantFrogVariant.COLD.spriteId())));
+		models.computeIfPresent(ModelResourceLocation.inventory(CBItems.GIANT_FROG_FACTORY.getId()),
+			(location, model) -> new GiantFrogVariantModel.FactoryItem(model, frogTextures));
+		models.computeIfPresent(ModelResourceLocation.inventory(CBItems.INCOMPLETE_GIANT_FROG_FACTORY.getId()),
+			(location, model) -> new GiantFrogVariantModel.FactoryItem(model, frogTextures));
 	}
 
 	private static void shareSurgicalKitModel(java.util.Map<ModelResourceLocation, BakedModel> models,

@@ -38,7 +38,7 @@ final class GiantFrogParticleModel extends BakedModelWrapper<BakedModel> {
 	static int particleColor(BlockState state, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos,
 		int tintIndex) {
 		Block casing = level == null || pos == null ? null : GiantFrogBlock.getCasing(state, level, pos);
-		return casing == null ? FrogStomachWallColors.itemColor()
+		return casing == null ? FrogStomachWallColors.color(state.getValue(GiantFrogBlock.VARIANT))
 			: Minecraft.getInstance().getBlockColors().getColor(casing.defaultBlockState(), level, pos, tintIndex);
 	}
 }

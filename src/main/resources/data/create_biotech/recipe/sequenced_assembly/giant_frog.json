@@ -12,7 +12,8 @@
   "type": "create:sequenced_assembly",
   "ingredient": {
     "type": "create_biotech:captured_entity_box",
-    "entity": "minecraft:frog"
+    "entity": "minecraft:frog",
+    "frog_variant": "temperate"
   },
   "loops": 4,
   "results": [

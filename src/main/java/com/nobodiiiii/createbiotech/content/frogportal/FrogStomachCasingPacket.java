@@ -47,8 +47,13 @@ public record FrogStomachCasingPacket(long room, @Nullable ResourceLocation casi
 			return;
 		CBPackets.sendToPlayer(new FrogStomachLightingPacket(index, room), event.getPlayer());
 		ResourceLocation casing = data.getCasing(index);
-		if (casing == null)
+		if (casing == null) {
+			if (room.factory() && !data.hasInitializedOrganicApproaches(index)
+				&& FrogStomachSpace.hasUncasedPortal(event.getChunk(), room))
+				level.getServer().tell(new TickTask(level.getServer().getTickCount(),
+					() -> FrogStomachSpace.initializeOrganicFactoryApproaches(level, index)));
 			return;
+		}
 		CBPackets.sendToPlayer(new FrogStomachCasingPacket(index, casing), event.getPlayer());
 		if (FrogStomachSpace.hasUncasedPortal(event.getChunk(), room))
 			level.getServer().tell(new TickTask(level.getServer().getTickCount(),

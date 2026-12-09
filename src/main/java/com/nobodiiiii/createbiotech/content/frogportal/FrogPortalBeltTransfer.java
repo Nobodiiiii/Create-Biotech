@@ -162,7 +162,8 @@ public final class FrogPortalBeltTransfer {
 		if (exterior == null)
 			return null;
 		BlockEntity anchor = SubLevelCompat.getLoadedBlockEntity(exterior, location.pos());
-		if (!(anchor instanceof GiantFrogBlockEntity frog) || !GiantFrogBlock.isMain(frog.getBlockState())
+		if (!(anchor instanceof GiantFrogBlockEntity frog) || !GiantFrogBlock.isFactory(frog.getBlockState())
+			|| !GiantFrogBlock.isMain(frog.getBlockState())
 			|| !frog.hasSpace() || frog.getSpaceIndex() != index)
 			return null;
 		Direction facing = frog.getBlockState().getValue(GiantFrogBlock.FACING);

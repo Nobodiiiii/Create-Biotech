@@ -119,8 +119,13 @@ public final class MachineCreatureModel {
 	}
 
 	public void renderAsItem(ItemStack stack, PoseStack poseStack, MultiBufferSource buffer, int light, int overlay) {
+		renderAsItem(stack, poseStack, buffer, light, overlay, Map.of());
+	}
+
+	public void renderAsItem(ItemStack stack, PoseStack poseStack, MultiBufferSource buffer, int light, int overlay,
+		Map<PartialModel, List<BakedQuad>> replacementParts) {
 		VertexConsumer vertices = ItemRenderer.getFoilBufferDirect(buffer, renderType(), true, stack.hasFoil());
-		root.render(poseStack, vertices, stack, light, overlay, Map.of());
+		root.render(poseStack, vertices, stack, light, overlay, replacementParts);
 	}
 
 	private static VertexConsumer tinted(VertexConsumer buffer, int color) {

@@ -5,6 +5,7 @@ import java.util.function.Supplier;
 import com.mojang.serialization.Codec;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.allay.item.allaycourier.AllayCourierCargo;
+import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogVariant;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalToolSource;
 
 import net.minecraft.core.component.DataComponentType;
@@ -42,6 +43,11 @@ public final class CBDataComponents {
 		COMPONENTS.registerComponentType("giant_frog_casing",
 			builder -> builder.persistent(ResourceLocation.CODEC)
 				.networkSynchronized(ResourceLocation.STREAM_CODEC));
+
+	public static final Supplier<DataComponentType<GiantFrogVariant>> GIANT_FROG_VARIANT =
+		COMPONENTS.registerComponentType("giant_frog_variant",
+			builder -> builder.persistent(GiantFrogVariant.CODEC)
+				.networkSynchronized(GiantFrogVariant.STREAM_CODEC));
 
 	/** Versioned packed entries recording the Big Dog Sonic Cannon upgrades in installation order. */
 	public static final Supplier<DataComponentType<Integer>> SONIC_DOG_CANNON_UPGRADES =

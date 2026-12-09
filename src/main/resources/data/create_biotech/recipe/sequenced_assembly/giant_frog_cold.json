@@ -1,0 +1,83 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "create_biotech:feature_enabled",
+      "feature": "frogStomach"
+    },
+    {
+      "type": "create_biotech:feature_enabled",
+      "feature": "liquidLivingSlime"
+    }
+  ],
+  "type": "create:sequenced_assembly",
+  "ingredient": {
+    "type": "create_biotech:captured_entity_box",
+    "entity": "minecraft:frog",
+    "frog_variant": "cold"
+  },
+  "loops": 4,
+  "results": [
+    {
+      "id": "create_biotech:giant_frog",
+      "components": {
+        "create_biotech:giant_frog_variant": "cold"
+      }
+    }
+  ],
+  "sequence": [
+    {
+      "type": "create:filling",
+      "ingredients": [
+        {
+          "item": "create_biotech:incomplete_giant_frog"
+        },
+        {
+          "type": "neoforge:single",
+          "fluid": "create_biotech:liquid_living_slime",
+          "amount": 250
+        }
+      ],
+      "results": [
+        {
+          "id": "create_biotech:incomplete_giant_frog",
+          "components": {
+            "create_biotech:giant_frog_variant": "cold"
+          }
+        }
+      ]
+    },
+    {
+      "type": "create:filling",
+      "ingredients": [
+        {
+          "item": "create_biotech:incomplete_giant_frog"
+        },
+        {
+          "type": "neoforge:components",
+          "amount": 250,
+          "components": {
+            "create:potion_fluid_bottle_type": "regular",
+            "minecraft:potion_contents": {
+              "potion": "minecraft:regeneration"
+            }
+          },
+          "fluids": "create:potion"
+        }
+      ],
+      "results": [
+        {
+          "id": "create_biotech:incomplete_giant_frog",
+          "components": {
+            "create_biotech:giant_frog_variant": "cold"
+          }
+        }
+      ]
+    }
+  ],
+  "transitional_item": {
+    "id": "create_biotech:incomplete_giant_frog",
+    "components": {
+      "create_biotech:giant_frog_variant": "cold"
+    }
+  }
+}

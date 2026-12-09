@@ -4,6 +4,7 @@ import static com.nobodiiiii.createbiotech.content.frogportal.FrogStomachWallBlo
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -52,6 +53,8 @@ final class FrogStomachEcology {
 	private final BlockState secretion = CBBlocks.FROG_STOMACH_SECRETION.get().defaultBlockState();
 	private final BlockState fungus = CBBlocks.FROG_STOMACH_FUNGUS.get().defaultBlockState();
 	private final List<BlockPos> waterfallSources = new ArrayList<>();
+	private final Set<BlockPos> reservedMoundColumns = new HashSet<>();
+	private final BitSet groundMoundQuadrants = new BitSet(4);
 
 	private FrogStomachEcology(ServerLevel level, BlockPos origin, FrogStomachTerrain terrain) {
 		this.level = level;
@@ -237,6 +240,7 @@ final class FrogStomachEcology {
 				if (!enclosed.isEmpty()) {
 					mound.forEach(pos -> set(pos, secretion));
 					set(enclosed.get(random.nextInt(enclosed.size())), froglight(random));
+					groundMoundQuadrants.set(quadrant(x, moundZ));
 					return mound;
 				}
 			}
@@ -254,6 +258,7 @@ final class FrogStomachEcology {
 			set(pos, air);
 		mound.forEach(pos -> set(pos, secretion));
 		set(core, froglight(random));
+		groundMoundQuadrants.set(quadrant(core.getX(), core.getZ()));
 		return mound;
 	}
 
@@ -270,29 +275,47 @@ final class FrogStomachEcology {
 			}
 		Util.shuffle(candidates, random);
 
-		Set<BlockPos> reservedColumns = new HashSet<>();
-		reserveMoundColumns(tailMound, reservedColumns);
+		reserveMoundColumns(tailMound);
 		for (BlockPos center : candidates) {
-			if (reservedColumns.contains(center.atY(0)))
+			if (reservedMoundColumns.contains(center.atY(0)))
 				continue;
-			List<BlockPos> mound = gelShape(center.getX(), center.getZ(), Direction.UP,
-				Math.clamp(terrain.horizontal(Mth.lerp(random.nextDouble(), 1.7d, 2.7d)), 1.45d, 3.6d),
-				Math.clamp(terrain.y(Mth.lerp(random.nextDouble(), 2.0d, 3.1d)), 2, MAX_MOUND_HEIGHT), random);
-			if (mound.size() < 5 || mound.stream().anyMatch(pos -> reservedColumns.contains(pos.atY(0))))
+			double radius = Math.clamp(terrain.horizontal(Mth.lerp(random.nextDouble(), 1.7d, 2.7d)), 1.45d, 3.6d);
+			int height = Math.clamp(terrain.y(Mth.lerp(random.nextDouble(), 2.0d, 3.1d)), 2, MAX_MOUND_HEIGHT);
+			if (tryPlaceGroundMound(center, radius, height, random) && --mounds == 0)
+				break;
+		}
+
+		for (BlockPos center : candidates) {
+			if (groundMoundQuadrants.cardinality() == 4)
+				break;
+			if (groundMoundQuadrants.get(quadrant(center.getX(), center.getZ()))
+				|| reservedMoundColumns.contains(center.atY(0)))
 				continue;
-			placeGel(mound, random.nextInt(3) != 0, random);
-			if (--mounds == 0)
-				return;
-			reserveMoundColumns(mound, reservedColumns);
+			tryPlaceGroundMound(center, 1.2d, 2, random);
 		}
 	}
 
-	private static void reserveMoundColumns(List<BlockPos> mound, Set<BlockPos> reservedColumns) {
+	private int quadrant(int x, int z) {
+		int middle = (terrain.edge + 1) / 2;
+		return (x < middle ? 0 : 1) + (z < middle ? 0 : 2);
+	}
+
+	private boolean tryPlaceGroundMound(BlockPos center, double radius, int height, RandomSource random) {
+		List<BlockPos> mound = gelShape(center.getX(), center.getZ(), Direction.UP, radius, height, random);
+		if (mound.size() < 5 || mound.stream().anyMatch(pos -> reservedMoundColumns.contains(pos.atY(0))))
+			return false;
+		placeGel(mound, random.nextInt(3) != 0, random);
+		reserveMoundColumns(mound);
+		groundMoundQuadrants.set(quadrant(center.getX(), center.getZ()));
+		return true;
+	}
+
+	private void reserveMoundColumns(List<BlockPos> mound) {
 		for (BlockPos pos : mound) {
 			BlockPos column = pos.atY(0);
 			for (int dx = -GROUND_MOUND_GAP; dx <= GROUND_MOUND_GAP; dx++)
 				for (int dz = -GROUND_MOUND_GAP; dz <= GROUND_MOUND_GAP; dz++)
-					reservedColumns.add(column.offset(dx, 0, dz));
+					reservedMoundColumns.add(column.offset(dx, 0, dz));
 		}
 	}
 

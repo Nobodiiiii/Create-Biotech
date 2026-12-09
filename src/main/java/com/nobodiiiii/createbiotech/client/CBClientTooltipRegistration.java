@@ -53,6 +53,7 @@ final class CBClientTooltipRegistration {
 		registerCreateStyleTooltip(CBItems.SHULKER_TELEPORTER.get());
 		registerCreateStyleTooltip(CBItems.GIANT_FROG.get());
 		registerCreateStyleTooltip(CBItems.GIANT_FROG_FACTORY.get());
+		registerCreateStyleTooltip(CBItems.FROG_STOMACH_FUNGUS_STEM.get());
 		registerCreateStyleTooltip(CBItems.SURGICAL_KIT.get());
 		registerCreateStyleTooltip(CBItems.SURGICAL_JOINT.get());
 		registerCreateStyleTooltip(CBItems.CREATIVE_SURGICAL_KIT.get());

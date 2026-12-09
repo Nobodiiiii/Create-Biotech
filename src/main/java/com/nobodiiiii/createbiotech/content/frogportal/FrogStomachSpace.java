@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.content.frogportal.FrogDigestiveTractWallBlock.Part;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSealedMucosaBlock.Mode;
+import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogVariant;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
 
@@ -226,10 +227,12 @@ public final class FrogStomachSpace {
 		return true;
 	}
 
-	public static void createRoom(ServerLevel level, long index, boolean factory) {
-		FrogStomachRoom room = new FrogStomachRoom(origin(index), width(), height(), factory);
+	public static void createRoom(ServerLevel level, long index, boolean factory, GiantFrogVariant variant) {
+		FrogStomachRoom room = new FrogStomachRoom(origin(index), width(), height(), factory, variant);
 		buildRoom(level, index, room, true);
 		FrogStomachSavedData.get(level.getServer()).setRoom(index, room);
+		if (factory)
+			initializeOrganicFactoryApproaches(level, index);
 		FrogStomachLightingPacket.broadcast(level, index, room);
 	}
 
@@ -397,26 +400,37 @@ public final class FrogStomachSpace {
 		return false;
 	}
 
+	static void initializeOrganicFactoryApproaches(ServerLevel level, long index) {
+		FrogStomachSavedData data = FrogStomachSavedData.get(level.getServer());
+		FrogStomachRoom room = data.getRoom(index);
+		if (room == null || !room.factory() || data.getCasing(index) != null || data.hasInitializedOrganicApproaches(index))
+			return;
+		installOrganicApproach(level, mouthLayout(portalPos(room, PortalType.MOUTH)), false);
+		installOrganicApproach(level, openTailLayout(portalPos(room, PortalType.TAIL)), true);
+		data.markOrganicApproachesInitialized(index);
+	}
+
 	public static void syncCasedPortals(ServerLevel level, long index, boolean newCasing) {
 		FrogStomachSavedData data = FrogStomachSavedData.get(level.getServer());
 		FrogStomachRoom room = data.getRoom(index);
 		if (room == null)
 			return;
-		boolean cased = data.getCasing(index) != null;
-		syncCasedPortal(level, PortalType.MOUTH, mouthLayout(portalPos(room, PortalType.MOUTH)),
-			cased, newCasing);
-		syncCasedPortal(level, PortalType.TAIL, openTailLayout(portalPos(room, PortalType.TAIL)), cased, newCasing);
-	}
-
-	private static void syncCasedPortal(ServerLevel level, PortalType type, PortalLayout layout,
-		boolean cased, boolean newCasing) {
-		boolean tail = type == PortalType.TAIL;
-		BlockPos anchor = layout.anchor();
-		if (!cased) {
-			FrogPortalDecoration.remove(level, anchor, layout.facing(), tail);
-			placeOrganicFrame(level, layout, true);
+		PortalLayout mouth = mouthLayout(portalPos(room, PortalType.MOUTH));
+		PortalLayout tail = openTailLayout(portalPos(room, PortalType.TAIL));
+		if (data.getCasing(index) == null) {
+			restoreOrganicPortal(level, mouth, false, room.factory());
+			restoreOrganicPortal(level, tail, true, room.factory());
+			if (room.factory())
+				data.markOrganicApproachesInitialized(index);
 			return;
 		}
+		boolean replaceOrganic = room.factory() && data.hasInitializedOrganicApproaches(index);
+		installCasedPortal(level, mouth, false, newCasing, replaceOrganic);
+		installCasedPortal(level, tail, true, newCasing, replaceOrganic);
+	}
+
+	private static void installCasedPortal(ServerLevel level, PortalLayout layout, boolean tail,
+		boolean newCasing, boolean replaceOrganic) {
 		if (!isPortalOpen(level, layout) || hasFrameBlock(level, layout, CBBlocks.FROG_PORTAL_FRAME.get())
 			|| !newCasing && !hasFrameBlock(level, layout, CBBlocks.FROG_DIGESTIVE_TRACT_WALL.get()))
 			return;
@@ -425,12 +439,25 @@ public final class FrogStomachSpace {
 		for (BlockPos pos : layout.footprint())
 			if (layout.partAt(pos) != null && canPlaceCasedFrame(level.getBlockState(pos)))
 				level.setBlock(pos, casing, Block.UPDATE_ALL);
-		FrogPortalDecoration.install(level, anchor, layout.facing(), tail);
+		FrogPortalDecoration.installCased(level, layout.anchor(), layout.facing(), tail, replaceOrganic);
+	}
+
+	private static void restoreOrganicPortal(ServerLevel level, PortalLayout layout, boolean tail, boolean factory) {
+		if (factory && isPortalOpen(level, layout))
+			FrogPortalDecoration.installOrganic(level, layout.anchor(), layout.facing(), tail);
+		else
+			FrogPortalDecoration.removeCased(level, layout.anchor(), layout.facing(), tail);
+		placeOrganicFrame(level, layout, true);
+	}
+
+	private static void installOrganicApproach(ServerLevel level, PortalLayout layout, boolean tail) {
+		if (isPortalOpen(level, layout))
+			FrogPortalDecoration.installOrganic(level, layout.anchor(), layout.facing(), tail);
 	}
 
 	private static boolean canPlaceCasedFrame(BlockState state) {
 		return state.isAir() || state.is(CBBlocks.FROG_DIGESTIVE_TRACT_WALL.get())
-			|| state.is(CBBlocks.FROG_PORTAL_FRAME.get()) || FrogPortalDecoration.isDecoration(state);
+			|| state.is(CBBlocks.FROG_PORTAL_FRAME.get()) || FrogPortalDecoration.isCasedDecoration(state);
 	}
 
 	private static void startTailOpening(ServerLevel level, long index, BlockPos anchor) {
@@ -467,8 +494,14 @@ public final class FrogStomachSpace {
 		placeOrganicFrame(level, layout, false);
 		activatePortal(level, index, type, layout, playEffect);
 		FrogStomachSavedData data = FrogStomachSavedData.get(level.getServer());
-		if (data.getRoom(index) != null && data.getCasing(index) != null)
-			syncCasedPortal(level, type, layout, true, true);
+		FrogStomachRoom room = data.getRoom(index);
+		if (room == null)
+			return;
+		boolean tail = type == PortalType.TAIL;
+		if (data.getCasing(index) != null)
+			installCasedPortal(level, layout, tail, true, room.factory() && data.hasInitializedOrganicApproaches(index));
+		else if (room.factory())
+			FrogPortalDecoration.installOrganic(level, layout.anchor(), layout.facing(), tail);
 	}
 
 	private static void placeOrganicFrame(ServerLevel level, PortalLayout layout, boolean onlyCasedFrame) {

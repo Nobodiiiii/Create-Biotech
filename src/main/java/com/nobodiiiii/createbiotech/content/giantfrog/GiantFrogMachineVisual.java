@@ -4,7 +4,7 @@ import java.util.function.Consumer;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
-import com.nobodiiiii.createbiotech.foundation.render.GiantFrogCasingModel;
+import com.nobodiiiii.createbiotech.foundation.render.GiantFrogVariantModel;
 import com.nobodiiiii.createbiotech.foundation.render.MachineCreatureModels;
 import com.nobodiiiii.createbiotech.foundation.render.MachineCreatureVisualModel;
 
@@ -27,7 +27,7 @@ public class GiantFrogMachineVisual extends AbstractBlockEntityVisual<GiantFrogB
 		super(context, blockEntity, partialTick);
 		casing = blockEntity.getCasing();
 		frog = new MachineCreatureVisualModel(instancerProvider(), MachineCreatureModels.frog(),
-			GiantFrogCasingModel.models(casing));
+			GiantFrogVariantModel.models(blockState.getValue(GiantFrogBlock.VARIANT), casing));
 		updatePose(partialTick);
 		updateLight(partialTick);
 	}
@@ -60,7 +60,7 @@ public class GiantFrogMachineVisual extends AbstractBlockEntityVisual<GiantFrogB
 		Block installed = blockEntity.getCasing();
 		if (installed != casing) {
 			MachineCreatureVisualModel updated = new MachineCreatureVisualModel(instancerProvider(), frog.model(),
-				GiantFrogCasingModel.models(installed));
+				GiantFrogVariantModel.models(blockState.getValue(GiantFrogBlock.VARIANT), installed));
 			frog.delete();
 			frog = updated;
 			casing = installed;

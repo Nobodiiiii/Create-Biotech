@@ -42,7 +42,7 @@ public final class GiantFrogCasingModel {
 	private static final RendererReloadCache<Block, Map<PartialModel, List<BakedQuad>>> QUADS =
 		new RendererReloadCache<>(GiantFrogCasingModel::bakeQuads);
 	private static final RendererReloadCache<Block, Map<PartialModel, Model>> MODELS =
-		new RendererReloadCache<>(GiantFrogCasingModel::bakeModels);
+		new RendererReloadCache<>(casing -> bakeModels(quads(casing)));
 	private static final RendererReloadCache<Block, List<BakedQuad>> BELT_SUPPORT_QUADS =
 		new RendererReloadCache<>(casing -> remapQuads(BELT_SUPPORT.get(), casingTextures(casing, false)));
 
@@ -140,9 +140,9 @@ public final class GiantFrogCasingModel {
 		return Map.copyOf(connections);
 	}
 
-	private static Map<PartialModel, Model> bakeModels(Block casing) {
+	static Map<PartialModel, Model> bakeModels(Map<PartialModel, List<BakedQuad>> parts) {
 		Map<PartialModel, Model> replacements = new HashMap<>();
-		quads(casing).forEach((partial, quads) -> {
+		parts.forEach((partial, quads) -> {
 			BakedModel retextured = new BakedModelWrapper<BakedModel>(partial.get()) {
 				@Override
 				public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction side, RandomSource random) {

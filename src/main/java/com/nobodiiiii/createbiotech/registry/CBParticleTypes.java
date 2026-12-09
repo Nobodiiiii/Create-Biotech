@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.registry;
 
 import com.mojang.serialization.MapCodec;
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.content.frogportal.FrogStemDuctParticleOption;
 import com.nobodiiiii.createbiotech.content.sonicdogcannon.SonicConeWaveParticleOption;
 import com.nobodiiiii.createbiotech.content.squidprinter.SquidPrinterInkParticleOption;
 
@@ -27,6 +28,18 @@ public class CBParticleTypes {
 		PARTICLE_TYPES.register("frog_portal", () -> new SimpleParticleType(false));
 	public static final DeferredHolder<ParticleType<?>, SimpleParticleType> FROG_SECRETION_BUBBLE =
 		PARTICLE_TYPES.register("frog_secretion_bubble", () -> new SimpleParticleType(false));
+	public static final DeferredHolder<ParticleType<?>, ParticleType<FrogStemDuctParticleOption>> FROG_STEM_DUCT_AIR =
+		PARTICLE_TYPES.register("frog_stem_duct_air", () -> new ParticleType<>(false) {
+			@Override
+			public MapCodec<FrogStemDuctParticleOption> codec() {
+				return FrogStemDuctParticleOption.CODEC;
+			}
+
+			@Override
+			public StreamCodec<? super RegistryFriendlyByteBuf, FrogStemDuctParticleOption> streamCodec() {
+				return FrogStemDuctParticleOption.STREAM_CODEC;
+			}
+		});
 	public static final DeferredHolder<ParticleType<?>, ParticleType<SquidPrinterInkParticleOption>> SQUID_PRINTER_INK =
 		PARTICLE_TYPES.register("squid_printer_ink", () -> new ParticleType<SquidPrinterInkParticleOption>(false) {
 			@Override

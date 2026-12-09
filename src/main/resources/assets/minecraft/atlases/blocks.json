@@ -150,6 +150,14 @@
     },
     {
       "type": "single",
+      "resource": "minecraft:entity/frog/warm_frog"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/frog/cold_frog"
+    },
+    {
+      "type": "single",
       "resource": "minecraft:entity/illager/evoker"
     },
     {

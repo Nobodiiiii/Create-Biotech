@@ -9,6 +9,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.PipeBlock;
+import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** Portal-relative geometry of the entrance platform and descending exit stairs. */
@@ -21,23 +22,40 @@ final class FrogPortalDecoration {
 
 	private FrogPortalDecoration() {}
 
-	static void install(ServerLevel level, BlockPos anchor, Direction inward, boolean tail) {
+	static void installCased(ServerLevel level, BlockPos anchor, Direction inward, boolean tail, boolean replaceOrganic) {
 		visitApproach(anchor, inward, tail, (pos, state) -> {
 			BlockState existing = level.getBlockState(pos);
-			if (existing.isAir() || isDecoration(existing))
+			if (existing.isAir() || isCasedDecoration(existing) || replaceOrganic && existing == organicState(state, tail))
 				level.setBlock(pos, state, PLACE_FLAGS);
 		});
 	}
 
-	static void remove(ServerLevel level, BlockPos anchor, Direction inward, boolean tail) {
+	static void installOrganic(ServerLevel level, BlockPos anchor, Direction inward, boolean tail) {
+		visitApproach(anchor, inward, tail, (pos, state) -> {
+			BlockState existing = level.getBlockState(pos);
+			if (existing.isAir() || isCasedDecoration(existing))
+				level.setBlock(pos, organicState(state, tail), PLACE_FLAGS);
+		});
+	}
+
+	static void removeCased(ServerLevel level, BlockPos anchor, Direction inward, boolean tail) {
 		visitApproach(anchor, inward, tail, (pos, ignored) -> {
-			if (isDecoration(level.getBlockState(pos)))
+			if (isCasedDecoration(level.getBlockState(pos)))
 				level.removeBlock(pos, false);
 		});
 	}
 
-	static boolean isDecoration(BlockState state) {
+	static boolean isCasedDecoration(BlockState state) {
 		return state.is(CBBlocks.FROG_PORTAL_CASING.get()) || state.is(CBBlocks.FROG_PORTAL_BARS.get());
+	}
+
+	private static BlockState organicState(BlockState state, boolean tail) {
+		if (state.is(CBBlocks.FROG_PORTAL_CASING.get()))
+			return CBBlocks.FROG_STOMACH_MUCOSA.get().defaultBlockState();
+		// The entrance's front rail runs across X. The sides and stair rails run along Z.
+		boolean across = !tail && (state.getValue(PipeBlock.EAST) || state.getValue(PipeBlock.WEST));
+		return CBBlocks.FROG_STOMACH_FOLD.get().defaultBlockState()
+			.setValue(RotatedPillarBlock.AXIS, across ? Direction.Axis.X : Direction.Axis.Z);
 	}
 
 	private static void visitApproach(BlockPos anchor, Direction inward, boolean tail,

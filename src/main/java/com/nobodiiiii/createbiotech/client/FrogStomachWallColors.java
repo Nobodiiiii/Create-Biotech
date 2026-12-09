@@ -2,6 +2,8 @@ package com.nobodiiiii.createbiotech.client;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.EnumMap;
+import java.util.Map;
 
 import javax.annotation.Nullable;
 
@@ -12,6 +14,7 @@ import com.mojang.logging.LogUtils;
 import com.nobodiiiii.createbiotech.client.FrogStomachClientLighting.SyncedRoom;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachDimensions;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachRoom;
+import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogVariant;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -23,14 +26,10 @@ import net.minecraft.util.FastColor;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.Level;
 
-final class FrogStomachWallColors {
+public final class FrogStomachWallColors {
 
 	private static final Logger LOGGER = LogUtils.getLogger();
-	private static final ResourceLocation TEXTURE =
-		ResourceLocation.withDefaultNamespace("textures/entity/frog/temperate_frog.png");
 	private static final int TEXTURE_SIZE = 48;
-	private static final int DEFAULT_COLOR = 0xFFCB935D;
-	private static final Palette DEFAULT_PALETTE = new Palette(DEFAULT_COLOR, new FaceColors[0]);
 
 	// Ordered by model tint index (Direction.get3DDataValue). Endpoints are along increasing
 	// room X/Z on horizontal faces, X/down on end faces, and Z/down on side faces.
@@ -47,47 +46,64 @@ final class FrogStomachWallColors {
 		Direction.UP, Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST
 	};
 
-	private static volatile Palette palette = DEFAULT_PALETTE;
+	private static volatile Map<GiantFrogVariant, Palette> palettes = Map.of();
 
 	private FrogStomachWallColors() {}
 
 	static void reload(ResourceManager resources) {
-		try (InputStream stream = resources.open(TEXTURE); NativeImage image = NativeImage.read(stream)) {
+		Map<GiantFrogVariant, Palette> loaded = new EnumMap<>(GiantFrogVariant.class);
+		for (GiantFrogVariant variant : GiantFrogVariant.values())
+			loaded.put(variant, loadPalette(resources, variant));
+		palettes = Map.copyOf(loaded);
+	}
+
+	private static Palette loadPalette(ResourceManager resources, GiantFrogVariant variant) {
+		ResourceLocation texture = variant.spriteId().withPath(path -> "textures/" + path + ".png");
+		try (InputStream stream = resources.open(texture); NativeImage image = NativeImage.read(stream)) {
 			FaceColors[] faces = new FaceColors[BODY_UVS.length];
 			int backIndex = Direction.UP.get3DDataValue();
 			FaceColors back = BODY_UVS[backIndex].read(image);
-			int fallback = back.averageColor();
+			int fallback = back.averageColor(variant.fallbackColor());
 			for (int i = 0; i < faces.length; i++) {
 				FaceColors face = i == backIndex ? back : BODY_UVS[i].read(image);
 				faces[i] = face.fillTransparent(fallback);
 			}
-			palette = new Palette(fallback, faces);
+			return new Palette(fallback, faces);
 		} catch (IOException | RuntimeException exception) {
-			palette = DEFAULT_PALETTE;
-			LOGGER.warn("Could not load frog stomach wall colors from {}", TEXTURE, exception);
+			LOGGER.warn("Could not load frog stomach wall colors from {}", texture, exception);
+			return new Palette(variant.fallbackColor(), new FaceColors[0]);
 		}
 	}
 
 	static int itemColor() {
-		return palette.fallback();
+		return color(GiantFrogVariant.TEMPERATE);
+	}
+
+	static int color(GiantFrogVariant variant) {
+		Palette palette = palettes.get(variant);
+		return palette == null ? variant.fallbackColor() : palette.fallback();
+	}
+
+	public static int portalParticleColor(ClientLevel level, BlockPos pos) {
+		FrogStomachRoom room = roomAt(level, pos);
+		return room == null ? 0xFF8FCCA4 : color(room.variant());
 	}
 
 	static int blockColor(@Nullable BlockAndTintGetter view, @Nullable BlockPos pos, int tintIndex) {
-		Palette colors = palette;
-		if (pos == null || view == null || tintIndex < 0 || tintIndex >= colors.faces().length)
-			return colors.fallback();
+		if (pos == null || view == null)
+			return itemColor();
 
 		// Section mesh builders pass a render-region view, which has no public dimension key.
 		Level level = view instanceof Level actualLevel ? actualLevel : Minecraft.getInstance().level;
-		if (!(level instanceof ClientLevel clientLevel) || !level.dimension().equals(FrogStomachDimensions.FROG_STOMACH))
+		FrogStomachRoom room = level instanceof ClientLevel clientLevel ? roomAt(clientLevel, pos) : null;
+		if (room == null)
+			return itemColor();
+		Palette colors = palettes.get(room.variant());
+		if (colors == null)
+			return room.variant().fallbackColor();
+		if (tintIndex < 0 || tintIndex >= colors.faces().length)
 			return colors.fallback();
 
-		FrogStomachClientLighting lighting = FrogStomachClientLighting.forLevel(clientLevel);
-		SyncedRoom entry = lighting == null ? null : lighting.roomAt(pos);
-		if (entry == null)
-			return colors.fallback();
-
-		FrogStomachRoom room = entry.room();
 		int width = room.width();
 		int height = room.height();
 		BlockPos local = pos.subtract(room.origin());
@@ -101,6 +117,15 @@ final class FrogStomachWallColors {
 			case Y -> surface.sample(local.getX(), local.getZ(), width, width);
 			case Z -> surface.sample(local.getX(), down, width, height);
 		};
+	}
+
+	@Nullable
+	private static FrogStomachRoom roomAt(ClientLevel level, BlockPos pos) {
+		if (!level.dimension().equals(FrogStomachDimensions.FROG_STOMACH))
+			return null;
+		FrogStomachClientLighting lighting = FrogStomachClientLighting.forLevel(level);
+		SyncedRoom entry = lighting == null ? null : lighting.roomAt(pos);
+		return entry == null ? null : entry.room();
 	}
 
 	@Nullable
@@ -161,7 +186,7 @@ final class FrogStomachWallColors {
 			return pixels[y * width + x];
 		}
 
-		int averageColor() {
+		int averageColor(int fallback) {
 			int red = 0;
 			int green = 0;
 			int blue = 0;
@@ -175,7 +200,7 @@ final class FrogStomachWallColors {
 				count++;
 			}
 			if (count == 0)
-				return DEFAULT_COLOR;
+				return fallback;
 			return FastColor.ARGB32.color((red + count / 2) / count, (green + count / 2) / count,
 				(blue + count / 2) / count);
 		}

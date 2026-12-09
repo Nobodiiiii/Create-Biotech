@@ -5,7 +5,7 @@ import java.util.Random;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.nobodiiiii.createbiotech.foundation.render.BlockEntityModelElement;
-import com.nobodiiiii.createbiotech.foundation.render.GiantFrogCasingModel;
+import com.nobodiiiii.createbiotech.foundation.render.GiantFrogVariantModel;
 import com.nobodiiiii.createbiotech.foundation.render.MachineCreatureModel;
 import com.nobodiiiii.createbiotech.foundation.render.MachineCreatureModels;
 import com.simibubi.create.content.kinetics.belt.BeltHelper;
@@ -60,7 +60,8 @@ public class GiantFrogRenderer implements BlockEntityRenderer<GiantFrogBlockEnti
 				.render(poseStack, buffer, (modelPose, modelBuffer, light) -> {
 					modelPose.translate(0.0f, GiantFrogVisual.BLOCK_MODEL_Y_OFFSET, 0.0f);
 					frogModel.render(modelPose, modelBuffer, light, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF,
-						GiantFrogCasingModel.quads(blockEntity.getCasing()));
+						GiantFrogVariantModel.quads(blockEntity.getBlockState().getValue(GiantFrogBlock.VARIANT),
+							blockEntity.getCasing()));
 				});
 		}
 

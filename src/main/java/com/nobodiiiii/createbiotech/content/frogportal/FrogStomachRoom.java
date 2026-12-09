@@ -1,9 +1,11 @@
 package com.nobodiiiii.createbiotech.content.frogportal;
 
+import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogVariant;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 
-public record FrogStomachRoom(BlockPos origin, int width, int height, boolean factory) {
+public record FrogStomachRoom(BlockPos origin, int width, int height, boolean factory, GiantFrogVariant variant) {
 	public FrogStomachRoom {
 		if (origin.getY() != 0 || width < 16 || width > 256 || height < 16 || height > 256)
 			throw new IllegalArgumentException("Invalid frog stomach room bounds");
