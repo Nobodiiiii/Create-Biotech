@@ -297,22 +297,8 @@ public class SlimeBeltBlock extends HorizontalKineticBlock
 	@Override
 	protected ItemInteractionResult useItemOn(ItemStack heldItem, BlockState state, Level world, BlockPos pos,
 		Player player, InteractionHand hand, BlockHitResult hit) {
-		InteractionResult result = interact(state, world, pos, player, hand, heldItem, hit);
-		return result.consumesAction()
-			? ItemInteractionResult.sidedSuccess(world.isClientSide)
-			: ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
-	}
-
-	@Override
-	protected InteractionResult useWithoutItem(BlockState state, Level world, BlockPos pos, Player player,
-		BlockHitResult hit) {
-		return interact(state, world, pos, player, InteractionHand.MAIN_HAND, ItemStack.EMPTY, hit);
-	}
-
-	private InteractionResult interact(BlockState state, Level world, BlockPos pos, Player player,
-		InteractionHand hand, ItemStack heldItem, BlockHitResult hit) {
 		if (player.isShiftKeyDown() || !player.mayBuild())
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 
 		boolean isWrench = AllItems.WRENCH.isIn(heldItem);
 		boolean isConnector = CBItems.isSlimeBeltConnector(heldItem);
@@ -325,28 +311,28 @@ public class SlimeBeltBlock extends HorizontalKineticBlock
 
 		SlimeBeltBlockEntity belt = SlimeBeltHelper.getSegmentBE(world, pos);
 		if (belt == null)
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 		SlimeBeltBlockEntity controllerBelt = belt.getControllerBE();
 		if (controllerBelt == null)
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 		Track clickedTrack = getNearestTrack(hit.getLocation(), belt, controllerBelt);
 
 		if (PackageItem.isPackage(heldItem)) {
 			if (clickedTrack != Track.FRONT)
-				return InteractionResult.PASS;
+				return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 			IItemHandler handler = belt.getItemCapability(Direction.UP);
 			if (handler == null)
-				return InteractionResult.PASS;
+				return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 			ItemStack remainder = handler.insertItem(0, heldItem.copy(), false);
 			if (remainder.isEmpty()) {
 				heldItem.shrink(1);
-				return InteractionResult.SUCCESS;
+				return ItemInteractionResult.SUCCESS;
 			}
 		}
 
 		if (isHand) {
 			if (world.isClientSide)
-				return InteractionResult.SUCCESS;
+				return ItemInteractionResult.SUCCESS;
 
 			SlimeBeltInventory beltInventory = controllerBelt.getInventory();
 			MutableBoolean success = tryPickupItemFromTrack(player, belt, beltInventory, clickedTrack);
@@ -354,21 +340,20 @@ public class SlimeBeltBlock extends HorizontalKineticBlock
 			if (success.isTrue())
 				world.playSound(null, pos, SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, .2f,
 					1f + world.random.nextFloat());
-			return success.isTrue() ? InteractionResult.SUCCESS : InteractionResult.PASS;
 		}
 
 		if (isShaft) {
 			if (state.getValue(PART) != BeltPart.MIDDLE)
-				return InteractionResult.PASS;
+				return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 			if (world.isClientSide)
-				return InteractionResult.SUCCESS;
+				return ItemInteractionResult.SUCCESS;
 			if (!player.isCreative())
 				heldItem.shrink(1);
 			KineticBlockEntity.switchToBlockState(world, pos, state.setValue(PART, BeltPart.PULLEY));
-			return InteractionResult.SUCCESS;
+			return ItemInteractionResult.SUCCESS;
 		}
 
-		return InteractionResult.PASS;
+		return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 	}
 
 	private static MutableBoolean tryPickupItemFromTrack(Player player, SlimeBeltBlockEntity belt,

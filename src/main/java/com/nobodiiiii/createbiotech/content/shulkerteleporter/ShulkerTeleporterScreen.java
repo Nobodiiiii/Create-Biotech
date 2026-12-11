@@ -56,6 +56,7 @@ public class ShulkerTeleporterScreen extends AbstractSimiContainerScreen<Shulker
 	private static final int WINDOW_WIDTH = 224;
 	private static final int MIN_BODY_SLICES = 4;
 	private static final int ROW_HEIGHT = 22;
+	private static final int MIN_SCROLLBAR_THUMB_HEIGHT = 12;
 
 	private static final int TITLE_Y = 7;
 	private static final int SEARCH_X = 71;
@@ -97,6 +98,7 @@ public class ShulkerTeleporterScreen extends AbstractSimiContainerScreen<Shulker
 	private boolean addingAddress;
 	private String pendingNewAddress = "";
 	private double scrollOffset;
+	private ScrollbarDrag scrollbarDrag;
 	private int bodySlices = MIN_BODY_SLICES;
 	private boolean configurationSubmitted;
 
@@ -115,6 +117,7 @@ public class ShulkerTeleporterScreen extends AbstractSimiContainerScreen<Shulker
 	protected void init() {
 		String searchValue = searchBox == null ? "" : searchBox.getValue();
 		String ownAddressValue = ownAddressBox == null ? menu.getOwnAddress() : ownAddressBox.getValue();
+		scrollbarDrag = null;
 
 		bodySlices = calculateBodySlices();
 		setWindowSize(WINDOW_WIDTH, getWindowHeight());
@@ -130,6 +133,7 @@ public class ShulkerTeleporterScreen extends AbstractSimiContainerScreen<Shulker
 		searchBox.setTextColor(SEARCH_TEXT_COLOR);
 		searchBox.setValue(searchValue);
 		searchBox.setResponder($ -> {
+			scrollbarDrag = null;
 			scrollOffset = 0;
 			clampScroll();
 		});
@@ -203,6 +207,12 @@ public class ShulkerTeleporterScreen extends AbstractSimiContainerScreen<Shulker
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+			scrollbarDrag = null;
+			if (startScrollbarDrag(mouseX, mouseY))
+				return true;
+		}
+
 		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && addingAddress && isWithinPendingEntryRow(mouseX, mouseY)) {
 			clickEditBox(newAddressBox, mouseX, mouseY);
 			return true;
@@ -248,8 +258,52 @@ public class ShulkerTeleporterScreen extends AbstractSimiContainerScreen<Shulker
 		return clicked;
 	}
 
+	private boolean startScrollbarDrag(double mouseX, double mouseY) {
+		if (!isWithinScrollbar(mouseX, mouseY))
+			return false;
+		Scrollbar scrollbar = getScrollbar(getVisibleCandidates().size());
+		if (scrollbar == null || mouseY < scrollbar.thumbY() || mouseY >= scrollbar.thumbY() + scrollbar.thumbHeight())
+			return false;
+
+		if (addingAddress) {
+			finishAddingAddress(true);
+			scrollbar = getScrollbar(getVisibleCandidates().size());
+		}
+		blurAllEditBoxes();
+		if (scrollbar != null)
+			scrollbarDrag = new ScrollbarDrag(mouseY, scrollOffset, scrollbar.travel(), scrollbar.maxScroll());
+		return true;
+	}
+
+	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || scrollbarDrag == null)
+			return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+
+		dragScrollbarTo(mouseY);
+		return true;
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && scrollbarDrag != null) {
+			dragScrollbarTo(mouseY);
+			scrollbarDrag = null;
+			return true;
+		}
+		return super.mouseReleased(mouseX, mouseY, button);
+	}
+
+	private void dragScrollbarTo(double mouseY) {
+		double mouseDelta = mouseY - scrollbarDrag.startY();
+		double scrollDelta = mouseDelta * scrollbarDrag.maxScroll() / scrollbarDrag.travel();
+		scrollOffset = Mth.clamp(scrollbarDrag.startScroll() + scrollDelta, 0.0d, scrollbarDrag.maxScroll());
+	}
+
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (scrollbarDrag != null)
+			return true;
 		if (isWithinCandidateViewport(mouseX, mouseY) || isWithinScrollbar(mouseX, mouseY)) {
 			scrollOffset = Mth.clamp(scrollOffset - scrollY * 12.0d, 0.0d, getMaxScroll());
 			return true;
@@ -364,27 +418,22 @@ public class ShulkerTeleporterScreen extends AbstractSimiContainerScreen<Shulker
 			drawCenteredString(graphics, NO_ADDRESSES_LABEL.getString(), leftPos + WINDOW_WIDTH / 2,
 				listTop + listHeight / 2 - 4, LIST_HINT_COLOR);
 
-		renderScrollbar(graphics, visibleCandidates.size(), listHeight);
+		renderScrollbar(graphics, visibleCandidates.size());
 	}
 
-	private void renderScrollbar(GuiGraphics graphics, int visibleCount, int listHeight) {
-		int contentHeight = visibleCount * ROW_HEIGHT;
-		if (contentHeight <= listHeight)
+	private void renderScrollbar(GuiGraphics graphics, int visibleCount) {
+		Scrollbar scrollbar = getScrollbar(visibleCount);
+		if (scrollbar == null)
 			return;
 
-		int barX = leftPos + ACTION_X + 13;
-		int barY = getListTop();
-		int barSize = Math.max(12, Math.round((float) listHeight * listHeight / contentHeight));
-		int trackHeight = listHeight - barSize;
-		int maxScroll = getMaxScroll();
-		int offset = maxScroll == 0 ? 0 : Math.round((float) scrollOffset / maxScroll * trackHeight);
-
-		AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_TOP.render(graphics, barX, barY + offset);
+		int barX = getScrollbarX();
+		int barY = scrollbar.thumbY();
+		int barSize = scrollbar.thumbHeight();
+		AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_TOP.render(graphics, barX, barY);
 		for (int i = 4; i < barSize - 5; i++)
-			AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_PAD.render(graphics, barX, barY + offset + i);
-		if (barSize > 9)
-			AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_MID.render(graphics, barX, barY + offset + barSize / 2 - 4);
-		AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_BOT.render(graphics, barX, barY + offset + barSize - 5);
+			AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_PAD.render(graphics, barX, barY + i);
+		AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_MID.render(graphics, barX, barY + barSize / 2 - 4);
+		AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_BOT.render(graphics, barX, barY + barSize - 5);
 	}
 
 	private void renderFooter(GuiGraphics graphics) {
@@ -564,6 +613,20 @@ public class ShulkerTeleporterScreen extends AbstractSimiContainerScreen<Shulker
 		return Math.max(0, contentHeight - getListHeight());
 	}
 
+	private Scrollbar getScrollbar(int visibleCount) {
+		int listHeight = getListHeight();
+		int contentHeight = visibleCount * ROW_HEIGHT;
+		if (listHeight <= MIN_SCROLLBAR_THUMB_HEIGHT || contentHeight <= listHeight)
+			return null;
+
+		int thumbHeight = Mth.clamp(Math.round((float) listHeight * listHeight / contentHeight),
+			MIN_SCROLLBAR_THUMB_HEIGHT, listHeight - 1);
+		int travel = listHeight - thumbHeight;
+		int maxScroll = contentHeight - listHeight;
+		int thumbY = getListTop() + (int) Math.round(scrollOffset * travel / maxScroll);
+		return new Scrollbar(thumbY, thumbHeight, travel, maxScroll);
+	}
+
 	private void rebuildLayout() {
 		if (newAddressBox != null)
 			pendingNewAddress = newAddressBox.getValue();
@@ -638,8 +701,13 @@ public class ShulkerTeleporterScreen extends AbstractSimiContainerScreen<Shulker
 	}
 
 	private boolean isWithinScrollbar(double mouseX, double mouseY) {
-		return mouseX >= leftPos + ACTION_X + 13 && mouseX < leftPos + ACTION_X + 18 && mouseY >= getListTop()
-			&& mouseY < getListTop() + getListHeight();
+		int barX = getScrollbarX();
+		return mouseX >= barX && mouseX < barX + AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_TOP.getWidth()
+			&& mouseY >= getListTop() && mouseY < getListTop() + getListHeight();
+	}
+
+	private int getScrollbarX() {
+		return leftPos + ACTION_X + 13;
 	}
 
 	private boolean isWithinOwnAddressRow(double mouseX, double mouseY) {
@@ -764,6 +832,10 @@ public class ShulkerTeleporterScreen extends AbstractSimiContainerScreen<Shulker
 	private record CandidateView(int actualIndex, String address) {}
 
 	private record CandidateHit(int actualIndex, int visibleIndex, String address, CandidateAction action) {}
+
+	private record Scrollbar(int thumbY, int thumbHeight, int travel, int maxScroll) {}
+
+	private record ScrollbarDrag(double startY, double startScroll, int travel, int maxScroll) {}
 
 	private static class CursorEditBox extends EditBox {
 

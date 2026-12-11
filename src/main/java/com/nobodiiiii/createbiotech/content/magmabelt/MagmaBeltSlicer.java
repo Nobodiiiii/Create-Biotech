@@ -31,7 +31,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
+import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -57,20 +57,20 @@ public class MagmaBeltSlicer {
 		ChatFormatting formatting = ChatFormatting.WHITE;
 	}
 
-	public static InteractionResult useWrench(BlockState state, Level world, BlockPos pos, Player player,
+	public static ItemInteractionResult useWrench(BlockState state, Level world, BlockPos pos, Player player,
 											  InteractionHand handIn, BlockHitResult hit, Feedback feedBack) {
 		MagmaBeltBlockEntity controllerBE = MagmaBeltHelper.getControllerBE(world, pos);
 		if (controllerBE == null)
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 		if (state.getValue(MagmaBeltBlock.CASING) && hit.getDirection() != Direction.UP)
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 		if (state.getValue(MagmaBeltBlock.PART) == BeltPart.PULLEY && hit.getDirection()
 			.getAxis() != Axis.Y)
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 
 		int beltLength = controllerBE.beltLength;
 		if (beltLength == 2)
-			return InteractionResult.FAIL;
+			return ItemInteractionResult.FAIL;
 
 		BlockPos beltVector = BlockPos.containing(MagmaBeltHelper.getBeltVector(state));
 		BeltPart part = state.getValue(MagmaBeltBlock.PART);
@@ -80,7 +80,7 @@ public class MagmaBeltSlicer {
 		// Shorten from End
 		if (hoveringEnd(state, hit)) {
 			if (world.isClientSide)
-				return InteractionResult.SUCCESS;
+				return ItemInteractionResult.SUCCESS;
 
 			for (BlockPos blockPos : beltChain) {
 				MagmaBeltBlockEntity belt = MagmaBeltHelper.getSegmentBE(world, blockPos);
@@ -94,7 +94,7 @@ public class MagmaBeltSlicer {
 			MagmaBeltInventory inventory = controllerBE.inventory;
 			BlockPos next = part == BeltPart.END ? pos.subtract(beltVector) : pos.offset(beltVector);
 			if (!CBBeltChain.isLoadedInSameSpace(world, pos, next))
-				return InteractionResult.FAIL;
+				return ItemInteractionResult.FAIL;
 			BlockState replacedState = world.getBlockState(next);
 			MagmaBeltBlockEntity segmentBE = MagmaBeltHelper.getSegmentBE(world, next);
 			KineticBlockEntity.switchToBlockState(world, next, ProperWaterloggedBlock.withWater(world,
@@ -138,12 +138,12 @@ public class MagmaBeltSlicer {
 				}
 			}
 
-			return InteractionResult.SUCCESS;
+			return ItemInteractionResult.SUCCESS;
 		}
 
 		MagmaBeltBlockEntity segmentBE = MagmaBeltHelper.getSegmentBE(world, pos);
 		if (segmentBE == null)
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 
 		// Split in half
 		int hitSegment = segmentBE.index;
@@ -153,21 +153,21 @@ public class MagmaBeltSlicer {
 		boolean towardPositive = subtract.dot(Vec3.atLowerCornerOf(beltVector)) > 0;
 		BlockPos next = !towardPositive ? pos.subtract(beltVector) : pos.offset(beltVector);
 		if (!CBBeltChain.isLoadedInSameSpace(world, pos, next))
-			return InteractionResult.FAIL;
+			return ItemInteractionResult.FAIL;
 
 		if (hitSegment == 0 || hitSegment == 1 && !towardPositive)
-			return InteractionResult.FAIL;
+			return ItemInteractionResult.FAIL;
 		if (hitSegment == controllerBE.beltLength - 1 || hitSegment == controllerBE.beltLength - 2 && towardPositive)
-			return InteractionResult.FAIL;
+			return ItemInteractionResult.FAIL;
 
 		int requiredShafts = (segmentBE.hasPulley() ? 0 : 1)
 			+ (MagmaBeltBlock.isMagmaBelt(world.getBlockState(next))
 				&& world.getBlockState(next).getValue(MagmaBeltBlock.PART) == BeltPart.MIDDLE ? 1 : 0);
 		if (!creative && !CBBeltSlicer.hasSplitMaterials(player,
 			stack -> stack.is(CBItems.MAGMA_BELT_CONNECTOR.get()), requiredShafts))
-			return InteractionResult.FAIL;
+			return ItemInteractionResult.FAIL;
 		if (world.isClientSide)
-			return InteractionResult.SUCCESS;
+			return ItemInteractionResult.SUCCESS;
 		if (!creative)
 			CBBeltSlicer.consumeSplitMaterials(player, stack -> stack.is(CBItems.MAGMA_BELT_CONNECTOR.get()),
 				requiredShafts);
@@ -209,18 +209,18 @@ public class MagmaBeltSlicer {
 			}
 		}
 
-		return InteractionResult.SUCCESS;
+		return ItemInteractionResult.SUCCESS;
 	}
 
-	public static InteractionResult useConnector(BlockState state, Level world, BlockPos pos, Player player,
+	public static ItemInteractionResult useConnector(BlockState state, Level world, BlockPos pos, Player player,
 												 InteractionHand handIn, BlockHitResult hit, Feedback feedBack) {
 		MagmaBeltBlockEntity controllerBE = MagmaBeltHelper.getControllerBE(world, pos);
 		if (controllerBE == null)
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 
 		int beltLength = controllerBE.beltLength;
 		if (beltLength == MagmaBeltConnectorItem.maxLength())
-			return InteractionResult.FAIL;
+			return ItemInteractionResult.FAIL;
 
 		BlockPos beltVector = BlockPos.containing(MagmaBeltHelper.getBeltVector(state));
 		BeltPart part = state.getValue(MagmaBeltBlock.PART);
@@ -229,11 +229,11 @@ public class MagmaBeltSlicer {
 		boolean creative = player.isCreative();
 
 		if (!hoveringEnd(state, hit))
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 
 		BlockPos next = part == BeltPart.START ? pos.subtract(beltVector) : pos.offset(beltVector);
 		if (!CBBeltChain.isLoadedInSameSpace(world, pos, next))
-			return InteractionResult.FAIL;
+			return ItemInteractionResult.FAIL;
 		MagmaBeltBlockEntity mergedController = null;
 		int mergedBeltLength = 0;
 
@@ -241,15 +241,15 @@ public class MagmaBeltSlicer {
 		BlockState nextState = world.getBlockState(next);
 		if (!nextState.canBeReplaced()) {
 			if (!MagmaBeltBlock.isMagmaBelt(nextState))
-				return InteractionResult.FAIL;
+				return ItemInteractionResult.FAIL;
 			if (!beltStatesCompatible(state, nextState))
-				return InteractionResult.FAIL;
+				return ItemInteractionResult.FAIL;
 
 			mergedController = MagmaBeltHelper.getControllerBE(world, next);
 			if (mergedController == null)
-				return InteractionResult.FAIL;
+				return ItemInteractionResult.FAIL;
 			if (mergedController.beltLength + beltLength > MagmaBeltConnectorItem.maxLength())
-				return InteractionResult.FAIL;
+				return ItemInteractionResult.FAIL;
 
 			mergedBeltLength = mergedController.beltLength;
 
@@ -372,7 +372,7 @@ public class MagmaBeltSlicer {
 				}
 			}
 		}
-		return InteractionResult.SUCCESS;
+		return ItemInteractionResult.SUCCESS;
 	}
 
 	static boolean beltStatesCompatible(BlockState state, BlockState nextState) {

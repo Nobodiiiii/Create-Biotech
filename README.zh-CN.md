@@ -18,7 +18,7 @@
 | 加载器 | NeoForge 21.1.234（范围 `[21.1.219,)`，通过 `net.neoforged.moddev`） |
 | Java | 21 |
 | 模组 id / 版本 | `create_biotech` / 见 [gradle.properties](gradle.properties) |
-| 硬依赖 | Create 6.0.10（`[6.0.10,6.0.12)`）、Ponderer Lib 0.1.3（CurseForge 外置，Modrinth 内嵌）；Registrate、Flywheel、Ponder 由 Create 提供；`sable-companion` 通过 JarJar 内嵌 |
+| 硬依赖 | Create 6.0.10（`[6.0.10,6.0.12)`）和 Ponderer Lib（`[0.1.3,0.2.0)`，两站均外置）。Registrate、Flywheel、Ponder 由 Create 提供，`sable-companion` 随 JAR 内嵌。 |
 | 软依赖 | JEI、Jade、KubeJS、Sable（另含可选 Alternate Current 红石兼容） |
 | Mixin 配置 | [create_biotech.mixins.json](src/main/resources/create_biotech.mixins.json)、[create_biotech_sable.mixins.json](src/main/resources/create_biotech_sable.mixins.json)、[create_biotech_alternate_current.mixins.json](src/main/resources/create_biotech_alternate_current.mixins.json) |
 | 映射表 | Parchment 2024.11.17 |
@@ -33,7 +33,7 @@
 ./gradlew quickPlaySmoke -Pinstance=<name>    # 进入世界、确认日志标记后自动结束客户端
 ```
 
-Ponderer Lib 与开发用编辑器通过 Modrinth Maven 的固定 NeoForge 版本 ID 拉取，无需本地 `libs/` 或相邻仓库。`build` 将 CurseForge 产物放在 `build/release/curseforge/`，Modrinth 产物放在 `build/release/modrinth/`；普通 `build/libs/` JAR 用于开发，要求外置 Lib。[依赖与发布说明](docs/releasing.zh-CN.md)包含本地预演命令、`publish.py` 以及三个手动 GitHub Actions 工作流的用法。
+Ponderer Lib 与开发用编辑器通过 Modrinth Maven 的固定 NeoForge 版本 ID 拉取。`build` 将两站共用的 JAR 放在 `build/release/`。Modrinth 和 CurseForge 都将 Ponderer Lib 声明为必需依赖。预演命令、`publish.py` 和三个手动 GitHub Actions 工作流的用法见[依赖与发布说明](docs/releasing.zh-CN.md)。
 
 ## 仓库结构
 

@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.1.1
+
+### 中文
+
+- 潜影传送站支持用 Create 剪贴板导入和导出地址。手持剪贴板右击可复制传送站的本机地址和候选地址，左击可将剪贴板上的地址合并到传送站的候选列表。思索教程新增了操作演示。
+- 潜影传送站的候选地址列表支持拖动滚动条。
+- 修复乘坐恶魂热气球时，镜头转向与热气球转向不同步的问题。
+- 修复史莱姆传送带和岩浆怪传送带剪切、延长或合并失败时，仍可能触发其他右键操作的问题。
+- Modrinth 和 CurseForge 现共用同一份 JAR，并将独立发布的 Ponderer Lib 标为必需前置。手动安装时请一并安装 NeoForge 版 Ponderer Lib 0.1.3。
+
+### English
+
+- Shulker Teleport Stations now support importing and exporting addresses with Create's Clipboard. Right-click a station to copy its own address and candidate addresses, and left-click a station to merge clipboard addresses into its candidate list. The Ponder scene demonstrates both actions.
+- The scrollbar in the Shulker Teleport Station's candidate address list is now draggable.
+- Fixed the camera rotation falling out of sync with the Ghast Hot Air Balloon while seated.
+- Fixed failed attempts to split, extend, or merge Slime Belts and Magma Cube Belts sometimes triggering another right-click action.
+- Modrinth and CurseForge now share the same JAR and list the standalone Ponderer Lib as a required dependency. For manual installations, install Ponderer Lib 0.1.3 for NeoForge alongside Create: Biotech.
+
+---
+
 ## 2.1.0
 
 ### 中文

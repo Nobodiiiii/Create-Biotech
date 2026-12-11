@@ -1,7 +1,5 @@
 package com.nobodiiiii.createbiotech.content.shulkerteleporter;
 
-import net.minecraft.core.HolderLookup;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -27,6 +25,7 @@ import com.simibubi.create.foundation.utility.CreateLang;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -227,6 +226,17 @@ public class ShulkerTeleporterBlockEntity extends KineticBlockEntity implements 
 		return List.copyOf(candidateAddresses);
 	}
 
+	void mergeCandidateAddresses(List<String> addresses) {
+		List<String> combinedAddresses = new ArrayList<>(candidateAddresses);
+		combinedAddresses.addAll(addresses);
+		List<String> mergedAddresses = normalizeCandidateAddresses(combinedAddresses, normalizeAddress(ownAddress));
+		if (!candidateAddresses.equals(mergedAddresses)) {
+			candidateAddresses.clear();
+			candidateAddresses.addAll(mergedAddresses);
+			sendBlockUpdate();
+		}
+	}
+
 	@Nullable
 	public UUID getSubLevelId() {
 		return level == null ? null : SubLevelCompat.getSpaceId(level, worldPosition);
@@ -322,14 +332,18 @@ public class ShulkerTeleporterBlockEntity extends KineticBlockEntity implements 
 	protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
 		tag.putString("OwnAddress", ownAddress);
 		tag.putString("TargetAddress", targetAddress);
-		ListTag candidateTags = new ListTag();
-		for (String candidateAddress : candidateAddresses)
-			candidateTags.add(StringTag.valueOf(candidateAddress));
-		tag.put("CandidateAddresses", candidateTags);
+		writeCandidateAddresses(tag);
 		tag.putFloat("ClosingTicks", closingTicks);
 		tag.putInt("SealedHoldTicks", sealedHoldTicks);
 		tag.putBoolean("Closing", closing);
 		super.write(tag, registries, clientPacket);
+	}
+
+	private void writeCandidateAddresses(CompoundTag tag) {
+		ListTag candidateTags = new ListTag();
+		for (String candidateAddress : candidateAddresses)
+			candidateTags.add(StringTag.valueOf(candidateAddress));
+		tag.put("CandidateAddresses", candidateTags);
 	}
 
 	@Override
@@ -339,10 +353,7 @@ public class ShulkerTeleporterBlockEntity extends KineticBlockEntity implements 
 		targetAddress = normalizeAddress(tag.getString("TargetAddress"));
 		candidateAddresses.clear();
 		ListTag candidateTags = tag.getList("CandidateAddresses", Tag.TAG_STRING);
-		List<String> loadedCandidates = new ArrayList<>(candidateTags.size());
-		for (Tag candidateTag : candidateTags)
-			loadedCandidates.add(candidateTag.getAsString());
-		candidateAddresses.addAll(normalizeCandidateAddresses(loadedCandidates));
+		candidateAddresses.addAll(normalizeCandidateAddresses(readCandidateAddresses(candidateTags)));
 		closingTicks = Mth.clamp(tag.getFloat("ClosingTicks"), 0, CLOSE_TICKS);
 		previousClosingTicks = closingTicks;
 		sealedHoldTicks = Mth.clamp(tag.getInt("SealedHoldTicks"), 0, SEALED_HOLD_TICKS);
@@ -350,6 +361,13 @@ public class ShulkerTeleporterBlockEntity extends KineticBlockEntity implements 
 		// Avoid replaying the sound when resuming an animation past its playback point.
 		closingSoundPlayed = closing && closingTicks >= CLOSE_TICKS - getAnimationStep() * CLOSE_SOUND_LEAD_TICKS;
 		updateClientActiveRegistration();
+	}
+
+	private static List<String> readCandidateAddresses(ListTag candidateTags) {
+		List<String> addresses = new ArrayList<>(candidateTags.size());
+		for (Tag candidateTag : candidateTags)
+			addresses.add(candidateTag.getAsString());
+		return addresses;
 	}
 
 	static Iterable<BlockPos> activeClientTeleporters(Level level) {
@@ -393,11 +411,15 @@ public class ShulkerTeleporterBlockEntity extends KineticBlockEntity implements 
 	}
 
 	static List<String> normalizeCandidateAddresses(List<String> addresses) {
+		return normalizeCandidateAddresses(addresses, "");
+	}
+
+	private static List<String> normalizeCandidateAddresses(List<String> addresses, String excludedAddress) {
 		LinkedHashSet<String> normalizedAddresses = new LinkedHashSet<>();
 		if (addresses != null)
 			for (String address : addresses) {
 				String normalizedAddress = normalizeAddress(address);
-				if (normalizedAddress.isBlank())
+				if (normalizedAddress.isBlank() || normalizedAddress.equals(excludedAddress))
 					continue;
 				normalizedAddresses.add(normalizedAddress);
 				if (normalizedAddresses.size() >= MAX_CANDIDATE_ADDRESSES)

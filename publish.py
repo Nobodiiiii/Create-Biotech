@@ -292,10 +292,10 @@ def run_build(task: str):
     return result.returncode == 0
 
 
-def validate_release_jar(jar: Path, props: dict, platform: str):
+def validate_release_jar(jar: Path, props: dict):
     """检查实际分发产物；dry-run 与上传前使用同一检查。"""
     if not jar.is_file():
-        raise ValueError(f"缺少 {platform} 产物: {jar}，请先运行 Gradle build")
+        raise ValueError(f"缺少发布产物: {jar}，请先运行 Gradle build")
     with ZipFile(jar) as archive:
         metadata = tomllib.loads(archive.read("META-INF/neoforge.mods.toml").decode("utf-8"))
         mods = metadata["mods"]
@@ -305,32 +305,17 @@ def validate_release_jar(jar: Path, props: dict, platform: str):
                    and item["versionRange"] == props["ponderer_lib_version_range"]
                    for item in metadata["dependencies"][MOD_ID]):
             raise ValueError(f"{jar}: 缺少正确的 Ponderer Lib 必需依赖")
-        names = archive.namelist()
-        if any(name.startswith("com/nododiiiii/ponderer/") for name in names):
+        if any(name.startswith("com/nododiiiii/ponderer/") for name in archive.namelist()):
             raise ValueError(f"{jar}: 不应将 Ponderer 类合并到宿主")
         embedded = json.loads(archive.read("META-INF/jarjar/metadata.json"))["jars"]
-        lib_entries = []
         for item in embedded:
             with ZipFile(io.BytesIO(archive.read(item["path"]))) as nested:
                 if "META-INF/neoforge.mods.toml" not in nested.namelist():
                     continue
                 nested_mods = tomllib.loads(nested.read("META-INF/neoforge.mods.toml").decode("utf-8"))["mods"]
-                if any(mod["modId"] == "ponderer" for mod in nested_mods):
-                    raise ValueError(f"{jar}: 不应内嵌 Ponderer 编辑器")
                 for mod in nested_mods:
-                    if mod["modId"] == "pondererlib":
-                        lib_entries.append(item)
-                        if mod["version"] != props["ponderer_lib_version"]:
-                            raise ValueError(f"{jar}: 内嵌 Lib 版本错误")
-        expected = 1 if platform == "Modrinth" else 0
-        if len(lib_entries) != expected:
-            raise ValueError(f"{jar}: {platform} 应内嵌 {expected} 份 Lib，实际 {len(lib_entries)}")
-        if lib_entries:
-            lib = lib_entries[0]
-            if lib["identifier"] != {"group": "com.nododiiiii", "artifact": "RuntimeNeoForge"} or lib["version"] != {
-                "range": props["ponderer_lib_version_range"], "artifactVersion": props["ponderer_lib_version"],
-            }:
-                raise ValueError(f"{jar}: Lib JarJar 身份或语义版本错误")
+                    if mod["modId"] in {"pondererlib", "ponderer"}:
+                        raise ValueError(f"{jar}: 发布 JAR 不应内嵌 {mod['modId']}")
 
 
 def modrinth_dependencies(props: dict):
@@ -339,7 +324,7 @@ def modrinth_dependencies(props: dict):
         group, project, version = props["ponderer_lib_coordinate"].split(":")
         if group != "maven.modrinth":
             raise ValueError("Ponderer Lib 必须使用固定版本 ID 的 Modrinth Maven 坐标")
-        dependencies.append({"project_id": project, "version_id": version, "dependency_type": "embedded"})
+        dependencies.append({"project_id": project, "version_id": version, "dependency_type": "required"})
     return dependencies
 
 
@@ -589,7 +574,7 @@ def upload_curseforge(
 # ── 主流程 ──────────────────────────────────────────────────────────────────
 
 def main():
-    parser = argparse.ArgumentParser(description="构建并检查两站产物；--dry-run 不读取密钥、不上传。")
+    parser = argparse.ArgumentParser(description="构建并检查共享发布产物。--dry-run 不读取密钥、不上传。")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--non-interactive", action="store_true", help="用于 CI，使用版本对应的 changelog")
@@ -711,37 +696,28 @@ def main():
             print(f"  {loader_display} 构建成功")
 
         if mc_version == "1.21.1":
-            # The build stages identical public filenames in separate directories.
-            # --skip-build also supports Actions downloading only these artifacts.
-            variants = {
-                site: PROJECT_ROOT / "build" / "release" / site.lower()
-                / f"{MOD_ID}-{mc_version}-{mod_version}.jar"
-                for site in ("Modrinth", "CurseForge")
-            }
+            jar = PROJECT_ROOT / "build" / "release" / f"{MOD_ID}-{mc_version}-{mod_version}.jar"
             try:
-                for site, artifact in variants.items():
-                    if (site == "Modrinth" and upload_modrinth_flag) or (site == "CurseForge" and upload_curseforge_flag):
-                        validate_release_jar(artifact, props, site)
-                        print(f"  已检查 {site}: {artifact.relative_to(PROJECT_ROOT)} ({artifact.stat().st_size / 1024 / 1024:.1f} MB)")
+                validate_release_jar(jar, props)
             except (ValueError, KeyError, BadZipFile, OSError) as exc:
                 parser.error(str(exc))
+            print(f"  已检查产物 {jar.relative_to(PROJECT_ROOT)} ({jar.stat().st_size / 1024 / 1024:.1f} MB)")
         else:
             jar = find_jar(loader["jar_dir"], mc_version, loader["name"], mod_version)
             if jar is None:
                 sys.exit(1)
-            variants = {"Modrinth": jar, "CurseForge": jar}
-        jars.append((loader, variants))
+        jars.append((loader, jar))
 
     if dry_run:
         print(f"\n--- Dry Run 完成 ---")
         print(f"  以下文件将被上传:")
-        for loader, variants in jars:
+        for loader, jar in jars:
             if upload_modrinth_flag:
-                print(f"    - {variants['Modrinth']} → Modrinth ({loader['modrinth_loader']}; 内置 Lib)")
+                print(f"    - {jar} → Modrinth ({loader['modrinth_loader']})")
                 print(f"      dependencies: {json.dumps(modrinth_dependencies(props), ensure_ascii=False)}")
             if upload_curseforge_flag:
                 environments = ' + '.join(CF_ENVIRONMENT_VERSION_IDS)
-                print(f"    - {variants['CurseForge']} → CurseForge ({loader['curseforge_loader']}; {environments}; 外置 Lib)")
+                print(f"    - {jar} → CurseForge ({loader['curseforge_loader']}, {environments})")
                 if mc_version == "1.21.1":
                     print(f"      relations: {json.dumps(CURSEFORGE_DEPENDENCIES, ensure_ascii=False)}")
         print(f"\n  去掉 --dry-run 参数以执行实际上传")
@@ -751,10 +727,10 @@ def main():
     upload_results = []
     if upload_modrinth_flag:
         print(f"\n--- 上传到 Modrinth ---\n")
-        for loader, variants in jars:
+        for loader, jar in jars:
             success = upload_modrinth(
                 token=modrinth_token,
-                jar_path=variants["Modrinth"],
+                jar_path=jar,
                 mod_version=mod_version,
                 mc_version=mc_version,
                 loader=loader["modrinth_loader"],
@@ -766,11 +742,11 @@ def main():
 
     if upload_curseforge_flag:
         print(f"\n--- 上传到 CurseForge ---\n")
-        for loader, variants in jars:
+        for loader, jar in jars:
             success = upload_curseforge(
                 token=curseforge_token,
                 project_id=CURSEFORGE_PROJECT_ID,
-                jar_path=variants["CurseForge"],
+                jar_path=jar,
                 mc_version=mc_version,
                 mod_version=mod_version,
                 loader_name=loader["curseforge_loader"],

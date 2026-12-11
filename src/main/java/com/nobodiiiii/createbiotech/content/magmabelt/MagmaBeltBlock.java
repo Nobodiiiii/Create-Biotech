@@ -278,22 +278,8 @@ public class MagmaBeltBlock extends HorizontalKineticBlock
 	@Override
 	protected ItemInteractionResult useItemOn(ItemStack heldItem, BlockState state, Level world, BlockPos pos,
 		Player player, InteractionHand handIn, BlockHitResult hit) {
-		InteractionResult result = interact(state, world, pos, player, handIn, heldItem, hit);
-		return result.consumesAction()
-			? ItemInteractionResult.sidedSuccess(world.isClientSide)
-			: ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
-	}
-
-	@Override
-	protected InteractionResult useWithoutItem(BlockState state, Level world, BlockPos pos, Player player,
-		BlockHitResult hit) {
-		return interact(state, world, pos, player, InteractionHand.MAIN_HAND, ItemStack.EMPTY, hit);
-	}
-
-	private InteractionResult interact(BlockState state, Level world, BlockPos pos, Player player,
-		InteractionHand handIn, ItemStack heldItem, BlockHitResult hit) {
 		if (player.isShiftKeyDown() || !player.mayBuild())
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 
 		boolean isWrench = AllItems.WRENCH.isIn(heldItem);
 		boolean isConnector = heldItem.is(CBItems.MAGMA_BELT_CONNECTOR.get());
@@ -307,26 +293,26 @@ public class MagmaBeltBlock extends HorizontalKineticBlock
 
 		MagmaBeltBlockEntity belt = MagmaBeltHelper.getSegmentBE(world, pos);
 		if (belt == null)
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 
 		if (PackageItem.isPackage(heldItem)) {
 			ItemStack toInsert = heldItem.copy();
 			IItemHandler handler = belt.getItemCapability(null);
 			if (handler == null)
-				return InteractionResult.PASS;
+				return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 			ItemStack remainder = handler.insertItem(0, toInsert, false);
 			if (remainder.isEmpty()) {
 				heldItem.shrink(1);
-				return InteractionResult.SUCCESS;
+				return ItemInteractionResult.SUCCESS;
 			}
 		}
 
 		if (isHand) {
 			MagmaBeltBlockEntity controllerBelt = belt.getControllerBE();
 			if (controllerBelt == null)
-				return InteractionResult.PASS;
+				return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 			if (world.isClientSide)
-				return InteractionResult.SUCCESS;
+				return ItemInteractionResult.SUCCESS;
 			MutableBoolean success = new MutableBoolean(false);
 			controllerBelt.getInventory()
 				.applyToEachWithin(belt.index + .5f, .55f, (transportedItemStack) -> {
@@ -342,13 +328,13 @@ public class MagmaBeltBlock extends HorizontalKineticBlock
 
 		if (isShaft) {
 			if (state.getValue(PART) != BeltPart.MIDDLE)
-				return InteractionResult.PASS;
+				return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 			if (world.isClientSide)
-				return InteractionResult.SUCCESS;
+				return ItemInteractionResult.SUCCESS;
 			if (!player.isCreative())
 				heldItem.shrink(1);
 			KineticBlockEntity.switchToBlockState(world, pos, state.setValue(PART, BeltPart.PULLEY));
-			return InteractionResult.SUCCESS;
+			return ItemInteractionResult.SUCCESS;
 		}
 
 		if (AllBlocks.BRASS_CASING.isIn(heldItem)) {
@@ -360,7 +346,7 @@ public class MagmaBeltBlock extends HorizontalKineticBlock
 			world.playSound(null, pos, soundType.getPlaceSound(), SoundSource.BLOCKS,
 				(soundType.getVolume() + 1.0F) / 2.0F, soundType.getPitch() * 0.8F);
 
-			return InteractionResult.SUCCESS;
+			return ItemInteractionResult.SUCCESS;
 		}
 
 		if (AllBlocks.ANDESITE_CASING.isIn(heldItem)) {
@@ -372,10 +358,10 @@ public class MagmaBeltBlock extends HorizontalKineticBlock
 			world.playSound(null, pos, soundType.getPlaceSound(), SoundSource.BLOCKS,
 				(soundType.getVolume() + 1.0F) / 2.0F, soundType.getPitch() * 0.8F);
 
-			return InteractionResult.SUCCESS;
+			return ItemInteractionResult.SUCCESS;
 		}
 
-		return InteractionResult.PASS;
+		return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 	}
 
 	@Override

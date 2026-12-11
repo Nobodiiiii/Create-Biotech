@@ -10,6 +10,7 @@ import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
 import com.nobodiiiii.createbiotech.network.CBPackets;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
 import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
+import com.simibubi.create.content.contraptions.actors.seat.ContraptionPlayerPassengerRotation;
 import com.simibubi.create.content.contraptions.actors.trainControls.ControlsHandler;
 import com.simibubi.create.content.contraptions.actors.trainControls.ControlsInputPacket;
 import com.simibubi.create.content.trains.CameraDistanceModifier;
@@ -32,6 +33,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 
@@ -68,6 +70,18 @@ public class GhastHelmClientHandler {
 
 	public static boolean shouldShowMagnetPrompt() {
 		return controllingGhastBalloon && nearestStation != null;
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void updateSeatedView(ClientTickEvent.Post event) {
+		Minecraft minecraft = Minecraft.getInstance();
+		if (minecraft.isPaused() || minecraft.player == null
+			|| !(minecraft.player.getVehicle() instanceof GhastHotAirBalloonEntity))
+			return;
+
+		// The camera interpolates the player's tick rotations before Create's render callback.
+		// Apply the balloon's yaw now so that callback sees the same yaw and has no delta left.
+		ContraptionPlayerPassengerRotation.frame();
 	}
 
 	@SubscribeEvent

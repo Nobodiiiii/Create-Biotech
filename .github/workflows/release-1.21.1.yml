@@ -29,7 +29,7 @@ permissions:
 
 jobs:
   build:
-    name: Build and check both distributions
+    name: Build and check the shared release JAR
     if: github.ref == 'refs/heads/1.21.1'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -42,9 +42,9 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
-      - name: Build and stage release JARs
+      - name: Build and stage the release JAR
         run: bash ./gradlew --no-daemon --console=plain build
-      - name: Validate CurseForge external Lib and Modrinth embedded Lib
+      - name: Validate the shared JAR with external Ponderer Lib
         run: python3 publish.py --dry-run --skip-build --non-interactive
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -78,7 +78,7 @@ jobs:
         with:
           name: create-biotech-release-jars
           path: build/release
-      - name: Upload the platform distribution
+      - name: Upload the release JAR
         env:
           SITE: ${{ matrix.site }}
           VERSION_TYPE: ${{ inputs.version_type }}

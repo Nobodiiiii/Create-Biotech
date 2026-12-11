@@ -18,7 +18,7 @@ This README is mainly for contributors and AI coding agents. If you want a playe
 | Loader | NeoForge 21.1.234 (range `[21.1.219,)`, via `net.neoforged.moddev`) |
 | Java | 21 |
 | Mod id / version | `create_biotech` / see [gradle.properties](gradle.properties) |
-| Hard deps | Create 6.0.10 (`[6.0.10,6.0.12)`), Ponderer Lib 0.1.3 (external on CurseForge, embedded on Modrinth); Registrate, Flywheel and Ponder supplied by Create; `sable-companion` embedded via JarJar |
+| Hard deps | Create 6.0.10 (`[6.0.10,6.0.12)`) and Ponderer Lib (`[0.1.3,0.2.0)`, installed separately on both platforms). Create supplies Registrate, Flywheel and Ponder. The JAR includes `sable-companion` via JarJar. |
 | Soft deps | JEI, Jade, KubeJS, Sable (plus optional Alternate Current redstone compat) |
 | Mixin configs | [create_biotech.mixins.json](src/main/resources/create_biotech.mixins.json), [create_biotech_sable.mixins.json](src/main/resources/create_biotech_sable.mixins.json), [create_biotech_alternate_current.mixins.json](src/main/resources/create_biotech_alternate_current.mixins.json) |
 | Mappings | Parchment 2024.11.17 |
@@ -33,7 +33,7 @@ This README is mainly for contributors and AI coding agents. If you want a playe
 ./gradlew quickPlaySmoke -Pinstance=<name>    # enter a world, verify the log marker, then stop the client
 ```
 
-Ponderer Lib and the development editor are resolved from Modrinth Maven using pinned NeoForge version IDs; no local `libs/` or sibling checkout is needed. `build` stages the CurseForge distribution in `build/release/curseforge/` and the Modrinth distribution in `build/release/modrinth/`. The ordinary `build/libs/` JAR uses an external Lib for development. See [the dependency and release guide](docs/releasing.zh-CN.md) for dry runs, `publish.py`, and the three manual GitHub Actions workflows.
+The build resolves Ponderer Lib and the development editor from Modrinth Maven using pinned NeoForge version IDs. `build` stages one JAR in `build/release/` for both Modrinth and CurseForge. Both platforms declare Ponderer Lib as a required dependency. See [the dependency and release guide](docs/releasing.zh-CN.md) for dry runs, `publish.py`, and the three manual GitHub Actions workflows.
 
 ## Repository layout
 

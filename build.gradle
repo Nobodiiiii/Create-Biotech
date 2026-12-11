@@ -84,8 +84,6 @@ repositories {
 
 configurations {
     quickPlayMods
-    pondererLib
-    implementation.extendsFrom pondererLib
 }
 
 dependencies {
@@ -114,7 +112,7 @@ dependencies {
     runtimeOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
     runtimeOnly("dev.engine-room.vanillin:vanillin-neoforge-${minecraft_version}:${vanillin_version}")
     implementation("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}")
-    pondererLib(ponderer_lib_coordinate) { transitive = false }
+    implementation(ponderer_lib_coordinate) { transitive = false }
     runtimeOnly(ponderer_editor_coordinate) { transitive = false }
 
     compileOnly("mezz.jei:jei-${minecraft_version}-common-api:${jei_version}")
@@ -298,61 +296,11 @@ jar {
     }
 }
 
-// Keep the ordinary development/CurseForge JAR dependent on the standalone Lib.
-// Modrinth gets the same JAR plus a nested Lib, with its real Maven identity and
-// semantic version (Modrinth's download version ID is not the library version).
-def releaseJar = tasks.named('jar', Jar)
-def generateModrinthJarJarMetadata = tasks.register('generateModrinthJarJarMetadata') {
-    dependsOn releaseJar
-    inputs.file(releaseJar.flatMap { it.archiveFile })
-    inputs.property('libVersion', ponderer_lib_version)
-    inputs.property('libRange', ponderer_lib_version_range)
-    inputs.property('minecraftVersion', minecraft_version)
-    outputs.file(layout.buildDirectory.file('generated/modrinthJarJar/metadata.json'))
-    doLast {
-        def metadata
-        new java.util.zip.ZipFile(releaseJar.get().archiveFile.get().asFile).withCloseable { archive ->
-            def entry = archive.getEntry('META-INF/jarjar/metadata.json')
-            metadata = entry == null ? [jars: []] : archive.getInputStream(entry).withCloseable {
-                new groovy.json.JsonSlurper().parse(it)
-            }
-        }
-        metadata.jars.add([
-                identifier: [group: 'com.nododiiiii', artifact: 'RuntimeNeoForge'],
-                version: [range: ponderer_lib_version_range, artifactVersion: ponderer_lib_version],
-                path: "META-INF/jarjar/pondererlib-${minecraft_version}-neoforge-${ponderer_lib_version}.jar",
-                isObfuscated: false
-        ])
-        def output = outputs.files.singleFile
-        output.parentFile.mkdirs()
-        output.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(metadata)), 'UTF-8')
-    }
-}
-
-def modrinthJar = tasks.register('modrinthJar', Jar) {
-    group = 'build'
-    description = 'Builds the Modrinth distribution with Ponderer Lib embedded.'
-    archiveClassifier = 'modrinth'
-    manifest.from(releaseJar.get().manifest)
-    from(releaseJar.map { zipTree(it.archiveFile.get().asFile) }) {
-        exclude 'META-INF/MANIFEST.MF', 'META-INF/jarjar/metadata.json'
-    }
-    from(configurations.pondererLib) {
-        into 'META-INF/jarjar'
-        rename { "pondererlib-${minecraft_version}-neoforge-${ponderer_lib_version}.jar" }
-    }
-    from(generateModrinthJarJarMetadata) { into 'META-INF/jarjar' }
-}
-
 tasks.register('prepareReleaseJars', Sync) {
     group = 'build'
-    description = 'Stages CurseForge (external Lib) and Modrinth (embedded Lib) distributions.'
+    description = 'Stages the shared CurseForge and Modrinth release JAR.'
     into layout.buildDirectory.dir('release')
-    from(releaseJar) { into 'curseforge' }
-    from(modrinthJar) {
-        into 'modrinth'
-        rename { releaseJar.get().archiveFileName.get() }
-    }
+    from(tasks.named('jar', Jar))
 }
 
 tasks.named('build') { dependsOn 'prepareReleaseJars' }

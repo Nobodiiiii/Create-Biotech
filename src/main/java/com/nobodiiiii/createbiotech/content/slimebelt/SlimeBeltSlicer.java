@@ -23,7 +23,7 @@ import net.minecraft.core.Direction.Axis;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
+import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -54,17 +54,17 @@ public class SlimeBeltSlicer {
 
 	private SlimeBeltSlicer() {}
 
-	public static InteractionResult useWrench(BlockState state, Level world, BlockPos pos, Player player,
+	public static ItemInteractionResult useWrench(BlockState state, Level world, BlockPos pos, Player player,
 		InteractionHand hand, BlockHitResult hit, Feedback feedback) {
 		SlimeBeltBlockEntity controllerBE = SlimeBeltHelper.getControllerBE(world, pos);
 		if (controllerBE == null)
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 		if (state.getValue(SlimeBeltBlock.PART) == BeltPart.PULLEY && hit.getDirection().getAxis() != Axis.Y)
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 
 		int beltLength = controllerBE.beltLength;
 		if (beltLength == 2)
-			return InteractionResult.FAIL;
+			return ItemInteractionResult.FAIL;
 
 		BlockPos beltVector = BlockPos.containing(SlimeBeltHelper.getBeltVector(state));
 		BeltPart part = state.getValue(SlimeBeltBlock.PART);
@@ -73,17 +73,17 @@ public class SlimeBeltSlicer {
 
 		if (hoveringEnd(state, hit)) {
 			if (world.isClientSide)
-				return InteractionResult.SUCCESS;
+				return ItemInteractionResult.SUCCESS;
 
 			List<TransportedSnapshot> snapshots = captureSnapshots(controllerBE);
 			resetChain(world, beltChain);
 
 			BlockPos next = part == BeltPart.END ? pos.subtract(beltVector) : pos.offset(beltVector);
 			if (!CBBeltChain.isLoadedInSameSpace(world, pos, next))
-				return InteractionResult.FAIL;
+				return ItemInteractionResult.FAIL;
 			BlockState nextState = world.getBlockState(next);
 			if (!nextState.is(CBBlocks.SLIME_BELT.get()))
-				return InteractionResult.FAIL;
+				return ItemInteractionResult.FAIL;
 
 			KineticBlockEntity.switchToBlockState(world, next, nextState.setValue(SlimeBeltBlock.PART, part));
 			world.setBlock(pos, ProperWaterloggedBlock.withWater(world, Blocks.AIR.defaultBlockState(), pos),
@@ -94,24 +94,24 @@ public class SlimeBeltSlicer {
 				player.getInventory().placeItemBackInInventory(com.simibubi.create.AllBlocks.SHAFT.asStack());
 			SlimeBeltBlock.initBelt(world, next);
 			restoreSnapshots(world, snapshots, next);
-			return InteractionResult.SUCCESS;
+			return ItemInteractionResult.SUCCESS;
 		}
 
 		SlimeBeltBlockEntity segmentBE = SlimeBeltHelper.getSegmentBE(world, pos);
 		if (segmentBE == null)
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 
 		int hitSegment = segmentBE.index;
 		Vec3 centerOf = VecHelper.getCenterOf(hit.getBlockPos());
 		boolean towardPositive = hit.getLocation().subtract(centerOf).dot(Vec3.atLowerCornerOf(beltVector)) > 0;
 		BlockPos next = !towardPositive ? pos.subtract(beltVector) : pos.offset(beltVector);
 		if (!CBBeltChain.isLoadedInSameSpace(world, pos, next))
-			return InteractionResult.FAIL;
+			return ItemInteractionResult.FAIL;
 
 		if (hitSegment == 0 || hitSegment == 1 && !towardPositive)
-			return InteractionResult.FAIL;
+			return ItemInteractionResult.FAIL;
 		if (hitSegment == beltLength - 1 || hitSegment == beltLength - 2 && towardPositive)
-			return InteractionResult.FAIL;
+			return ItemInteractionResult.FAIL;
 
 		if (!creative) {
 			int requiredShafts = 0;
@@ -121,10 +121,10 @@ public class SlimeBeltSlicer {
 			if (other.is(CBBlocks.SLIME_BELT.get()) && other.getValue(SlimeBeltBlock.PART) == BeltPart.MIDDLE)
 				requiredShafts++;
 			if (!hasSplitMaterials(player, requiredShafts))
-				return InteractionResult.FAIL;
+				return ItemInteractionResult.FAIL;
 		}
 		if (world.isClientSide)
-			return InteractionResult.SUCCESS;
+			return ItemInteractionResult.SUCCESS;
 
 		if (!creative)
 			consumeSplitMaterials(player, segmentBE.hasPulley() ? 0 : 1,
@@ -142,18 +142,18 @@ public class SlimeBeltSlicer {
 		SlimeBeltBlock.initBelt(world, pos);
 		SlimeBeltBlock.initBelt(world, next);
 		restoreSnapshots(world, snapshots, pos, next);
-		return InteractionResult.SUCCESS;
+		return ItemInteractionResult.SUCCESS;
 	}
 
-	public static InteractionResult useConnector(BlockState state, Level world, BlockPos pos, Player player,
+	public static ItemInteractionResult useConnector(BlockState state, Level world, BlockPos pos, Player player,
 		InteractionHand hand, BlockHitResult hit, Feedback feedback) {
 		SlimeBeltBlockEntity controllerBE = SlimeBeltHelper.getControllerBE(world, pos);
 		if (controllerBE == null)
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 
 		int beltLength = controllerBE.beltLength;
 		if (beltLength == SlimeBeltConnectorItem.maxLength())
-			return InteractionResult.FAIL;
+			return ItemInteractionResult.FAIL;
 
 		BlockPos beltVector = BlockPos.containing(SlimeBeltHelper.getBeltVector(state));
 		BeltPart part = state.getValue(SlimeBeltBlock.PART);
@@ -162,11 +162,11 @@ public class SlimeBeltSlicer {
 		boolean creative = player != null && player.isCreative();
 
 		if (!hoveringEnd(state, hit))
-			return InteractionResult.PASS;
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 
 		BlockPos next = part == BeltPart.START ? pos.subtract(beltVector) : pos.offset(beltVector);
 		if (!CBBeltChain.isLoadedInSameSpace(world, pos, next))
-			return InteractionResult.FAIL;
+			return ItemInteractionResult.FAIL;
 		SlimeBeltBlockEntity mergedController = null;
 		List<BlockPos> mergedChain = List.of();
 		boolean flipMergedBelt = false;
@@ -174,22 +174,22 @@ public class SlimeBeltSlicer {
 
 		if (!nextState.canBeReplaced()) {
 			if (!nextState.is(CBBlocks.SLIME_BELT.get()))
-				return InteractionResult.FAIL;
+				return ItemInteractionResult.FAIL;
 			if (!beltStatesCompatible(state, nextState))
-				return InteractionResult.FAIL;
+				return ItemInteractionResult.FAIL;
 
 			mergedController = SlimeBeltHelper.getControllerBE(world, next);
 			if (mergedController == null || mergedController.getController().equals(controllerBE.getController()))
-				return InteractionResult.FAIL;
+				return ItemInteractionResult.FAIL;
 			if (mergedController.beltLength + beltLength > SlimeBeltConnectorItem.maxLength())
-				return InteractionResult.FAIL;
+				return ItemInteractionResult.FAIL;
 
 			mergedChain = SlimeBeltBlock.getBeltChain(world, mergedController.getBlockPos());
 			flipMergedBelt = facing != nextState.getValue(SlimeBeltBlock.HORIZONTAL_FACING);
 		}
 
 		if (world.isClientSide)
-			return InteractionResult.SUCCESS;
+			return ItemInteractionResult.SUCCESS;
 
 		List<TransportedSnapshot> snapshots = captureSnapshots(controllerBE, mergedController);
 		if (flipMergedBelt)
@@ -222,7 +222,7 @@ public class SlimeBeltSlicer {
 		SlimeBeltBlock.initBelt(world, pos);
 		SlimeBeltBlock.initBelt(world, next);
 		restoreSnapshots(world, snapshots, pos, next);
-		return InteractionResult.SUCCESS;
+		return ItemInteractionResult.SUCCESS;
 	}
 
 	private static void resetChain(Level world, List<BlockPos> beltChain) {

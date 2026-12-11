@@ -15,23 +15,35 @@ import com.mojang.logging.LogUtils;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
+import com.simibubi.create.CreateClient;
+import com.simibubi.create.content.trains.track.TrackBlockOutline;
+import com.simibubi.create.foundation.utility.CreateLang;
 
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderHighlightEvent;
 import net.neoforged.neoforge.client.event.RenderLivingEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -42,6 +54,52 @@ public class ShulkerTeleporterClientEvents {
 	private static final Logger LOGGER = LogUtils.getLogger();
 	private static final Set<LivingEntity> FAILED_CLIPPING = Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
 	private static boolean renderingClippedEntity;
+
+	@SubscribeEvent(priority = EventPriority.HIGH)
+	public static void showClipboardActions(ClientTickEvent.Post event) {
+		Minecraft minecraft = Minecraft.getInstance();
+		Player player = minecraft.player;
+		if (player == null || minecraft.screen != null || !(minecraft.hitResult instanceof BlockHitResult hit))
+			return;
+		ItemStack clipboard = player.getMainHandItem();
+		ShulkerTeleporterBlockEntity teleporter =
+			ShulkerTeleporterClipboardHandler.getClipboardTarget(player, clipboard, hit.getBlockPos());
+		if (teleporter == null)
+			return;
+
+		boolean canCopy = !teleporter.getOwnAddress().isBlank() || !teleporter.getCandidateAddresses().isEmpty();
+		boolean canPaste = ShulkerTeleporterClipboardHandler.clipboardAddresses(clipboard).findFirst().isPresent();
+		if (!canCopy && !canPaste)
+			return;
+		List<MutableComponent> tip = new ArrayList<>();
+		tip.add(CreateLang.translateDirect("clipboard.actions"));
+		if (canCopy)
+			tip.add(CreateLang.translateDirect("clipboard.to_copy", Component.keybind("key.use")));
+		if (canPaste)
+			tip.add(CreateLang.translateDirect("clipboard.to_paste", Component.keybind("key.attack")));
+		CreateClient.VALUE_SETTINGS_HANDLER.showHoverTip(tip);
+	}
+
+	@SubscribeEvent
+	public static void highlightClipboardTarget(RenderHighlightEvent.Block event) {
+		Player player = Minecraft.getInstance().player;
+		BlockPos pos = event.getTarget().getBlockPos();
+		if (player == null
+			|| ShulkerTeleporterClipboardHandler.getClipboardTarget(player, player.getMainHandItem(), pos) == null)
+			return;
+		Level level = player.level();
+		VoxelShape shape = level.getBlockState(pos).getShape(level, pos);
+		if (shape.isEmpty())
+			return;
+
+		Vec3 offset = Vec3.atLowerCornerOf(pos).subtract(event.getCamera().getPosition());
+		PoseStack pose = event.getPoseStack();
+		pose.pushPose();
+		pose.translate(offset.x, offset.y, offset.z);
+		TrackBlockOutline.renderShape(shape, pose, event.getMultiBufferSource().getBuffer(RenderType.lines()), true);
+		pose.popPose();
+		event.setCanceled(true);
+	}
 
 	@SubscribeEvent
 	public static void clipPlayerAboveClosingShell(RenderPlayerEvent.Pre event) {

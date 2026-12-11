@@ -72,7 +72,7 @@ Java 输出使用直接参数调用，每个分段独立成方法，例如 `scen
 
 ## 运行库与构建
 
-构建与开发运行使用 Modrinth Maven 解析的 Ponderer Lib 0.1.3 和编辑器 1.12.0。`syncQuickPlayMods` 将这两项依赖暂存到 `build/quickplay/mods/`。开发 JAR 和 CurseForge 发行包使用独立安装的 Lib，Modrinth 发行包通过 JarJar 内嵌 Lib。依赖坐标、兼容范围和各站产物见[依赖与发布说明](releasing.zh-CN.md)。
+构建与开发运行使用 Modrinth Maven 解析的 Ponderer Lib 0.1.3 和编辑器 1.12.0。`syncQuickPlayMods` 将这两项依赖暂存到 `build/quickplay/mods/`。两站共用的发行 JAR 要求独立安装 Ponderer Lib。依赖坐标、兼容范围和各站依赖声明见[依赖与发布说明](releasing.zh-CN.md)。
 
 宿主声明可用的扩展能力，含界面沙盒和播放器增强。能力声明见 [pondererlib.features.properties](../src/main/resources/META-INF/pondererlib.features.properties)。
 

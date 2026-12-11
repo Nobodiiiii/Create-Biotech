@@ -12,6 +12,7 @@ public final class PonderExtensions {
         PowerBeltConnectorEffects.install(engine);
         MagmaBeltConnectorEffects.install(engine);
         ShulkerPackagerEffects.install(engine);
+        ShulkerTeleporterEffects.install(engine);
         PetriDishEffects.install(engine);
         SquidPrinterEffects.install(engine);
         AllayPortEffects.install(engine);

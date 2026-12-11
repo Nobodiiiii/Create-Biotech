@@ -72,20 +72,84 @@ public final class GeneratedShulkerTeleporter_cba95cf2 {
         scene.idle(40);
         scene.modifyBlockEntity(Map.ofEntries(Map.entry("facing", "west"), Map.entry("part", "2")), "{CandidateAddresses:[\"222\"],Closing:1b,ClosingTicks:8.0f,Network:{Capacity:262144.0f,Id:-824633704505L,Size:3,Stress:0.0f},OwnAddress:\"111\",SealedHoldTicks:0,Source:[I;-3,-58,3],Speed:128.0f,TargetAddress:\"222\"}", null, new BlockPos(2, 3, 2), null);
         scene.showExtraStructure("create_biotech:generated/ponderer/shulker_teleporter_drive_running", new BlockPos(4, 0, 3), 0.0f, false, true, false, "none", null, null, null, null, null);
-        // At 128 RPM, (80 - 8) / 2 - 8 = 28 ticks until the close sound.
         scene.idle(28);
         scene.playSound("minecraft:block.shulker_box.close", 0.5f, 1.0f, "blocks");
         scene.idle(22);
-        scene.showText(text("scene_1.text_6"), new Vec3(2.5d, 2.0d, 2.5d), 50, null, true);
+        scene.showText(text("scene_1.text_6"), new Vec3(2.5d, 2.0d, 2.5d), 90, null, true);
         scene.spawnParticles("minecraft:portal", new Vec3(4.5d, 2.0d, 2.5d), "box", new Vec3(1.0d, 1.0d, 1.0d), new Vec3(0.0d, 0.0d, 0.0d), 32, 1);
         scene.spawnParticles("minecraft:portal", new Vec3(0.5d, 2.0d, 2.5d), "box", new Vec3(1.0d, 1.0d, 1.0d), new Vec3(0.0d, 0.0d, 0.0d), 32, 1);
         scene.playSound("minecraft:entity.enderman.teleport", 1.0f, 1.0f, "blocks");
         scene.clearEntities(false, null, null, new BlockPos(0, 1, 0), new BlockPos(4, 1, 4), null, null, null);
         scene.createEntity("minecraft:slime", new Vec3(0.5d, 1.0d, 2.5d), null, null, null, "{AbsorptionAmount:0.0f,ArmorDropChances:[0.085f,0.085f,0.085f,0.085f],ArmorItems:[{},{},{},{}],Brain:{memories:{}},CanPickUpLoot:0b,FallFlying:0b,HandDropChances:[0.085f,0.085f],HandItems:[{},{}],Health:1.0f,HurtByTimestamp:0,Invulnerable:0b,LeftHanded:0b,NeoForgeData:{create_biotech.previous_liquid_living_slime_vertical_speed:-0.04189728686096652d,create_biotech.was_touching_liquid_living_slime:0b},PersistenceRequired:0b,Size:0,attributes:[{base:0.0d,id:\"minecraft:generic.oxygen_bonus\"},{base:1.0d,id:\"minecraft:generic.max_health\"},{base:0.30000001192092896d,id:\"minecraft:generic.movement_speed\"}],wasOnGround:1b}", null, null, null, null);
         scene.modifyBlockEntity(Map.ofEntries(Map.entry("facing", "west"), Map.entry("part", "2")), "{CandidateAddresses:[\"222\"],Closing:0b,ClosingTicks:124.0f,Network:{Capacity:2097152.0f,Id:-274877890621L,Size:7,Stress:0.0f},OwnAddress:\"111\",SealedHoldTicks:0,Source:[I;-3,-58,3],Speed:128.0f,TargetAddress:\"222\"}", null, new BlockPos(2, 3, 2), null);
-        scene.idle(40);
+        scene.idle(100);
+        scene.keyframe().showText(text("scene_1.text_7"), new Vec3(0.5d, 3.5d, 2.5d), 120, null, true);
+        scene.showControls(new Vec3(4.5d, 4.0d, 2.5d), "down", 60, "right", "create:clipboard", null, null, null);
+        scene.idle(60);
+        scene.javaStep("create_biotech:java/shulker_teleporter/paste_addresses", null);
+        scene.idle(50);
         return scene.build();
     }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
