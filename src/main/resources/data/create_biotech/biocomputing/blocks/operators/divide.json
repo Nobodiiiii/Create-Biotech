@@ -1,0 +1,25 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:core",
+  "order": 40,
+  "section": "math",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.divide"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.divide"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:divide",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "number"
+    },
+    {
+      "id": "arg2",
+      "type": "number"
+    }
+  ]
+}

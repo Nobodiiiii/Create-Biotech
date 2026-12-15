@@ -1,0 +1,21 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:math",
+  "order": 70,
+  "section": "math",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.abs"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.abs"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:abs",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number"
+    }
+  ]
+}

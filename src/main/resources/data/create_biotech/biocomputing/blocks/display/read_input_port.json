@@ -1,0 +1,21 @@
+{
+  "category": "create_biotech:display",
+  "library": "create_biotech:collections",
+  "order": 90,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.read_input_port"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.read_input_port"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:read_input_port",
+  "result": "list",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number",
+      "default": 1
+    }
+  ]
+}

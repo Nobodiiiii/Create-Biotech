@@ -8,6 +8,7 @@ import com.nobodiiiii.createbiotech.content.endermanstockkeeper.EndermanStockKee
 import com.nobodiiiii.createbiotech.content.endermanstockkeeper.EndermanStockKeeperRequestScreen;
 import com.nobodiiiii.createbiotech.content.experience.ExperiencePumpRenderer;
 import com.nobodiiiii.createbiotech.content.buttercat.block.ButterCatEngineVisual;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalogPacket;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerScratchScreen;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchBlockArt;
 import com.nobodiiiii.createbiotech.content.biopackager.BioPackagerVisual;
@@ -92,6 +93,7 @@ import net.neoforged.neoforge.client.event.RegisterItemDecorationsEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.client.event.RegisterNamedRenderTypesEvent;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -100,6 +102,10 @@ import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 
 @EventBusSubscriber(modid = CreateBiotech.MOD_ID, value = Dist.CLIENT)
 public class CreateBiotechClient {
+	@SubscribeEvent
+	public static void clearComputerCatalog(ClientPlayerNetworkEvent.LoggingOut event) {
+		ComputerCatalogPacket.logout();
+	}
 
 	@SubscribeEvent
 	public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {

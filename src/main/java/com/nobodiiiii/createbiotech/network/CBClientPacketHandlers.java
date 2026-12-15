@@ -6,6 +6,7 @@ import com.nobodiiiii.createbiotech.client.BionicTraitDonorIndex;
 import com.nobodiiiii.createbiotech.client.BionicTraitClientRules;
 import com.nobodiiiii.createbiotech.client.FrogStomachWallModel;
 import com.nobodiiiii.createbiotech.client.FrogStomachClientLighting;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalogPacket;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket;
 import com.nobodiiiii.createbiotech.entity.ai.BionicHeadDataPacket;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTraitDonorsPacket;
@@ -93,6 +94,8 @@ final class CBClientPacketHandlers {
 			BionicTraitClientRules.accept(rules);
 		} else if (packet instanceof BionicStatsPacket stats) {
 			stats.handle();
+		} else if (packet instanceof ComputerCatalogPacket catalog) {
+			catalog.handle();
 		} else if (packet instanceof ComputerProgramPacket.StatusUpdate computerStatus) {
 			computerStatus.handle(player);
 		} else if (packet instanceof ComputerProgramPacket.ProgramUpdate computerPrograms) {

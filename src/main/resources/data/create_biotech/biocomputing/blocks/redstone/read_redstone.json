@@ -1,0 +1,21 @@
+{
+  "category": "create_biotech:redstone",
+  "library": "create_biotech:signal",
+  "order": 50,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.read_redstone"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.read_redstone"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:read_redstone",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "channel",
+      "type": "channel_name",
+      "socket": "redstone_channel"
+    }
+  ]
+}

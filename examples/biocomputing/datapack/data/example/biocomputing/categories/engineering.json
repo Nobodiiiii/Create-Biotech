@@ -1,0 +1,21 @@
+{
+  "name": "工程",
+  "icon": "minecraft:repeater",
+  "color": "#457E85",
+  "order": 650,
+  "sections": [
+    {
+      "id": "signals",
+      "name": "信号处理",
+      "order": 10,
+      "literals": [
+        "number"
+      ]
+    },
+    {
+      "id": "output",
+      "name": "输出",
+      "order": 20
+    }
+  ]
+}

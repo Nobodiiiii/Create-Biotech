@@ -1,0 +1,21 @@
+{
+  "category": "create_biotech:text",
+  "library": "create_biotech:text",
+  "order": 100,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.parse_number"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.parse_number"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:parse_number",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "text",
+      "hint": "any"
+    }
+  ]
+}

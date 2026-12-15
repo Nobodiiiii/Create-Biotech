@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
 
 import com.google.gson.JsonParseException;
+import com.nobodiiiii.createbiotech.api.biocomputing.ComputerOperations;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.Channel;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.InputPortInfo;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerValue.ListValue;
@@ -53,13 +54,15 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	private ComputerProgram program = ComputerProgram.EMPTY;
 	private long programRevision;
+	private ComputerCatalog catalog = ComputerCatalog.server();
+	private String profession = "";
 	@Nullable
 	private ComputerProgram restartProgram;
 	private final ComputerRuntime runtime = new ComputerRuntime();
 	private final ComputerWireless wireless = new ComputerWireless(this);
 	private final ComputerLogistics logistics = new ComputerLogistics();
 	private ItemStack villagerBox = ItemStack.EMPTY;
-	private ComputerLibrary.LibrarySet villagerLibraries = ComputerLibrary.LibrarySet.CORE;
+	private ComputerLibrary.LibrarySet villagerLibraries = ComputerLibrary.LibrarySet.CORE_ONLY;
 	@Nullable
 	private VillagerAppearance villagerAppearance;
 	private final List<ComputerInputPort> inputPorts = new ArrayList<>(Collections.nCopies(ComputerIO.INPUT_PORTS, ComputerInputPort.EMPTY));
@@ -192,6 +195,11 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		}
 
 		@Override
+		public ComputerOperations.Context operationContext(List<ComputerOperations.Value> inputs, Map<String, String> parameters) {
+			return new ComputerOperations.Context((ServerLevel) level, worldPosition, logistics.operator(), inputs, parameters);
+		}
+
+		@Override
 		public long gameTick() {
 			return currentGameTick();
 		}
@@ -251,7 +259,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		markIoChanged();
 		sendData();
 		player.displayClientMessage(Component.translatable("create_biotech.biocomputing.villager_installed",
-			villagerLibraries.label()), true);
+			villagerLibraries.label(catalog)), true);
 	}
 
 	ItemStack ejectVillager() {
@@ -265,7 +273,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	ItemStack takeVillagerBox() {
 		ItemStack box = villagerBox;
 		villagerBox = ItemStack.EMPTY;
-		villagerLibraries = ComputerLibrary.LibrarySet.CORE;
+		profession = "";
+		villagerLibraries = ComputerLibrary.LibrarySet.CORE_ONLY;
 		return box;
 	}
 
@@ -276,7 +285,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		if (villager == null)
 			return false;
 		villagerBox = stack.copyWithCount(1);
-		villagerLibraries = ComputerLibrary.forProfession(villager.getCompound(KEY_VILLAGER_DATA).getString("profession"));
+		profession = villager.getCompound(KEY_VILLAGER_DATA).getString("profession");
+		villagerLibraries = catalog.forProfession(profession);
 		return true;
 	}
 
@@ -328,11 +338,38 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	void serverTick() {
 		if (!(level instanceof ServerLevel serverLevel))
 			return;
+		refreshCatalog();
 		if (wireless.tickInputs(serverLevel, serverLevel.getGameTime()))
 			ioVersion++;
 		tickProgram();
 		wireless.flushOutputs();
 		tickDisplayOutput();
+	}
+
+	void refreshCatalog() {
+		ComputerCatalog next = ComputerCatalog.server();
+		if (catalog == next)
+			return;
+		catalog = next;
+		villagerLibraries = next.forProfession(profession);
+		boolean runningSavedProgram = restartProgram == program;
+		program = program.rebind(next);
+		if (restartProgram == null)
+			return;
+		ComputerProgram previous = restartProgram;
+		ComputerProgram rebound = runningSavedProgram ? program : previous.rebind(next);
+		var unavailable = rebound.firstUnavailableBlock(libraries());
+		if (unavailable != null) {
+			stopProgram();
+			runtime.showUnavailable(rebound, unavailable, io);
+		} else if (rebound.hasEmptyInputs() || previous.indexBlocks().keySet().stream()
+			.anyMatch(block -> !next.sameExecution(block.definition()))) {
+			// Replaying startup commands could repeat an order, pulse or addon side effect.
+			stopProgram();
+			runtime.showDefinitionChanged(rebound, io);
+		} else {
+			restartProgram = rebound;
+		}
 	}
 
 	private void tickProgram() {
@@ -347,7 +384,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 					runtime.start(restartProgram, io);
 				} else {
 					stopProgram();
-					runtime.showLockedLibrary(running, unavailable, io);
+					runtime.showUnavailable(running, unavailable, io);
 				}
 			}
 		}
@@ -480,6 +517,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	@Override
 	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.loadAdditional(tag, registries);
+		catalog = ComputerCatalog.server();
 		ComputerProgram savedProgram = tag.contains(KEY_PROGRAM, Tag.TAG_COMPOUND)
 			? ComputerProgramNbt.read(tag.getCompound(KEY_PROGRAM))
 			: ComputerProgram.EMPTY;

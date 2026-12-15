@@ -1,0 +1,45 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:timing",
+  "order": 30,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.wait_stable"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.wait_stable"
+  },
+  "shape": "command",
+  "operation": "create_biotech:wait_stable",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "boolean",
+      "socket": "condition"
+    },
+    {
+      "id": "arg2",
+      "type": "number",
+      "default": 1
+    }
+  ],
+  "modes": [
+    {
+      "id": "seconds",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.unit.seconds"
+      },
+      "parameters": {
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "ticks",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.unit.ticks"
+      },
+      "parameters": {
+        "unit": "ticks"
+      }
+    }
+  ]
+}

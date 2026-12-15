@@ -1,0 +1,31 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:math",
+  "order": 90,
+  "section": "math",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.clamp"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.clamp"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:clamp",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number"
+    },
+    {
+      "id": "min",
+      "type": "number",
+      "default": 0
+    },
+    {
+      "id": "max",
+      "type": "number",
+      "default": 15
+    }
+  ]
+}

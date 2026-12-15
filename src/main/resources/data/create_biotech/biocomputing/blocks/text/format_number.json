@@ -1,0 +1,25 @@
+{
+  "category": "create_biotech:text",
+  "library": "create_biotech:text",
+  "order": 20,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.format_number"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.format_number"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:format_number",
+  "result": "text",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "number"
+    },
+    {
+      "id": "arg2",
+      "type": "number",
+      "default": 2
+    }
+  ]
+}

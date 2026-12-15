@@ -1,0 +1,26 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:core",
+  "order": 160,
+  "section": "logic",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.or"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.or"
+  },
+  "shape": "boolean",
+  "operation": "create_biotech:or",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "boolean",
+      "socket": "condition"
+    },
+    {
+      "id": "arg2",
+      "type": "boolean",
+      "socket": "condition"
+    }
+  ]
+}

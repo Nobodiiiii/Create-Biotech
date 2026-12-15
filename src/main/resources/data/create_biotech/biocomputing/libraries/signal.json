@@ -1,0 +1,9 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.library.signal"
+  },
+  "order": 600,
+  "providers": [
+    "minecraft:cleric"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:collections",
+  "order": 110,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.iteration_key"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.iteration_key"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:iteration_key",
+  "result": "any"
+}

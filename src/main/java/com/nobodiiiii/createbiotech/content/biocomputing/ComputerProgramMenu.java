@@ -70,7 +70,8 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 	}
 
 	private static ProgramState programsOf(ComputerBlockEntity computer) {
-		return new ProgramState(computer.programRevision(), computer.program(), computer.executionProgram(), computer.libraries());
+		computer.refreshCatalog();
+		return new ProgramState(computer.programRevision(), ComputerCatalog.server().revision(), computer.program(), computer.executionProgram(), computer.libraries());
 	}
 
 	public ProgramState programState() { return programState; }
@@ -91,7 +92,7 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 		return response;
 	}
 
-	void apply(ServerPlayer player, Action action, long expectedRevision, Optional<ComputerProgram> program) {
+	void apply(ServerPlayer player, Action action, long expectedRevision, long catalogRevision, Optional<ComputerProgram> program) {
 		if (player != viewer || !stillValid(player))
 			return;
 		boolean mayEdit = player.level().mayInteract(player, computer.getBlockPos());
@@ -106,12 +107,14 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 			sendPrograms(programsOf(computer), EditResult.REJECTED);
 			return;
 		}
-		if (expectedRevision != computer.programRevision()) {
+		computer.refreshCatalog();
+		var catalog = ComputerCatalog.server();
+		if (expectedRevision != computer.programRevision() || catalogRevision != catalog.revision()) {
 			sendPrograms(programsOf(computer), EditResult.CONFLICT);
 			return;
 		}
-		ComputerProgram submitted = program.orElseThrow();
-		if (submitted.firstUnavailable(computer.libraries()) != null) {
+		ComputerProgram submitted = program.orElseThrow().rebind(catalog);
+		if (submitted.firstUnavailableBlock(computer.libraries(), action == Action.SAVE) != null) {
 			sendPrograms(programsOf(computer), EditResult.LIBRARY_LOCKED);
 			return;
 		}

@@ -1,0 +1,20 @@
+{
+  "category": "create_biotech:text",
+  "library": "create_biotech:text",
+  "order": 40,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.length"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.length"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:length",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "text"
+    }
+  ]
+}

@@ -1,9 +1,13 @@
 package com.nobodiiiii.createbiotech.content.biocomputing.client;
 
 import java.util.List;
+import java.util.function.DoubleConsumer;
 import java.util.function.IntConsumer;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Rect;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchPanelArt.Scrollbar;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -12,7 +16,7 @@ final class ScratchNameDropdown {
 	private static final int ROW_HEIGHT = 14;
 	private static final int MAX_ROWS = 8;
 	private static final int TEXT_INSET = 4;
-	private static final int SCROLLBAR_GUTTER = 6;
+	private static final int SCROLLBAR_GUTTER = Scrollbar.WIDTH + 1;
 	private final IntConsumer onSelect;
 	private final List<String> names;
 	private final String emptyLabel;
@@ -75,8 +79,22 @@ final class ScratchNameDropdown {
 	}
 
 	void scroll(int delta) {
-		first = Math.clamp(first + delta, 0, Math.max(0, names.size() - rows));
+		setFirst(first + delta);
+	}
+
+	private void setFirst(int index) {
+		first = Math.clamp(index, 0, Math.max(0, names.size() - rows));
 		selected = Math.clamp(selected, first, first + rows - 1);
+	}
+
+	private Scrollbar scrollbar() {
+		return new Scrollbar(bounds.right() - SCROLLBAR_GUTTER, 1, rows * ROW_HEIGHT, rows, names.size(), first);
+	}
+
+	@Nullable
+	DoubleConsumer startScrollbarDrag(double x, double y) {
+		DoubleConsumer drag = scrollbar().startDrag((x - originX) / scale, (y - originY) / scale, this::setFirst);
+		return drag == null ? null : panelY -> drag.accept((panelY - originY) / scale);
 	}
 
 	void moveSelection(int delta) {
@@ -111,8 +129,7 @@ final class ScratchNameDropdown {
 			graphics.drawString(font, label, 0, 0, ScratchPanelArt.LABEL_COLOR, false);
 			graphics.pose().popPose();
 		}
-		ScratchPanelArt.scrollBar(graphics, bounds.right() - SCROLLBAR_GUTTER, 1, rows * ROW_HEIGHT,
-			names.size() * ROW_HEIGHT, first * ROW_HEIGHT);
+		scrollbar().render(graphics, (mouseX - originX) / scale, (mouseY - originY) / scale);
 		graphics.pose().popPose();
 	}
 }

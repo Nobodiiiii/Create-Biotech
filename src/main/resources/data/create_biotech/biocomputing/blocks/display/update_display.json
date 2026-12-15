@@ -1,0 +1,13 @@
+{
+  "category": "create_biotech:display",
+  "library": "create_biotech:core",
+  "order": 60,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.update_display"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.update_display"
+  },
+  "shape": "command",
+  "operation": "create_biotech:update_display"
+}

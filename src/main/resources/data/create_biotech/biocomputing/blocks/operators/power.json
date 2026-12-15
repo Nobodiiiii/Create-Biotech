@@ -1,0 +1,25 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:math",
+  "order": 110,
+  "section": "math",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.power"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.power"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:power",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "number"
+    },
+    {
+      "id": "arg2",
+      "type": "number"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:core",
+  "order": 80,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.repeat"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.repeat"
+  },
+  "shape": "command",
+  "operation": "create_biotech:repeat",
+  "inputs": [
+    {
+      "id": "count",
+      "type": "number",
+      "default": 10
+    },
+    {
+      "id": "interval",
+      "type": "number",
+      "default": 1
+    }
+  ],
+  "modes": [
+    {
+      "id": "ticks",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.unit.ticks"
+      },
+      "parameters": {
+        "unit": "ticks"
+      }
+    },
+    {
+      "id": "seconds",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.unit.seconds"
+      },
+      "parameters": {
+        "unit": "seconds"
+      }
+    }
+  ]
+}

@@ -14,10 +14,11 @@ import java.util.regex.Pattern;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockDefinition;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalog;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerItemReference;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Category;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Op;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Shape;
@@ -236,7 +237,7 @@ final class ScratchCanvas {
 	}
 
 	Preview preview(Element element, boolean disabled, boolean palettePreview) {
-		if (element instanceof Tile tile && tile.op.shape() == Shape.COMMAND)
+		if (element instanceof Tile tile && tile.definition.shape() == Shape.COMMAND)
 			return commandPreview(List.of(tile), disabled, palettePreview);
 		Layout layout = new Layout(null, null, disabled, palettePreview, null, null);
 		return new Preview(layout, layout.element(element, null, 0, 0), 0);
@@ -256,7 +257,7 @@ final class ScratchCanvas {
 		int width = 0, height = 0, y = 0;
 		for (Tile tile : commands) {
 			Rect bounds = layout.command(tile, null, 0, y, layout.measure(tile, null));
-			Rect painted = paintedCommand(bounds, tile.op);
+			Rect painted = paintedCommand(bounds, tile.definition);
 			width = Math.max(width, painted.width);
 			height = painted.bottom();
 			y = connectionY(bounds);
@@ -264,16 +265,16 @@ final class ScratchCanvas {
 		return new Preview(layout, new Rect(0, 0, width, height), y);
 	}
 
-	private static Region commandRegion(Op op) {
-		if (op.isDeclaration())
-			return op.bodyCount() > 0 ? Region.HAT_MOUTH : Region.HAT_CAP;
-		return op.bodyCount() > 0 ? Region.MOUTH : (op == Op.STOP || op == Op.BREAK_LOOP) ? Region.CAP : Region.STACK;
+	private static Region commandRegion(ComputerBlockDefinition definition) {
+		if (definition.isDeclaration())
+			return definition.bodyCount() > 0 ? Region.HAT_MOUTH : Region.HAT_CAP;
+		return definition.bodyCount() > 0 ? Region.MOUTH : (definition.op() == Op.STOP || definition.op() == Op.BREAK_LOOP) ? Region.CAP : Region.STACK;
 	}
 
-	private static Region footRegion(Op op) { return op.isDeclaration() ? Region.CLOSED_FOOT : Region.FOOT; }
+	private static Region footRegion(ComputerBlockDefinition definition) { return definition.isDeclaration() ? Region.CLOSED_FOOT : Region.FOOT; }
 
-	private static Rect paintedCommand(Rect bounds, Op op) {
-		return ScratchBlockArt.paintedBounds(bounds, op.bodyCount() == 0 ? commandRegion(op) : footRegion(op));
+	private static Rect paintedCommand(Rect bounds, ComputerBlockDefinition definition) {
+		return ScratchBlockArt.paintedBounds(bounds, definition.bodyCount() == 0 ? commandRegion(definition) : footRegion(definition));
 	}
 
 	// The next block starts on the bottom body pixel, above the tab.
@@ -445,7 +446,7 @@ final class ScratchCanvas {
 
 		private String choiceCaption(Tile owner, Field field) {
 			if (palettePreview && field.isChannel() && field.selection().isEmpty())
-				return text(owner.op.category() == Category.REDSTONE ? "default_channel_name" : "default_network_name").getString();
+				return text(field.slot.socket() == Socket.REDSTONE_CHANNEL ? "default_channel_name" : "default_network_name").getString();
 			return ScratchCanvas.choiceCaption(owner, field);
 		}
 
@@ -612,7 +613,7 @@ final class ScratchCanvas {
 		}
 
 		Drop stackDropAt(ScratchDraft draft, Element element, Location from, double x, double y) {
-			if (element instanceof Tile tile && tile.op.isDeclaration())
+			if (element instanceof Tile tile && tile.definition.isDeclaration())
 				return null;
 			for (Drop drop : drops.reversed())
 				if (drop.location instanceof StackPoint && drop.area.contains(x, y) && draft.canDrop(element, from, drop.location))
@@ -672,7 +673,7 @@ final class ScratchCanvas {
 			int width = Math.max(102, font.width(label) + 2 * NON_DATA_TEXT_INSET_X);
 			Rect hat = new Rect(ROOT_MARGIN, ROOT_MARGIN, width, HAT_RISE + BLOCK_HEIGHT);
 			Rect row = hatRow(hat);
-			art(hat, ScratchBlockArt.tint(Category.FLOW), Region.HAT, Outline.NONE);
+			art(hat, ComputerCatalog.client().startupColor(), Region.HAT, Outline.NONE);
 			label(label, row.x + NON_DATA_TEXT_INSET_X, row, BLOCK_INK);
 			stack(commands, null, 1, hat.x, connectionY(hat), hat.width);
 			return layer.pieces.stream().filter(piece -> piece != sourceGuide).mapToInt(piece -> piece.bounds().right()).max().orElseThrow();
@@ -683,7 +684,7 @@ final class ScratchCanvas {
 			int y = ROOT_MARGIN;
 			for (int i = 0; i < commands.size(); i++) {
 				Tile tile = commands.get(i);
-				if (!tile.op.isDeclaration())
+				if (!tile.definition.isDeclaration())
 					continue;
 				startLayer(draft.layer(tile));
 				CanvasPosition pos = tile.position == null ? new CanvasPosition(x, y) : tile.position;
@@ -709,7 +710,7 @@ final class ScratchCanvas {
 				&& !source.declarations() && source.stack() == stack;
 			for (int i = 0; i <= stack.size(); i++) {
 				Tile tile = i < stack.size() ? stack.get(i) : null;
-				if (tile != null && (tile.op.isDeclaration() || insertion != null && insertion.hides(stack, i)))
+				if (tile != null && (tile.definition.isDeclaration() || insertion != null && insertion.hides(stack, i)))
 					continue;
 				StackPoint location = new StackPoint(owner, stack, i, depth, false);
 				Header header = tile == null ? null : measure(tile, null);
@@ -786,7 +787,7 @@ final class ScratchCanvas {
 		}
 
 		private int bodies(Tile tile, @Nullable StackPoint from, Rect edge, Outline outline, List<Sprite> parts) {
-			int tint = ScratchBlockArt.tint(tile.op);
+			int tint = tile.definition.color();
 			for (int body = 0; body < tile.bodies.size(); body++) {
 				int start = connectionY(edge);
 				int railIndex = layer.pieces.size();
@@ -800,10 +801,10 @@ final class ScratchCanvas {
 				layer.pieces.add(railIndex, railArt);
 				boolean divider = body + 1 < tile.bodies.size();
 				int next = body + 1;
-				boolean elseIf = tile.op == Op.IF_ELSE && next < tile.fields.size();
+				boolean elseIf = tile.op() == Op.IF_ELSE && next < tile.fields.size();
 				int height = elseIf ? rowHeight(tile, next, next + 1) : BLOCK_HEIGHT;
 				edge = new Rect(edge.x, end, edge.width, divider ? height : BRANCH_FOOT_HEIGHT);
-				Sprite edgeArt = blockArt(edge, tint, divider ? Region.MIDDLE : footRegion(tile.op), outline);
+				Sprite edgeArt = blockArt(edge, tint, divider ? Region.MIDDLE : footRegion(tile.definition), outline);
 				parts.add(edgeArt);
 				layer.pieces.add(edgeArt);
 				if (divider) {
@@ -821,7 +822,7 @@ final class ScratchCanvas {
 					} else {
 						label(text("else").getString(), left, edge, BLOCK_INK);
 					}
-					if (tile.op == Op.IF_ELSE && (elseIf || tile.fields.size() < tile.op.maxInputs()))
+					if (tile.op() == Op.IF_ELSE && (elseIf || tile.fields.size() < tile.op().maxInputs()))
 						rowControl(tile, elseIf ? next : -1, edge.right() - NON_DATA_TEXT_INSET_X - ROW_CONTROL_SIZE,
 							centeredY(edge, ROW_CONTROL_SIZE));
 				}
@@ -830,9 +831,9 @@ final class ScratchCanvas {
 		}
 
 		private Sprite header(Tile tile, @Nullable Location from, Rect bounds, Header header, Outline outline) {
-			int tint = ScratchBlockArt.tint(tile.op);
-			Sprite face = tile.op.shape() == Shape.COMMAND
-				? art(bounds, tint, commandRegion(tile.op), outline)
+			int tint = tile.definition.color();
+			Sprite face = tile.definition.shape() == Shape.COMMAND
+				? art(bounds, tint, commandRegion(tile.definition), outline)
 				: sprite(bounds, ScratchValueShape.of(tile).region, tint,
 					tile == problemBlock ? Outline.PROBLEM.tint() : outline.tint());
 			if (from != null) {
@@ -840,13 +841,13 @@ final class ScratchCanvas {
 				blockSprites.put(tile, face);
 			}
 			int inputDepth = from == null ? 1 : from.depth() + 1;
-			if (tile.op.isCollection()) {
+			if (tile.op().isCollection()) {
 				InputPoint parent = from instanceof InputPoint point ? point : null;
 				itemList(tile, bounds, header, inputDepth, parent);
 				return face;
 			}
 			int left = bounds.x + header.inset;
-			Rect row = tile.op.isDeclaration() ? hatRow(bounds) : bounds;
+			Rect row = tile.definition.isDeclaration() ? hatRow(bounds) : bounds;
 			for (int i = 0; i < header.spans.size(); i++) {
 				String span = header.spans.get(i);
 				if (!span.isEmpty())
@@ -857,14 +858,14 @@ final class ScratchCanvas {
 					if (fieldIndex == MODE_FIELD) {
 						modeControls.put(tile, socket);
 						controlArt(tile, socket, Region.MODE_TEXT);
-						label(ScratchBlockModes.caption(tile.op), socket.x + DATA_TEXT_INSET_X, socket, BLOCK_INK);
+						label(tile.definition.caption().getString(), socket.x + DATA_TEXT_INSET_X, socket, BLOCK_INK);
 						dropdownArrow(socket, BLOCK_INK);
 					} else {
 						Field field = tile.fields.get(fieldIndex);
-						ScratchValueShape expected = ScratchValueShape.forInput(tile.op, fieldIndex);
+						ScratchValueShape expected = ScratchValueShape.forInput(tile, fieldIndex);
 						boolean allowsItemTag = expected == ScratchValueShape.ITEM_TAG
 							|| field.slot.socket().isItemCollection()
-							|| (expected == ScratchValueShape.ITEM && tile.op == Op.ORDER_ITEM);
+							|| (expected == ScratchValueShape.ITEM && tile.op() == Op.ORDER_ITEM);
 						input(tile, field, socket, inputDepth, expected, false, allowsItemTag);
 					}
 					left = socket.right() + SLOT_MARGIN;
@@ -974,9 +975,9 @@ final class ScratchCanvas {
 		private void itemList(Tile tile, Rect bounds, Header header, int depth, @Nullable InputPoint parent) {
 			int x = bounds.x + header.inset;
 			int controlX = bounds.right() - header.inset - ROW_CONTROL_SIZE;
-			boolean map = tile.op == Op.MAP;
+			boolean map = tile.op() == Op.MAP;
 			Socket parentSocket = parent == null ? null : parent.field().slot.socket();
-			Op parentOp = parent == null ? null : parent.owner().op;
+			Op parentOp = parent == null ? null : parent.owner().op();
 			boolean coloredItems = parentOp != null && parentOp.hasFrequencyInput();
 			boolean itemList = !map && (coloredItems || parentSocket == Socket.STOCK_ITEMS);
 			boolean itemMap = map && parentSocket == Socket.ORDER_ITEMS;
@@ -985,9 +986,9 @@ final class ScratchCanvas {
 			ScratchValueShape quantityShape = itemMap ? ScratchValueShape.NUMBER : ScratchValueShape.ANY;
 			Rect title = new Rect(bounds.x, bounds.y, bounds.width, BLOCK_HEIGHT);
 			label(header.spans.getFirst(), x, title, BLOCK_INK);
-			if (tile.fields.size() < tile.op.maxInputs())
+			if (tile.fields.size() < tile.op().maxInputs())
 				rowControl(tile, -1, controlX, centeredY(title, ROW_CONTROL_SIZE));
-			int rowSize = tile.op.slots().size();
+			int rowSize = tile.definition.slots().size();
 			for (int index = 0; index < tile.fields.size(); index += rowSize) {
 				Rect item = header.socketAt(index, bounds);
 				input(tile, tile.fields.get(index), item, depth, itemShape, coloredItems, itemTagsAllowed);
@@ -1019,14 +1020,14 @@ final class ScratchCanvas {
 		}
 
 		private Header measureCollection(Tile tile, @Nullable Socket parentSocket, int inset) {
-			String title = text(showsItemListTitle(tile.op, parentSocket) ? "item_list" : "palette." + tile.op.key()).getString();
+			String title = (showsItemListTitle(tile.op(), parentSocket) ? text("item_list") : tile.definition.name()).getString();
 			String separator = parentSocket == Socket.ORDER_ITEMS ? "×" : "→";
-			int separatorWidth = tile.op == Op.MAP ? font.width(separator) : 0;
+			int separatorWidth = tile.op() == Op.MAP ? font.width(separator) : 0;
 			int width = 2 * inset + font.width(title);
-			if (tile.fields.size() < tile.op.maxInputs())
+			if (tile.fields.size() < tile.op().maxInputs())
 				width += SLOT_MARGIN + ROW_CONTROL_SIZE;
 			int y = BLOCK_HEIGHT;
-			int rowSize = tile.op.slots().size();
+			int rowSize = tile.definition.slots().size();
 			List<HeaderSocket> sockets = new ArrayList<>(tile.fields.size());
 			for (int start = 0; start < tile.fields.size(); start += rowSize) {
 				int end = start + rowSize;
@@ -1049,7 +1050,7 @@ final class ScratchCanvas {
 			if (!template.contains(ITEM_LIST_MARKER))
 				return template;
 			boolean inlineTitle = tile.fields.stream().anyMatch(field ->
-				visibleValue(field) instanceof Tile child && showsItemListTitle(child.op, field.slot.socket()));
+				visibleValue(field) instanceof Tile child && showsItemListTitle(child.op(), field.slot.socket()));
 			return template.replace(ITEM_LIST_MARKER, inlineTitle ? "" : text("item_list").getString());
 		}
 
@@ -1057,41 +1058,40 @@ final class ScratchCanvas {
 			Header known = headers.get(tile);
 			if (known != null)
 				return known;
-			boolean dataStyle = tile.op.isCollection() || (tile.op.category() == Category.DATA && tile.op.shape() != Shape.COMMAND);
+			boolean dataStyle = tile.op().isCollection() || tile.definition.compact();
 			int inset = dataStyle ? DATA_TEXT_INSET_X : NON_DATA_TEXT_INSET_X;
-			if (tile.op.isCollection()) {
+			if (tile.op().isCollection()) {
 				Header listHeader = measureCollection(tile, parentSocket, inset);
 				headers.put(tile, listHeader);
 				return listHeader;
 			}
 			// Subsequent conditions have their own headers between branch bodies.
-			int headerFields = tile.op == Op.IF_ELSE ? 1 : tile.fields.size();
-			String key = tile.op.operation().key();
-			boolean hasMode = !ScratchBlockModes.choices(tile.op).isEmpty();
-			String template = resolveItemListTitle(tile, text("block." + key).getString());
+			int headerFields = tile.op() == Op.IF_ELSE ? 1 : tile.fields.size();
+			boolean hasMode = !tile.definition.saved().mode().isEmpty() && !tile.definition.missing();
+			String template = resolveItemListTitle(tile, tile.definition.label().getString());
 			HeaderPattern pattern = HeaderPattern.parse(template, headerFields, hasMode);
 			if (pattern == null)
-				pattern = HeaderPattern.fallback(text("palette." + key).getString(), headerFields, hasMode);
+				pattern = HeaderPattern.fallback(tile.definition.name().getString(), headerFields, hasMode);
 			List<String> spans = pattern.spans;
-			boolean command = tile.op.shape() == Shape.COMMAND;
+			boolean command = tile.definition.shape() == Shape.COMMAND;
 			int minWidth = command ? ScratchBlockArt.COMMAND_WIDTH : ScratchBlockArt.MIN_VALUE_WIDTH;
 			int rowHeight = rowHeight(tile, 0, headerFields);
-			int rise = tile.op.isDeclaration() ? HAT_RISE : 0;
+			int rise = tile.definition.isDeclaration() ? HAT_RISE : 0;
 
 			int left = inset;
 			List<HeaderSocket> sockets = new ArrayList<>(pattern.fieldOrder.size());
 			for (int i = 0; i < pattern.fieldOrder.size(); i++) {
 				left += font.width(spans.get(i));
 				int fieldIndex = pattern.fieldOrder.get(i);
-				Rect socket = fieldIndex == MODE_FIELD ? dropdownBounds(ScratchBlockModes.caption(tile.op), left, rise, rowHeight)
+				Rect socket = fieldIndex == MODE_FIELD ? dropdownBounds(tile.definition.caption().getString(), left, rise, rowHeight)
 					: socketBounds(tile, tile.fields.get(fieldIndex), left, rise, rowHeight);
-				if (command && !tile.op.isDeclaration() && socket.intersects(COMMAND_NOTCH))
+				if (command && !tile.definition.isDeclaration() && socket.intersects(COMMAND_NOTCH))
 					socket = new Rect(COMMAND_NOTCH.right() + 1, socket.y, socket.width, socket.height);
 				sockets.add(new HeaderSocket(socket, fieldIndex));
 				left = socket.right() + SLOT_MARGIN;
 			}
 			int width = left + font.width(spans.getLast()) + inset;
-			if (tile.op == Op.IF_ELSE) {
+			if (tile.op() == Op.IF_ELSE) {
 				List<String> divider = elseIfSpans();
 				int labelEnd = inset + font.width(divider.getFirst());
 				int suffixWidth = font.width(divider.getLast());
@@ -1101,7 +1101,7 @@ final class ScratchCanvas {
 					width = Math.max(width, condition.right() + SLOT_MARGIN + suffixWidth + ROW_CONTROL_SIZE + inset);
 				}
 			}
-			if (tile.op.bodyCount() > 0) {
+			if (tile.definition.bodyCount() > 0) {
 				width = Math.max(BRANCH_INDENT + ScratchBlockArt.COMMAND_WIDTH, width);
 				for (List<Tile> body : tile.bodies) {
 					for (int i = 0; i < body.size(); i++)
@@ -1185,7 +1185,7 @@ final class ScratchCanvas {
 		}
 
 		private void controlArt(Tile tile, Rect bounds, Region region) {
-			sprite(bounds, region, ScratchBlockArt.tint(tile.op), 0);
+			sprite(bounds, region, tile.definition.color(), 0);
 		}
 
 		private Sprite sprite(Rect bounds, Region region, int tint, int outline) {
@@ -1217,7 +1217,7 @@ final class ScratchCanvas {
 
 		boolean hides(List<Tile> stack, int index) {
 			return origin() instanceof StackPoint source && source.stack() == stack && (source.declarations() ? index == source.index()
-				: index >= source.index() && !stack.get(index).op.isDeclaration());
+				: index >= source.index() && !stack.get(index).definition.isDeclaration());
 		}
 
 		// Different branches of an if/else can have equal (empty) lists.
@@ -1299,8 +1299,8 @@ final class ScratchCanvas {
 		private Region region() {
 			if (location instanceof InputPoint point && point.owner().showsDropdown(point.field()))
 				return Region.TEXT;
-			if (element instanceof Tile tile && tile.op.shape() == Shape.COMMAND)
-				return commandRegion(tile.op);
+			if (element instanceof Tile tile && tile.definition.shape() == Shape.COMMAND)
+				return commandRegion(tile.definition);
 			return ScratchValueShape.of(element).region;
 		}
 

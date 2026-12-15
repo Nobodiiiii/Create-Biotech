@@ -1,0 +1,26 @@
+{
+  "category": "create_biotech:display",
+  "library": "create_biotech:core",
+  "order": 80,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.read_input_line"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.read_input_line"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:read_input_line",
+  "result": "text",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "number",
+      "default": 1
+    },
+    {
+      "id": "arg2",
+      "type": "number",
+      "default": 1
+    }
+  ]
+}

@@ -76,6 +76,8 @@ final class ComputerLogistics {
 		return true;
 	}
 
+	@Nullable UUID operator() { return operator; }
+
 	void setOperator(@Nullable UUID operator) {
 		this.operator = operator;
 	}

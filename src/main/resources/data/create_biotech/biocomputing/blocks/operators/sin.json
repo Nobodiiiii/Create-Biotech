@@ -1,0 +1,44 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:math",
+  "order": 130,
+  "section": "math",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.sin"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.sin"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:sin",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number"
+    }
+  ],
+  "modes": [
+    {
+      "id": "sin",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.sin"
+      },
+      "operation": "create_biotech:sin"
+    },
+    {
+      "id": "cos",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.cos"
+      },
+      "operation": "create_biotech:cos"
+    },
+    {
+      "id": "tan",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.tan"
+      },
+      "operation": "create_biotech:tan"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.category.operators"
+  },
+  "short_name": {
+    "translate": "create_biotech.biocomputing.scratch.category.operators.short"
+  },
+  "icon": "minecraft:comparator",
+  "color": "#77875E",
+  "order": 300,
+  "sections": [
+    {
+      "id": "math",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.math"
+      },
+      "order": 100,
+      "literals": [
+        "number"
+      ]
+    },
+    {
+      "id": "logic",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.logic"
+      },
+      "order": 200,
+      "literals": [
+        "boolean"
+      ]
+    },
+    {
+      "id": "random",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.random"
+      },
+      "order": 300
+    }
+  ]
+}

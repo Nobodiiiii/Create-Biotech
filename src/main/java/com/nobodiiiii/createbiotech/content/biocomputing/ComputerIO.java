@@ -8,6 +8,8 @@ import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.api.biocomputing.ComputerOperations;
+
 import net.minecraft.network.chat.Component;
 
 /** Connects the interpreter to Create's Redstone Links, Display Links and Stock Links. */
@@ -70,6 +72,8 @@ public interface ComputerIO {
 	boolean matchesWirelessFrequency(int slot, FrequencyPair frequency);
 
 	void bindingNamesChanged();
+
+	ComputerOperations.Context operationContext(List<ComputerOperations.Value> inputs, Map<String, String> parameters);
 
 	long gameTick();
 

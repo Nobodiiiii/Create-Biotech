@@ -1,0 +1,9 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.library.text"
+  },
+  "order": 400,
+  "providers": [
+    "minecraft:librarian"
+  ]
+}

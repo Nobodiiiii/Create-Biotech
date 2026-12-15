@@ -1,0 +1,25 @@
+{
+  "category": "create_biotech:redstone",
+  "library": "create_biotech:signal",
+  "order": 20,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.bind_frequency"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.bind_frequency"
+  },
+  "shape": "command",
+  "operation": "create_biotech:bind_frequency",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "text",
+      "socket": "channel_label"
+    },
+    {
+      "id": "arg2",
+      "type": "text",
+      "socket": "list"
+    }
+  ]
+}

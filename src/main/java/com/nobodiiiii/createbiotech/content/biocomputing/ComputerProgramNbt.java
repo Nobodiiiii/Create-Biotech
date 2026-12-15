@@ -5,21 +5,21 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockDefinition.Saved;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedStack;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedValue;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.EmptyInput;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Input;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Literal;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Op;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Shape;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 
-/** Bounded NBT persistence for Scratch programs, keyed by stable Op names. */
+/** Bounded NBT persistence for Scratch programs, keyed by block ID and mode. */
 final class ComputerProgramNbt {
 	private static final String KEY_VERSION = "Version";
 	private static final String KEY_COMMANDS = "Commands";
@@ -28,6 +28,9 @@ final class ComputerProgramNbt {
 	private static final String KEY_X = "CanvasX";
 	private static final String KEY_Y = "CanvasY";
 	private static final String KEY_OP = "Op";
+	private static final String KEY_MODE = "Mode";
+	private static final String KEY_SHAPE = "Shape";
+	private static final String KEY_DECLARATION = "Declaration";
 	private static final String KEY_INPUTS = "Inputs";
 	private static final String KEY_BODIES = "Bodies";
 	private static final String KEY_LITERAL = "Literal";
@@ -74,16 +77,16 @@ final class ComputerProgramNbt {
 	static ComputerProgram read(CompoundTag tag) {
 		if (tag == null || !tag.contains(KEY_COMMANDS, Tag.TAG_LIST) || !tag.contains(KEY_VERSION, Tag.TAG_INT))
 			return ComputerProgram.EMPTY;
-		if (tag.getInt(KEY_VERSION) != ComputerProgram.FORMAT_VERSION)
+		if (!ComputerProgram.canRead(tag.getInt(KEY_VERSION)))
 			return ComputerProgram.EMPTY;
 		try {
-			Reader reader = new Reader();
+			Reader reader = new Reader(tag.getInt(KEY_VERSION));
 			ListTag entries = tag.getList(KEY_COMMANDS, Tag.TAG_COMPOUND);
 			List<Block> commands = reader.commands(entries, 1);
 			Map<Integer, CanvasPosition> positions = new HashMap<>();
 			for (int i = 0; i < commands.size(); i++) {
 				CompoundTag entry = entries.getCompound(i);
-				if (commands.get(i).op().isDeclaration() && entry.contains(KEY_X, Tag.TAG_INT) && entry.contains(KEY_Y, Tag.TAG_INT))
+				if (commands.get(i).definition().isDeclaration() && entry.contains(KEY_X, Tag.TAG_INT) && entry.contains(KEY_Y, Tag.TAG_INT))
 					positions.put(i, new CanvasPosition(entry.getInt(KEY_X), entry.getInt(KEY_Y)));
 			}
 			ListTag detached = tag.getList(KEY_DETACHED, Tag.TAG_COMPOUND);
@@ -118,7 +121,13 @@ final class ComputerProgramNbt {
 
 	private static CompoundTag writeBlock(Block block) {
 		CompoundTag tag = new CompoundTag();
-		tag.putString(KEY_OP, block.op().key());
+		var saved = block.definition().saved();
+		tag.putString(KEY_OP, saved.id().toString());
+		if (!saved.mode().isEmpty())
+			tag.putString(KEY_MODE, saved.mode());
+		tag.putString(KEY_SHAPE, saved.shape().name());
+		if (saved.declaration())
+			tag.putBoolean(KEY_DECLARATION, true);
 		if (!block.inputs().isEmpty()) {
 			ListTag inputs = new ListTag();
 			for (Input input : block.inputs())
@@ -147,8 +156,8 @@ final class ComputerProgramNbt {
 		return entry;
 	}
 
-	private static final class Reader {
-		private int remaining = ComputerProgram.MAX_BLOCKS;
+	private static final class Reader extends ComputerProgramReader {
+		Reader(int version) { super(ComputerCatalog.server(), version); }
 
 		private List<Block> commands(ListTag list, int depth) {
 			if (list.size() > remaining)
@@ -160,29 +169,20 @@ final class ComputerProgramNbt {
 		}
 
 		private Block block(CompoundTag tag, int depth) {
-			if (depth > ComputerProgram.MAX_DEPTH || remaining-- <= 0)
-				throw new IllegalArgumentException("Program exceeds block or depth limit");
-			Op op = Op.byKey(tag.getString(KEY_OP));
-			if (op == null)
-				throw new IllegalArgumentException("Unknown computer op");
-
 			ListTag inputTags = tag.getList(KEY_INPUTS, Tag.TAG_COMPOUND);
-			if (!op.acceptsInputCount(inputTags.size()))
-				throw new IllegalArgumentException("Mismatched input count for " + op);
-			remaining -= op.blockCost(inputTags.size()) - 1;
-			if (remaining < 0)
-				throw new IllegalArgumentException("Too many conditional branches");
+			ListTag bodyTags = tag.getList(KEY_BODIES, Tag.TAG_LIST);
+			begin(depth, inputTags.size(), bodyTags.size());
 			List<Input> inputs = new ArrayList<>(inputTags.size());
 			for (int i = 0; i < inputTags.size(); i++)
 				inputs.add(input(inputTags.getCompound(i), depth + 1));
-
-			ListTag bodyTags = tag.getList(KEY_BODIES, Tag.TAG_LIST);
-			if (bodyTags.size() != op.bodyCount(inputTags.size()))
-				throw new IllegalArgumentException("Mismatched body count for " + op);
 			List<List<Block>> bodies = new ArrayList<>(bodyTags.size());
 			for (int i = 0; i < bodyTags.size(); i++)
 				bodies.add(commands(bodyTags.getList(i), depth + 1));
-			return new Block(op, inputs, bodies);
+			String op = tag.getString(KEY_OP);
+			if (version != ComputerProgram.FORMAT_VERSION)
+				return legacy(op, inputs, bodies);
+			return finish(new Saved(ComputerCatalogLoader.resource(op), tag.getString(KEY_MODE),
+				Shape.valueOf(tag.getString(KEY_SHAPE)), tag.getBoolean(KEY_DECLARATION)), inputs, bodies);
 		}
 
 		private Input input(CompoundTag entry, int depth) {
@@ -191,7 +191,7 @@ final class ComputerProgramNbt {
 			if (entry.getBoolean(KEY_EMPTY))
 				return EmptyInput.INSTANCE;
 			if (entry.contains(KEY_TYPE, Tag.TAG_STRING) && entry.contains(KEY_LITERAL, Tag.TAG_STRING))
-				return new Literal(entry.getString(KEY_LITERAL), DataType.byKey(entry.getString(KEY_TYPE)));
+				return literal(entry.getString(KEY_LITERAL), entry.getString(KEY_TYPE));
 			throw new IllegalArgumentException("Expected typed value, block or empty input");
 		}
 	}

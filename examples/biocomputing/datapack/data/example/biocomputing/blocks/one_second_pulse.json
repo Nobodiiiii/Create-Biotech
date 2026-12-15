@@ -1,0 +1,30 @@
+{
+  "category": "example:engineering",
+  "section": "output",
+  "order": 20,
+  "library": "example:engineering",
+  "name": "脉冲输出",
+  "label": "向 {1} 输出强度 {2}，持续 {3} 游戏刻",
+  "shape": "command",
+  "operation": "create_biotech:pulse_redstone",
+  "parameters": {
+    "unit": "ticks"
+  },
+  "inputs": [
+    {
+      "id": "channel",
+      "type": "channel_name",
+      "socket": "redstone_channel"
+    },
+    {
+      "id": "strength",
+      "type": "number",
+      "default": 15
+    },
+    {
+      "id": "duration",
+      "type": "number",
+      "default": 20
+    }
+  ]
+}

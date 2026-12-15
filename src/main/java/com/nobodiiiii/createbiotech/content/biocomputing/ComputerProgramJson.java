@@ -3,6 +3,7 @@ package com.nobodiiiii.createbiotech.content.biocomputing;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -14,15 +15,15 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockDefinition.Saved;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedStack;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedValue;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.EmptyInput;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Input;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Literal;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Op;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Shape;
 
 /** Bounded clipboard JSON import/export for sharing Scratch programs. */
 public final class ComputerProgramJson {
@@ -82,18 +83,19 @@ public final class ComputerProgramJson {
 			JsonElement version = root.get("version");
 			if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber())
 				return Optional.empty();
-			if (version.getAsBigDecimal().intValueExact() != ComputerProgram.FORMAT_VERSION)
+			int format = version.getAsBigDecimal().intValueExact();
+			if (!ComputerProgram.canRead(format))
 				return Optional.empty();
 			JsonElement commands = root.get("commands");
 			if (commands == null || !commands.isJsonArray())
 				return Optional.empty();
-			Reader reader = new Reader();
+			Reader reader = new Reader(format);
 			JsonArray entries = commands.getAsJsonArray();
 			List<Block> blocks = reader.commands(entries, 1);
 			Map<Integer, CanvasPosition> positions = new HashMap<>();
 			for (int i = 0; i < blocks.size(); i++) {
 				JsonObject entry = entries.get(i).getAsJsonObject();
-				if (blocks.get(i).op().isDeclaration() && entry.has("x") && entry.has("y"))
+				if (blocks.get(i).definition().isDeclaration() && entry.has("x") && entry.has("y"))
 					positions.put(i, readPosition(entry));
 			}
 			List<DetachedStack> stacks = new ArrayList<>();
@@ -139,7 +141,13 @@ public final class ComputerProgramJson {
 
 	private static JsonObject writeBlock(Block block) {
 		JsonObject obj = new JsonObject();
-		obj.addProperty("op", block.op().key());
+		var saved = block.definition().saved();
+		obj.addProperty("op", saved.id().toString());
+		if (!saved.mode().isEmpty())
+			obj.addProperty("mode", saved.mode());
+		obj.addProperty("shape", saved.shape().name().toLowerCase(Locale.ROOT));
+		if (saved.declaration())
+			obj.addProperty("declaration", true);
 		if (!block.inputs().isEmpty()) {
 			JsonArray inputs = new JsonArray();
 			for (Input input : block.inputs())
@@ -173,8 +181,8 @@ public final class ComputerProgramJson {
 		};
 	}
 
-	private static final class Reader {
-		private int remaining = ComputerProgram.MAX_BLOCKS;
+	private static final class Reader extends ComputerProgramReader {
+		Reader(int version) { super(ComputerCatalog.client(), version); }
 
 		private List<Block> commands(JsonArray array, int depth) {
 			if (array.size() > remaining)
@@ -189,42 +197,26 @@ public final class ComputerProgramJson {
 		}
 
 		private Block block(JsonObject obj, int depth) {
-			if (depth > ComputerProgram.MAX_DEPTH || remaining-- <= 0)
-				throw new IllegalArgumentException("Program exceeds block or depth limit");
-			Op op = Op.byKey(stringOrNull(obj.get("op")));
+			JsonArray args = obj.has("inputs") ? obj.get("inputs").getAsJsonArray() : new JsonArray();
+			JsonArray branches = obj.has("bodies") ? obj.get("bodies").getAsJsonArray() : new JsonArray();
+			begin(depth, args.size(), branches.size());
+			List<Input> inputs = new ArrayList<>(args.size());
+			for (JsonElement element : args)
+				inputs.add(input(element, depth + 1));
+			List<List<Block>> bodies = new ArrayList<>(branches.size());
+			for (JsonElement element : branches)
+				bodies.add(commands(element.getAsJsonArray(), depth + 1));
+			String op = stringOrNull(obj.get("op"));
 			if (op == null)
-				throw new IllegalArgumentException("Unknown op");
-
-			JsonElement inputsEl = obj.get("inputs");
-			if (inputsEl != null && !inputsEl.isJsonArray())
-				throw new IllegalArgumentException("Expected input array");
-			JsonArray inputArray = inputsEl == null ? null : inputsEl.getAsJsonArray();
-			int inputCount = inputArray == null ? 0 : inputArray.size();
-			if (!op.acceptsInputCount(inputCount))
-				throw new IllegalArgumentException("Mismatched input count");
-			remaining -= op.blockCost(inputCount) - 1;
-			if (remaining < 0)
-				throw new IllegalArgumentException("Too many conditional branches");
-			List<Input> inputs = new ArrayList<>(inputCount);
-			if (inputArray != null)
-				for (JsonElement element : inputArray)
-					inputs.add(input(element, depth + 1));
-
-			List<List<Block>> bodies = new ArrayList<>(op.bodyCount(inputCount));
-			JsonElement bodiesEl = obj.get("bodies");
-			if (op.bodyCount(inputCount) == 0) {
-				if (bodiesEl != null && (!bodiesEl.isJsonArray() || !bodiesEl.getAsJsonArray().isEmpty()))
-					throw new IllegalArgumentException("Unexpected bodies");
-			} else {
-				if (bodiesEl == null || !bodiesEl.isJsonArray() || bodiesEl.getAsJsonArray().size() != op.bodyCount(inputCount))
-					throw new IllegalArgumentException("Mismatched body count");
-				for (JsonElement element : bodiesEl.getAsJsonArray()) {
-					if (!element.isJsonArray())
-						throw new IllegalArgumentException("Expected body array");
-					bodies.add(commands(element.getAsJsonArray(), depth + 1));
-				}
-			}
-			return new Block(op, inputs, bodies);
+				throw new IllegalArgumentException("Expected a block ID");
+			if (version != ComputerProgram.FORMAT_VERSION)
+				return legacy(op, inputs, bodies);
+			String shape = stringOrNull(obj.get("shape"));
+			String mode = obj.has("mode") ? stringOrNull(obj.get("mode")) : "";
+			if (shape == null || mode == null)
+				throw new IllegalArgumentException("Expected block shape and mode");
+			return finish(new Saved(ComputerCatalogLoader.resource(op), mode, Shape.valueOf(shape.toUpperCase(Locale.ROOT)),
+				obj.has("declaration") && obj.get("declaration").getAsBoolean()), inputs, bodies);
 		}
 
 		private Input input(JsonElement element, int depth) {
@@ -232,7 +224,7 @@ public final class ComputerProgramJson {
 				return EmptyInput.INSTANCE;
 			JsonObject data = element.getAsJsonObject();
 			String type = stringOrNull(data.get("type"));
-			return type == null ? block(data, depth) : new Literal(stringOrNull(data.get("value")), DataType.byKey(type));
+			return type == null ? block(data, depth) : literal(stringOrNull(data.get("value")), type);
 		}
 	}
 }

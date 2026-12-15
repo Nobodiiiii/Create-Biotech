@@ -1,0 +1,26 @@
+{
+  "category": "create_biotech:collections",
+  "library": "create_biotech:collections",
+  "order": 130,
+  "section": "maps",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.map_remove"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.map_remove"
+  },
+  "shape": "command",
+  "operation": "create_biotech:map_remove",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "text",
+      "socket": "map_target"
+    },
+    {
+      "id": "arg2",
+      "type": "text",
+      "hint": "any"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "category": "create_biotech:data",
+  "library": "create_biotech:signal",
+  "order": 50,
+  "color": "#829669",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.toggle"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.toggle"
+  },
+  "shape": "command",
+  "operation": "create_biotech:toggle",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "text",
+      "socket": "variable_name"
+    }
+  ]
+}

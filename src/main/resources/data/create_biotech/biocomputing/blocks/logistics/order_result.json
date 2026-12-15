@@ -1,0 +1,14 @@
+{
+  "category": "create_biotech:logistics",
+  "library": "create_biotech:logistics",
+  "order": 100,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.order_result"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.order_result"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:order_result",
+  "result": "text"
+}

@@ -1,0 +1,11 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.category.flow"
+  },
+  "short_name": {
+    "translate": "create_biotech.biocomputing.scratch.category.flow.short"
+  },
+  "icon": "create:precision_mechanism",
+  "color": "#AC8750",
+  "order": 100
+}

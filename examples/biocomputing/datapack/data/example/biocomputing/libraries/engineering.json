@@ -1,0 +1,8 @@
+{
+  "name": "工程库",
+  "order": 650,
+  "providers": [
+    "minecraft:toolsmith",
+    "minecraft:weaponsmith"
+  ]
+}

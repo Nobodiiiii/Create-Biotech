@@ -1,0 +1,25 @@
+{
+  "category": "create_biotech:redstone",
+  "library": "create_biotech:signal",
+  "order": 80,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.set_redstone"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.set_redstone"
+  },
+  "shape": "command",
+  "operation": "create_biotech:set_redstone",
+  "inputs": [
+    {
+      "id": "channel",
+      "type": "channel_name",
+      "socket": "redstone_channel"
+    },
+    {
+      "id": "strength",
+      "type": "number",
+      "default": 15
+    }
+  ]
+}

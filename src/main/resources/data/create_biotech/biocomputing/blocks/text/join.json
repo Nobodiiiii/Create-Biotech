@@ -1,0 +1,26 @@
+{
+  "category": "create_biotech:text",
+  "library": "create_biotech:core",
+  "order": 10,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.join"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.join"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:join",
+  "result": "text",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "text",
+      "hint": "any"
+    },
+    {
+      "id": "arg2",
+      "type": "text",
+      "hint": "any"
+    }
+  ]
+}

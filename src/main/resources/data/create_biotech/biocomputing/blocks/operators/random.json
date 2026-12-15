@@ -1,0 +1,27 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:randomness",
+  "order": 190,
+  "section": "random",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.random"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.random"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:random",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "number",
+      "default": 1
+    },
+    {
+      "id": "arg2",
+      "type": "number",
+      "default": 10
+    }
+  ]
+}

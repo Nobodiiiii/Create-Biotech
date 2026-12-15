@@ -1,0 +1,18 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.category.data"
+  },
+  "short_name": {
+    "translate": "create_biotech.biocomputing.scratch.category.data.short"
+  },
+  "icon": "create:clipboard",
+  "color": "#486854",
+  "order": 200,
+  "literals": [
+    "number",
+    "text",
+    "boolean",
+    "item",
+    "item_tag"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:randomness",
+  "order": 210,
+  "section": "random",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.pick_list"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.pick_list"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:pick_list",
+  "result": "any",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "text",
+      "hint": "any"
+    }
+  ]
+}

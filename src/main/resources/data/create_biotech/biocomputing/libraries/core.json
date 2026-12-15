@@ -1,0 +1,7 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.library.core"
+  },
+  "order": 100,
+  "providers": []
+}

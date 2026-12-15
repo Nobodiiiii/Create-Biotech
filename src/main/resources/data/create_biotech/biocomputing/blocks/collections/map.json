@@ -1,0 +1,34 @@
+{
+  "category": "create_biotech:collections",
+  "library": "create_biotech:core",
+  "order": 80,
+  "section": "maps",
+  "also_in": [
+    {
+      "category": "create_biotech:data",
+      "order": -10
+    }
+  ],
+  "color": "#666666",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.map"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.map"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:map",
+  "result": "map",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "text",
+      "hint": "any"
+    },
+    {
+      "id": "arg2",
+      "type": "text",
+      "hint": "any"
+    }
+  ]
+}

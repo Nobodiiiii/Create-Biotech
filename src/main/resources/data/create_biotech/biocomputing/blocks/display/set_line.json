@@ -1,0 +1,25 @@
+{
+  "category": "create_biotech:display",
+  "library": "create_biotech:text",
+  "order": 10,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.set_line"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.set_line"
+  },
+  "shape": "command",
+  "operation": "create_biotech:set_line",
+  "inputs": [
+    {
+      "id": "line",
+      "type": "number",
+      "default": 1
+    },
+    {
+      "id": "value",
+      "type": "text",
+      "hint": "any"
+    }
+  ]
+}

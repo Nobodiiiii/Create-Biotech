@@ -1,0 +1,40 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:timing",
+  "order": 150,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.cooldown"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.cooldown"
+  },
+  "shape": "command",
+  "operation": "create_biotech:cooldown",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number",
+      "default": 1
+    }
+  ],
+  "modes": [
+    {
+      "id": "seconds",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.unit.seconds"
+      },
+      "parameters": {
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "ticks",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.unit.ticks"
+      },
+      "parameters": {
+        "unit": "ticks"
+      }
+    }
+  ]
+}

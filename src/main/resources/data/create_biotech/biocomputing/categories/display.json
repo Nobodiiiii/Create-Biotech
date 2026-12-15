@@ -1,0 +1,11 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.category.display"
+  },
+  "short_name": {
+    "translate": "create_biotech.biocomputing.scratch.category.display.short"
+  },
+  "icon": "create:orange_nixie_tube",
+  "color": "#627D8E",
+  "order": 700
+}

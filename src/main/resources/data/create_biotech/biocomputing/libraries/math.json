@@ -1,0 +1,12 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.library.math"
+  },
+  "order": 300,
+  "providers": [
+    "minecraft:armorer",
+    "minecraft:weaponsmith",
+    "minecraft:toolsmith",
+    "minecraft:cartographer"
+  ]
+}

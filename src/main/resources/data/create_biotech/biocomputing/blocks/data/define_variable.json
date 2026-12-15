@@ -1,0 +1,27 @@
+{
+  "category": "create_biotech:data",
+  "library": "create_biotech:core",
+  "order": 10,
+  "color": "#90748D",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.define_variable"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.define_variable"
+  },
+  "shape": "command",
+  "operation": "create_biotech:define_variable",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "text",
+      "socket": "fixed_name"
+    },
+    {
+      "id": "arg2",
+      "type": "number",
+      "hint": "any",
+      "default": 0
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "category": "create_biotech:text",
+  "library": "create_biotech:text",
+  "order": 30,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.progress_bar"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.progress_bar"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:progress_bar",
+  "result": "text",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "number"
+    },
+    {
+      "id": "arg2",
+      "type": "number",
+      "default": 100
+    },
+    {
+      "id": "arg3",
+      "type": "number",
+      "default": 10
+    }
+  ]
+}

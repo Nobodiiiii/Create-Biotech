@@ -1,0 +1,24 @@
+{
+  "category": "create_biotech:data",
+  "library": "create_biotech:core",
+  "order": 100,
+  "compact": true,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.item_has_tag"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.item_has_tag"
+  },
+  "shape": "boolean",
+  "operation": "create_biotech:item_has_tag",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "item"
+    },
+    {
+      "id": "arg2",
+      "type": "item_tag"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:timing",
+  "order": 170,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.reset_timer"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.reset_timer"
+  },
+  "shape": "command",
+  "operation": "create_biotech:reset_timer"
+}

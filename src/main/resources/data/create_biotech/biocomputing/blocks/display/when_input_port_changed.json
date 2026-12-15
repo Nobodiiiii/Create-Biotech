@@ -1,0 +1,20 @@
+{
+  "category": "create_biotech:display",
+  "library": "create_biotech:timing",
+  "order": 70,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.when_input_port_changed"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.when_input_port_changed"
+  },
+  "shape": "command",
+  "operation": "create_biotech:when_input_port_changed",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number",
+      "default": 1
+    }
+  ]
+}

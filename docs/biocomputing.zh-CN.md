@@ -1,0 +1,160 @@
+# 生物计算机积木与扩展
+
+适用于 Minecraft 1.21.1。生物计算机从服务端数据包读取积木、菜单类别和职业库。内置的 [107 个积木定义](../src/main/resources/data/create_biotech/biocomputing/blocks) 覆盖旧编辑器的 130 种操作与模式。编辑器和解释器共用同一套定义。
+
+## 快速上手
+
+可直接安装 [工程库数据包](../examples/biocomputing/datapack) 或 [KubeJS 校准库](../examples/biocomputing/kubejs/server_scripts/biocomputing.js)。安装方法和预期输出见 [示例说明](../examples/biocomputing/README.zh-CN.md)。两者都支持 `/reload`，也可以单独使用。Java 附属模组可以直接内置同样的 `data/` 资源。
+
+| 文件路径 | 资源 ID | 用途 |
+| --- | --- | --- |
+| `data/example/biocomputing/categories/engineering.json` | `example:engineering` | 工程类别 |
+| `data/example/biocomputing/libraries/engineering.json` | `example:engineering` | 工程库 |
+| `data/example/biocomputing/blocks/invert_signal.json` | `example:invert_signal` | 反转信号积木 |
+| `data/create_biotech/biocomputing/blocks/flow/wait.json` | `create_biotech:flow/wait` | 等待积木 |
+
+三类 ID 各自独立。积木 ID 保留文件的子目录。引用 ID 时写全命名空间，最长 160 个字符。发布后请保持文件路径和模式 ID 稳定。要移动菜单位置，只改 `category`、`section` 或 `order`。
+
+高优先级数据包可以用相同的命名空间和文件路径完整覆盖定义。用 `{"enabled": false}` 屏蔽条目。移除类别或库之前，请一并迁移或屏蔽引用它的积木。所有定义会一起校验，任一错误都会拒绝这批定义，日志会给出对应资源 ID。
+
+## 类别和职业库
+
+[类别示例](../examples/biocomputing/datapack/data/example/biocomputing/categories/engineering.json) 控制菜单展示，和职业库相互独立。类别栏每行排列 4 个类别，行数随类别数量变化。面板高度不足时，可在类别栏用滚轮上下滚动，当前选择保持不变。
+
+| 字段 | 说明 |
+| --- | --- |
+| `name`、`short_name` | 类别名和窄按钮上的短名。短名默认沿用类别名 |
+| `icon` | 物品 ID，客户端找不到图标时显示纸 |
+| `color` | `#RRGGBB`，作为积木默认颜色 |
+| `order` | 整数，由小到大排列，默认 0。同序时按资源 ID 排列 |
+| `literals` | 顶部可拖出的字面量，支持 `number`、`text`、`boolean`、`item`、`item_tag` |
+| `sections` | 分组列表。每组有局部 `id`，可选 `name`、`order` 和 `literals`。未分组的积木排在最前面 |
+
+界面文字最长 512 个字符，可写成字符串、`{"text":"工程"}` 或 `{"translate":"example.computer.engineering"}`。翻译键请在客户端资源包的 `assets/<namespace>/lang/` 中提供。只发服务端数据包时可以直接用文字。
+
+[职业库](../examples/biocomputing/datapack/data/example/biocomputing/libraries/engineering.json) 包含 `name`、`order` 和 `providers`。后者是职业 ID 数组，比如 `["minecraft:toolsmith", "example:engineer"]`。同一职业可解锁多个库。未安装村民的普通计算机拥有核心库 `create_biotech:core`，创造计算机拥有全部库。访问库存网络还需 `create_biotech:logistics`，绑定新网络需要玩家持有对应的库存链接，实际下单继续核对网络权限。
+
+## 定义积木
+
+下面的积木用 `15 - 输入` 反转红石强度。它可以在工程和红石两个类别中找到。工程类别决定默认颜色。
+
+```json
+{
+  "category": "example:engineering",
+  "section": "signals",
+  "order": 10,
+  "also_in": [
+    {
+      "category": "create_biotech:redstone",
+      "order": 1000
+    }
+  ],
+  "library": "example:engineering",
+  "name": "反转信号",
+  "label": "反转信号 {1}",
+  "shape": "reporter",
+  "result": "number",
+  "operation": "create_biotech:expression",
+  "inputs": [
+    {
+      "id": "strength",
+      "type": "number",
+      "default": 1
+    }
+  ],
+  "expression": {
+    "op": "create_biotech:subtract",
+    "args": [
+      15,
+      {
+        "input": "strength"
+      }
+    ]
+  }
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `category`、`section`、`order` | 主类别、可选分组和组内排序 |
+| `also_in` | 额外展示位置数组，每项包含 `category` 和可选的 `section`、`order`。同一类别不能重复 |
+| `library` | 解锁所需的库，默认核心库 |
+| `name`、`label` | 短名称和积木正文。用 `{1}`、`{2}` 等按编号插入槽位，`{mode}` 插入模式选择器。翻译可以重排槽位。模板不完整时以短名称和按编号排列的槽位显示 |
+| `color`、`compact` | 覆盖颜色和紧凑排版。未指定颜色时继承主类别 |
+| `operation` | 执行操作 ID。内置操作用 `create_biotech:<操作名>`，如 `create_biotech:wait`。程序保存积木 ID，定义将它绑定到操作 ID |
+| `shape` | `command` 指令、`reporter` 返回值或 `boolean` 条件。原生操作的分支数、声明位置和可变行由 Java 签名约束 |
+| `result` | 返回值外观提示。可选 `any`、`number`、`text`、`boolean`、`item`、`item_tag`、`list`、`map` |
+| `inputs` | 有序输入槽。输入编号从 1 开始。保存的参数按顺序对应，发布后避免对调同类型槽位 |
+| `parameters` | 固定的操作参数。计时操作使用 `unit`，取 `ticks` 或 `seconds`。Java 扩展接收字符串形式的参数 |
+| `modes` | 可选的模式数组。第一项是新积木的初始模式 |
+| `expression` | `create_biotech:expression` 使用的表达式树 |
+
+### 输入槽与模式
+
+输入示例为 `{"id":"duration","type":"number","default":20}`。省略 `default` 会留空，频道引用、集合等有专用的编辑器行为。默认值只作用于新积木。局部 ID 使用 1 至 48 位小写字母、数字、点、下划线或连字符。未提供输入 ID 时自动使用 `arg1`、`arg2` 等。
+
+- `type` 控制字面量类型，支持 `number`、`text`、`boolean`、`item`、`item_tag`。频道专用 `channel_name`，库存链接专用 `stock_link`。
+- `socket` 控制引用选择、固定名称、集合和链接采样等行为。省略时采用操作签名。普通 `value` 槽可用 `hint` 设置期望外形，解释器仍沿用原有类型转换。
+- 红石频道使用 `redstone_channel`，库存网络使用 `stock_network`。二者不会随菜单分类变化。禁止以 JSON 默认值预填采样链接。
+- 模式用局部 `id` 标识，用 `caption` 显示名称。每个模式可覆盖 `operation`、`expression` 和部分 `parameters`。切换时保留输入和分支，各模式必须具备兼容的签名。
+
+可以对照 [等待](../src/main/resources/data/create_biotech/biocomputing/blocks/flow/wait.json)、[比较](../src/main/resources/data/create_biotech/biocomputing/blocks/operators/equals.json)、[红石脉冲](../examples/biocomputing/datapack/data/example/biocomputing/blocks/one_second_pulse.json) 和 [批量下单](../src/main/resources/data/create_biotech/biocomputing/blocks/logistics/order_batch.json) 查看实际写法。
+
+### 组合表达式
+
+节点可以是数字、字符串、布尔值、`{"input":"strength"}` 或 `{"op":"create_biotech:subtract","args":[15,{"input":"strength"}]}`。输入按 ID 引用。同一输入在一次表达式计算中最多求值一次，因此多次引用随机数输入也会使用同一个值。`and`、`or` 支持短路。布尔形状会按解释器规则把最终值转成条件。
+
+表达式在重载时编译，每棵树最多 64 个节点、10 层。每次调用操作都计入运行时的求值预算。表达式只能调用下表中的原生操作，ID 前缀均为 `create_biotech:`。禁止调用指令、其他积木 ID、表达式自身和 Java 回调。需要读取库存或频道时，可以把相应的返回值积木插入表达式的输入槽。
+
+| 类型 | 操作 |
+| --- | --- |
+| 算术 | `add`、`subtract`、`multiply`、`divide`、`mod`、`round`、`floor`、`ceil`、`abs`、`min`、`max`、`clamp`、`map_range`、`power`、`sqrt`、`sin`、`cos`、`tan` |
+| 逻辑 | `equals`、`not_equals`、`less`、`less_equal`、`greater`、`greater_equal`、`and`、`or`、`not`、`xor` |
+| 文本与转换 | `join`、`format_number`、`progress_bar`、`length`、`text_equals`、`contains`、`substring`、`replace_text`、`parse_number`、`to_number`、`to_text`、`to_boolean` |
+
+## KubeJS
+
+在 `kubejs/server_scripts/` 注册 `BiocomputerEvents.definitions(event => { … })`。用 `event.category(id, json)`、`event.library(id, json)` 和 `event.block(id, json)` 写入上述三类资源。每个 ID 包含命名空间，省略目录前缀和 `.json`。同一次生成不能重复写入相同资源。脚本生成的定义与数据包共用校验、排序和同步机制。完整示例见 [校准库脚本](../examples/biocomputing/kubejs/server_scripts/biocomputing.js)。
+
+## Java 附属模组
+
+在首次加载服务端数据之前调用 [ComputerOperations](../src/main/java/com/nobodiiiii/createbiotech/api/biocomputing/ComputerOperations.java)，推荐在附属模组的 common setup 中注册。操作 ID 使用自己的命名空间。以下示例返回当前计算机所在高度。
+
+```java
+import java.util.List;
+import com.nobodiiiii.createbiotech.api.biocomputing.ComputerOperations;
+import net.minecraft.resources.ResourceLocation;
+
+// 放入附属模组的初始化方法
+ComputerOperations.registerReporter(
+    ResourceLocation.fromNamespaceAndPath("my_addon", "height"),
+    List.of(),
+    ComputerOperations.Type.NUMBER,
+    context -> ComputerOperations.Value.number(context.position().getY())
+);
+```
+
+然后在 `data/my_addon/biocomputing/blocks/height.json` 提供对应积木。
+
+```json
+{
+  "category": "create_biotech:data",
+  "name": "计算机高度",
+  "label": "计算机高度",
+  "shape": "reporter",
+  "operation": "my_addon:height"
+}
+```
+
+- `registerReporter(id, inputs, result, handler)` 注册返回值操作，布尔结果使用 `boolean` 形状。`registerCommand(id, inputs, handler)` 注册无返回值指令，形状为 `command`。
+- `inputs` 是 `List<ComputerOperations.Type>`，支持 `NUMBER`、`TEXT`、`BOOLEAN`、`ITEM` 和 `ITEM_TAG`。JSON 中的输入数量、顺序和类型需要与签名一致。回调返回的 `Value` 也需要匹配声明的结果类型。
+- 回调在服务端线程执行。上下文包含 `level()`、`position()`、可能为空的 `operator()`、`inputs()` 和 `parameters()`。附属模组负责检查自身世界操作的权限，并控制单次调用的耗时。客户端只接收展示所需的定义，无须注册同一个 Java 回调。
+- 重新加载数据可以替换绑定、参数和显示信息。增删 Java 回调需要重新启动游戏或服务端。
+
+## 重载与存档
+
+- 登录和 `/reload` 时，服务端向客户端同步完整定义。编辑器会保留草稿和撤销记录，重新解析积木并刷新菜单。提交时同时检查程序版本和定义版本。
+- 仅颜色、类别、排序、预填值或标题变化时，运行中的程序继续执行。若执行操作、参数、表达式或所需权限不再兼容，计算机会停机，避免自动重放有副作用的指令。检查后手动运行即可。
+- 格式 7 的程序和剪贴板按积木 ID、模式 ID、形状、声明标志、输入和分支保存。缺失或结构不兼容的定义显示为红色占位块，原参数、子块、位置和散放积木保留。允许保存占位块，含占位块的可执行脚本不能运行。相同 ID 和兼容模式重新加载后会重新解析。
+- 格式 6 的 130 个旧操作有固定映射。格式 4 的匿名库存网络需要重新选取，旧的动态频道表达式可能需要手工调整。`latch`、`pack_bits`、`unpack_bit`、`random_wait`、`split_text` 保留为 `create_biotech:legacy_v4/…` 占位块。
+- 新旧联网协议不兼容，服务端和客户端应一起更新。当前上限为 128 个类别、256 个库、2048 个积木定义，每个定义最多 32 个模式、16 个基础输入槽。同步定义序列化后最多 262144 个字符。运行程序仍受 128 块和 10 层嵌套限制。

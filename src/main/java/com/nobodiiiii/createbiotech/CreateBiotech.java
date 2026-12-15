@@ -1,6 +1,7 @@
 package com.nobodiiiii.createbiotech;
 
 import com.nobodiiiii.createbiotech.content.surgery.stats.BionicStatReloadListener;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalogLoader;
 
 import net.minecraft.core.registries.Registries;
 
@@ -104,6 +105,7 @@ public class CreateBiotech {
 
 	private static void registerReloadListeners(AddReloadListenerEvent event) {
 		event.addListener(BionicStatReloadListener.INSTANCE);
+		event.addListener(ComputerCatalogLoader.INSTANCE);
 		event.addListener(BionicHeadDataReloadListeners.DISPOSITIONS);
 		event.addListener(BionicHeadDataReloadListeners.INTELLIGENCE);
 		event.addListener(BionicTraitDataLoader.INSTANCE);

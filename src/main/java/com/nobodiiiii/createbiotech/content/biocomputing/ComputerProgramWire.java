@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockDefinition.Saved;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
@@ -13,7 +14,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Detache
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.EmptyInput;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Input;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Literal;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Op;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Shape;
 
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
@@ -23,18 +24,17 @@ final class ComputerProgramWire {
 	private static final int BLOCK_INPUT = 0;
 	private static final int EMPTY_INPUT = 1;
 	private static final int LITERAL_INPUT = 2;
-	private static final int MAX_OP_KEY_LENGTH = 32;
 	private static final int MAX_TYPE_KEY_LENGTH = 16;
 
 	private ComputerProgramWire() {}
 
-	static ComputerProgram read(FriendlyByteBuf buffer) {
+	static ComputerProgram read(FriendlyByteBuf buffer, ComputerCatalog catalog) {
 		try {
-			Reader reader = new Reader(buffer);
+			Reader reader = new Reader(buffer, catalog);
 			List<Block> commands = reader.commands(1);
 			Map<Integer, CanvasPosition> positions = new HashMap<>();
 			for (int i = 0; i < commands.size(); i++)
-				if (commands.get(i).op().isDeclaration() && buffer.readBoolean())
+				if (commands.get(i).definition().isDeclaration() && buffer.readBoolean())
 					positions.put(i, new CanvasPosition(buffer.readInt(), buffer.readInt()));
 			int count = readCount(buffer, reader.remaining);
 			List<DetachedStack> stacks = new ArrayList<>(count);
@@ -53,7 +53,7 @@ final class ComputerProgramWire {
 	static void write(FriendlyByteBuf buffer, ComputerProgram program) {
 		writeCommands(buffer, program.commands());
 		for (int i = 0; i < program.commands().size(); i++) {
-			if (!program.commands().get(i).op().isDeclaration())
+			if (!program.commands().get(i).definition().isDeclaration())
 				continue;
 			CanvasPosition pos = program.declarationPositions().get(i);
 			buffer.writeBoolean(pos != null);
@@ -83,10 +83,13 @@ final class ComputerProgramWire {
 	}
 
 	private static void writeBlock(FriendlyByteBuf buffer, Block block) {
-		Op op = block.op();
-		buffer.writeUtf(op.key(), MAX_OP_KEY_LENGTH);
-		if (op.hasVariableInputs())
-			buffer.writeVarInt(block.inputs().size());
+		Saved saved = block.definition().saved();
+		buffer.writeUtf(saved.id().toString(), ComputerBlockDefinition.MAX_ID);
+		buffer.writeUtf(saved.mode(), ComputerBlockDefinition.MAX_MODE);
+		buffer.writeEnum(saved.shape());
+		buffer.writeBoolean(saved.declaration());
+		buffer.writeVarInt(block.inputs().size());
+		buffer.writeVarInt(block.bodies().size());
 		for (Input input : block.inputs())
 			writeInput(buffer, input);
 		for (List<Block> body : block.bodies())
@@ -115,11 +118,11 @@ final class ComputerProgramWire {
 		return size;
 	}
 
-	private static final class Reader {
+	private static final class Reader extends ComputerProgramReader {
 		private final FriendlyByteBuf buffer;
-		private int remaining = ComputerProgram.MAX_BLOCKS;
 
-		private Reader(FriendlyByteBuf buffer) {
+		private Reader(FriendlyByteBuf buffer, ComputerCatalog catalog) {
+			super(catalog, ComputerProgram.FORMAT_VERSION);
 			this.buffer = buffer;
 		}
 
@@ -132,24 +135,18 @@ final class ComputerProgramWire {
 		}
 
 		private Block block(int depth) {
-			if (depth > ComputerProgram.MAX_DEPTH || remaining-- <= 0)
-				throw new DecoderException("Computer program exceeds its block or nesting limit");
-			Op op = Op.byKey(buffer.readUtf(MAX_OP_KEY_LENGTH));
-			if (op == null)
-				throw new DecoderException("Unknown computer operation");
-			int inputCount = op.hasVariableInputs() ? readCount(buffer, op.maxInputs()) : op.slots().size();
-			if (!op.acceptsInputCount(inputCount))
-				throw new DecoderException("Mismatched computer inputs for " + op);
-			remaining -= op.blockCost(inputCount) - 1;
-			if (remaining < 0)
-				throw new DecoderException("Too many conditional branches");
+			Saved saved = new Saved(ComputerCatalogLoader.resource(buffer.readUtf(ComputerBlockDefinition.MAX_ID)),
+				buffer.readUtf(ComputerBlockDefinition.MAX_MODE), buffer.readEnum(Shape.class), buffer.readBoolean());
+			int inputCount = readCount(buffer, ComputerProgram.MAX_BLOCKS);
+			int bodyCount = readCount(buffer, ComputerProgram.MAX_BLOCKS + 1);
+			begin(depth, inputCount, bodyCount);
 			List<Input> inputs = new ArrayList<>(inputCount);
 			for (int i = 0; i < inputCount; i++)
 				inputs.add(input(depth + 1));
-			List<List<Block>> bodies = new ArrayList<>(op.bodyCount(inputCount));
-			for (int i = 0; i < op.bodyCount(inputCount); i++)
+			List<List<Block>> bodies = new ArrayList<>(bodyCount);
+			for (int i = 0; i < bodyCount; i++)
 				bodies.add(commands(depth + 1));
-			return new Block(op, inputs, bodies);
+			return finish(saved, inputs, bodies);
 		}
 
 		private Input input(int depth) {

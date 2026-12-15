@@ -13,11 +13,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
+import java.util.function.IntFunction;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.api.biocomputing.ComputerOperations;
+import com.nobodiiiii.createbiotech.api.biocomputing.ComputerOperations.Value;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.Channel;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.FrequencyPair;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderEntry;
@@ -176,7 +179,7 @@ public final class ComputerRuntime {
 			List<Block> body = command.bodies().getFirst();
 			if (command.op() == Op.DEFINE_PROCEDURE) {
 				procedures.put(firstName(command), body);
-			} else if (command.op().operation() == Op.EVERY) {
+			} else if (command.op() == Op.EVERY) {
 				if (!body.isEmpty()) {
 					Script script = new Script(null, body);
 					script.frames.push(new Frame(body, command, 0, timerStartTick));
@@ -205,11 +208,17 @@ public final class ComputerRuntime {
 			finish(Status.STOPPED);
 	}
 
-	void showLockedLibrary(ComputerProgram program, Block unavailable, ComputerIO io) {
+	void showDefinitionChanged(ComputerProgram program, ComputerIO io) {
+		executionProgram = program;
+		currentBlock = null;
+		fail(Status.DEFINITION_CHANGED, io);
+	}
+
+	void showUnavailable(ComputerProgram program, Block unavailable, ComputerIO io) {
 		executionProgram = program;
 		blockIndices = program.indexBlocks();
 		currentBlock = unavailable;
-		fail(Status.LIBRARY_LOCKED, io);
+		fail(unavailable.definition().missing() ? Status.MISSING_BLOCK : Status.LIBRARY_LOCKED, io);
 	}
 
 	@Nullable ComputerProgram executionProgram() {
@@ -333,7 +342,7 @@ public final class ComputerRuntime {
 			try {
 				if (frame.awaitingNextIteration) {
 					frame.awaitingNextIteration = false;
-					if (frame.loop != null && frame.loop.op().operation() == Op.REPEAT_UNTIL && condition(frame.loop, 0, io)) {
+					if (frame.loop != null && frame.loop.op() == Op.REPEAT_UNTIL && condition(frame.loop, 0, io)) {
 						frames.pop();
 						continue;
 					}
@@ -370,7 +379,7 @@ public final class ComputerRuntime {
 	}
 
 	private void executeStep(Block block, Frame frame, Script script, ComputerIO io, long now) {
-		boolean waiting = block.op() == Op.WAIT_UNTIL || block.op().operation() == Op.WAIT_STABLE;
+		boolean waiting = block.op() == Op.WAIT_UNTIL || block.op() == Op.WAIT_STABLE;
 		if (waiting && !waitSatisfied(block, frame, io, now)) {
 			script.wakeTick = now + 1;
 			return;
@@ -397,7 +406,7 @@ public final class ComputerRuntime {
 	}
 
 	private boolean shouldContinueLoop(Frame frame, ComputerIO io) {
-		return switch (frame.loop.op().operation()) {
+		return switch (frame.loop.op()) {
 			case FOR_EACH -> frame.advanceEntry();
 			case REPEAT -> --frame.remaining > 0;
 			case REPEAT_UNTIL -> !condition(frame.loop, 0, io);
@@ -409,12 +418,12 @@ public final class ComputerRuntime {
 	private int loopInterval(Block loop, ComputerIO io) {
 		if (loop.op() == Op.FOR_EACH)
 			return 1;
-		int slot = loop.op().operation() == Op.FOREVER || loop.op().operation() == Op.EVERY ? 0 : 1;
+		int slot = loop.op() == Op.FOREVER || loop.op() == Op.EVERY ? 0 : 1;
 		return duration(loop, slot, io);
 	}
 
 	private void execute(Block block, Script script, ComputerIO io, long now) {
-		switch (block.op().operation()) {
+		switch (block.op()) {
 			case WAIT -> script.wakeTick = now + duration(block, 0, io);
 			case STOP -> script.stopInvocation();
 			case BREAK_LOOP -> {
@@ -467,7 +476,7 @@ public final class ComputerRuntime {
 					pushFrame(script, block.bodies().getFirst(), block, count, now, io);
 			}
 			case FOREVER, REPEAT_UNTIL -> {
-				if (block.op().operation() == Op.FOREVER || !condition(block, 0, io))
+				if (block.op() == Op.FOREVER || !condition(block, 0, io))
 					pushFrame(script, block.bodies().getFirst(), block, 0, now, io);
 			}
 			case DEFINE_VARIABLE, SET -> putVariable(firstName(block), value(block, 1, io), io);
@@ -536,7 +545,7 @@ public final class ComputerRuntime {
 			case SEND_REDSTONE -> writeRedstone(block, condition(block, 1, io) ? 15 : 0, 0, io);
 			case SET_REDSTONE -> writeRedstone(block, power(block, io), 0, io);
 			case PULSE_REDSTONE -> writeRedstone(block, power(block, io),
-				block.op().timeUnit().duration(requireNumber(value(block, 2, io), Problem.DURATION), MAX_WAIT_TICKS), io);
+				block.definition().timeUnit().duration(requireNumber(value(block, 2, io), Problem.DURATION), MAX_WAIT_TICKS), io);
 			case SET_LINE -> io.setOutputLine(index(block, io, ComputerIO.OUTPUT_LINES, Problem.OUTPUT_LINE),
 				value(block, 1, io).asDisplayLine());
 			case DISPLAY -> io.appendOutput(value(block, 0, io).asDisplayLine());
@@ -550,6 +559,7 @@ public final class ComputerRuntime {
 				lastOrder = OrderResult.INVALID_ORDER;
 				lastOrder = order(block, io);
 			}
+			case EXTENSION -> invoke(block, io);
 			default -> throw new IllegalStateException("Expected a computer command: " + block.op());
 		}
 	}
@@ -627,92 +637,10 @@ public final class ComputerRuntime {
 
 	private ComputerValue evaluate(Block block, ComputerIO io) {
 		evalBudget--;
-		return switch (block.op().operation()) {
-			case ADD -> add(value(block, 0, io), value(block, 1, io));
-			case SUBTRACT -> numeric(number(block, 0, io) - number(block, 1, io));
-			case MULTIPLY -> numeric(number(block, 0, io) * number(block, 1, io));
-			case DIVIDE, MOD -> {
-				double a = number(block, 0, io);
-				double b = number(block, 1, io);
-				if (b == 0)
-					throw new InvalidInput(block.op() == Op.DIVIDE ? Problem.DIVIDE_BY_ZERO : Problem.MOD_BY_ZERO);
-				if (block.op() == Op.DIVIDE)
-					yield numeric(a / b);
-				double remainder = a % b;
-				yield numeric(remainder != 0 && (remainder < 0) != (b < 0) ? remainder + b : remainder);
-			}
-			case ROUND -> numeric(Math.floor(number(block, 0, io) + 0.5));
-			case FLOOR -> numeric(Math.floor(number(block, 0, io)));
-			case CEIL -> numeric(Math.ceil(number(block, 0, io)));
-			case ABS -> numeric(Math.abs(number(block, 0, io)));
-			case MAP_RANGE -> {
-				double value = number(block, 0, io);
-				double fromLow = number(block, 1, io);
-				double fromHigh = number(block, 2, io);
-				double toLow = number(block, 3, io);
-				double toHigh = number(block, 4, io);
-				yield numeric(fromLow == fromHigh ? toLow : lerp(toLow, toHigh, (value - fromLow) / (fromHigh - fromLow)));
-			}
-			case CLAMP -> {
-				double value = number(block, 0, io);
-				double a = number(block, 1, io);
-				double b = number(block, 2, io);
-				yield numeric(Math.clamp(value, Math.min(a, b), Math.max(a, b)));
-			}
-			case MIN -> numeric(Math.min(number(block, 0, io), number(block, 1, io)));
-			case MAX -> numeric(Math.max(number(block, 0, io), number(block, 1, io)));
-			case POWER -> numeric(Math.pow(number(block, 0, io), number(block, 1, io)));
-			case SQRT -> numeric(Math.sqrt(number(block, 0, io)));
-			case SIN -> numeric(Math.sin(Math.toRadians(number(block, 0, io))));
-			case COS -> numeric(Math.cos(Math.toRadians(number(block, 0, io))));
-			case TAN -> numeric(Math.tan(Math.toRadians(number(block, 0, io))));
+		return switch (block.op()) {
 			case RANDOM -> random(value(block, 0, io), value(block, 1, io));
 			case CHANCE -> bool(random.nextDouble() * 100 < number(block, 0, io));
 			case PICK_TEXT -> new Scalar(pick(splitText(input(block, 0, io), input(block, 1, io))));
-			case EQUALS -> bool(value(block, 0, io).equivalent(value(block, 1, io)));
-			case NOT_EQUALS -> bool(!value(block, 0, io).equivalent(value(block, 1, io)));
-			case LESS_EQUAL -> bool(compare(value(block, 0, io), value(block, 1, io)) <= 0);
-			case GREATER_EQUAL -> bool(compare(value(block, 0, io), value(block, 1, io)) >= 0);
-			case TEXT_EQUALS -> bool(input(block, 0, io).equals(input(block, 1, io)));
-			case LESS -> bool(compare(value(block, 0, io), value(block, 1, io)) < 0);
-			case GREATER -> bool(compare(value(block, 0, io), value(block, 1, io)) > 0);
-			case AND -> bool(condition(block, 0, io) && condition(block, 1, io));
-			case OR -> bool(condition(block, 0, io) || condition(block, 1, io));
-			case XOR -> bool(condition(block, 0, io) ^ condition(block, 1, io));
-			case NOT -> bool(!condition(block, 0, io));
-			case JOIN -> ComputerValue.join(List.of(value(block, 0, io), value(block, 1, io)), Missing.INSTANCE);
-			case LENGTH -> {
-				String text = input(block, 0, io);
-				yield numeric(text.codePointCount(0, text.length()));
-			}
-			case CONTAINS -> bool(
-				input(block, 0, io).toLowerCase(Locale.ROOT).contains(input(block, 1, io).toLowerCase(Locale.ROOT)));
-			case PARSE_NUMBER -> numeric(Scalar.extractNumber(input(block, 0, io)));
-			case SUBSTRING -> {
-				String text = input(block, 0, io);
-				int length = text.codePointCount(0, text.length());
-				int first = rounded(block, 1, io, 1, length + 1) - 1;
-				int count = rounded(block, 2, io, 0, length - first);
-				int start = text.offsetByCodePoints(0, first);
-				yield new Scalar(text.substring(start, text.offsetByCodePoints(start, count)));
-			}
-			case REPLACE_TEXT -> {
-				String text = input(block, 0, io);
-				String target = input(block, 1, io);
-				yield new Scalar(target.isEmpty() ? text : text.replace(target, input(block, 2, io)));
-			}
-			case FORMAT_NUMBER -> {
-				double value = number(block, 0, io);
-				int decimals = rounded(block, 1, io, 0, 8);
-				yield new Scalar(String.format(Locale.ROOT, "%." + decimals + "f", value));
-			}
-			case PROGRESS_BAR -> {
-				double value = number(block, 0, io);
-				double total = number(block, 1, io);
-				int width = rounded(block, 2, io, 1, 32);
-				int filled = total <= 0 ? 0 : Math.clamp(Math.round(value / total * width), 0, width);
-				yield new Scalar("█".repeat(filled) + "░".repeat(width - filled));
-			}
 			case SPLIT_LIST -> splitList(block, io);
 			case ITERATION_KEY -> enclosingLoop(true).entry.key();
 			case ITERATION_VALUE -> enclosingLoop(true).entry.value();
@@ -730,7 +658,7 @@ public final class ComputerRuntime {
 				double row = value(block, 1, io).tryNumber(false);
 				yield row >= 1 && row <= lines.size() && row == Math.rint(row) ? lines.get((int) row - 1) : new Scalar("");
 			}
-			case TIMER -> numeric(block.op().timeUnit().elapsed(Math.max(0L, io.gameTick() - timerStartTick)));
+			case TIMER -> numeric(block.definition().timeUnit().elapsed(Math.max(0L, io.gameTick() - timerStartTick)));
 			case STOCK_COUNT -> {
 				int slot = stockSlot(block);
 				List<String> filters = stockFilters(list(block, io));
@@ -769,9 +697,6 @@ public final class ComputerRuntime {
 				List<ComputerValue> entries = list(block, io);
 				yield entries.isEmpty() ? Missing.INSTANCE : entries.get(random.nextInt(entries.size()));
 			}
-			case TO_TEXT -> value(block, 0, io).toText();
-			case TO_NUMBER -> numeric(number(block, 0, io));
-			case TO_BOOLEAN -> bool(condition(block, 0, io));
 			case TO_ITEM -> new Scalar(input(block, 0, io).strip(), DataType.ITEM);
 			case ITEM_HAS_TAG -> bool(ComputerItemReference.matchesTag(input(block, 0, io), input(block, 1, io)));
 			case TO_LIST -> {
@@ -782,7 +707,135 @@ public final class ComputerRuntime {
 				ComputerValue value = value(block, 0, io);
 				yield value instanceof MapValue ? value : new MapValue(value.asMap());
 			}
-			default -> throw new IllegalStateException("Expected a computer reporter: " + block.op());
+			case EXPRESSION -> block.definition().expression().evaluate(i -> value(block, i, io), this::chargeExpression);
+			case EXTENSION -> invoke(block, io);
+			default -> pure(block.op(), i -> value(block, i, io));
+		};
+	}
+
+	private void chargeExpression() {
+		if (evalBudget-- <= 0)
+			throw new InvalidInput(Problem.EXPRESSION_LIMIT);
+	}
+
+	private ComputerValue invoke(Block block, ComputerIO io) {
+		ComputerOperations.Operation operation = block.definition().extension();
+		List<Value> inputs = new ArrayList<>(operation.inputs().size());
+		for (int i = 0; i < operation.inputs().size(); i++) {
+			ComputerValue argument = value(block, i, io);
+			var type = operation.inputs().get(i);
+			inputs.add(switch (type) {
+				case NUMBER -> Value.number(argument.asNumber());
+				case BOOLEAN -> Value.bool(argument.asBoolean());
+				case TEXT, ITEM, ITEM_TAG -> new Value(type, argument.asText());
+			});
+		}
+		try {
+			var result = operation.handler().apply(io.operationContext(inputs, block.definition().parameters()));
+			if (operation.result() == null)
+				return Missing.INSTANCE;
+			if (result == null || result.type() != operation.result())
+				throw new IllegalArgumentException("Unexpected computer operation result");
+			return switch (result.type()) {
+				case NUMBER -> numeric(result.asNumber());
+				case BOOLEAN -> bool(result.asBoolean());
+				case TEXT, ITEM, ITEM_TAG -> new Scalar(result.text(), DataType.valueOf(result.type().name()));
+			};
+		} catch (RuntimeException exception) {
+			if (diagnostic == null)
+				com.mojang.logging.LogUtils.getLogger().warn("Computer operation failed for {}", block.definition().id(), exception);
+			throw new InvalidInput(Problem.EXTENSION);
+		}
+	}
+
+	static ComputerValue pure(Op op, IntFunction<ComputerValue> args) {
+		return switch (op) {
+			case ADD -> add(args.apply(0), args.apply(1));
+			case SUBTRACT -> numeric(args.apply(0).asNumber() - args.apply(1).asNumber());
+			case MULTIPLY -> numeric(args.apply(0).asNumber() * args.apply(1).asNumber());
+			case DIVIDE, MOD -> {
+				double a = args.apply(0).asNumber();
+				double b = args.apply(1).asNumber();
+				if (b == 0)
+					throw new InvalidInput(op == Op.DIVIDE ? Problem.DIVIDE_BY_ZERO : Problem.MOD_BY_ZERO);
+				if (op == Op.DIVIDE)
+					yield numeric(a / b);
+				double remainder = a % b;
+				yield numeric(remainder != 0 && (remainder < 0) != (b < 0) ? remainder + b : remainder);
+			}
+			case ROUND -> numeric(Math.floor(args.apply(0).asNumber() + 0.5));
+			case FLOOR -> numeric(Math.floor(args.apply(0).asNumber()));
+			case CEIL -> numeric(Math.ceil(args.apply(0).asNumber()));
+			case ABS -> numeric(Math.abs(args.apply(0).asNumber()));
+			case MAP_RANGE -> {
+				double value = args.apply(0).asNumber();
+				double fromLow = args.apply(1).asNumber();
+				double fromHigh = args.apply(2).asNumber();
+				double toLow = args.apply(3).asNumber();
+				double toHigh = args.apply(4).asNumber();
+				yield numeric(fromLow == fromHigh ? toLow : lerp(toLow, toHigh, (value - fromLow) / (fromHigh - fromLow)));
+			}
+			case CLAMP -> {
+				double value = args.apply(0).asNumber();
+				double a = args.apply(1).asNumber();
+				double b = args.apply(2).asNumber();
+				yield numeric(Math.clamp(value, Math.min(a, b), Math.max(a, b)));
+			}
+			case MIN -> numeric(Math.min(args.apply(0).asNumber(), args.apply(1).asNumber()));
+			case MAX -> numeric(Math.max(args.apply(0).asNumber(), args.apply(1).asNumber()));
+			case POWER -> numeric(Math.pow(args.apply(0).asNumber(), args.apply(1).asNumber()));
+			case SQRT -> numeric(Math.sqrt(args.apply(0).asNumber()));
+			case SIN -> numeric(Math.sin(Math.toRadians(args.apply(0).asNumber())));
+			case COS -> numeric(Math.cos(Math.toRadians(args.apply(0).asNumber())));
+			case TAN -> numeric(Math.tan(Math.toRadians(args.apply(0).asNumber())));
+			case EQUALS -> bool(args.apply(0).equivalent(args.apply(1)));
+			case NOT_EQUALS -> bool(!args.apply(0).equivalent(args.apply(1)));
+			case LESS_EQUAL -> bool(compare(args.apply(0), args.apply(1)) <= 0);
+			case GREATER_EQUAL -> bool(compare(args.apply(0), args.apply(1)) >= 0);
+			case TEXT_EQUALS -> bool(args.apply(0).asText().equals(args.apply(1).asText()));
+			case LESS -> bool(compare(args.apply(0), args.apply(1)) < 0);
+			case GREATER -> bool(compare(args.apply(0), args.apply(1)) > 0);
+			case AND -> bool(args.apply(0).asBoolean() && args.apply(1).asBoolean());
+			case OR -> bool(args.apply(0).asBoolean() || args.apply(1).asBoolean());
+			case XOR -> bool(args.apply(0).asBoolean() ^ args.apply(1).asBoolean());
+			case NOT -> bool(!args.apply(0).asBoolean());
+			case JOIN -> ComputerValue.join(List.of(args.apply(0), args.apply(1)), Missing.INSTANCE);
+			case LENGTH -> {
+				String text = args.apply(0).asText();
+				yield numeric(text.codePointCount(0, text.length()));
+			}
+			case CONTAINS -> bool(
+				args.apply(0).asText().toLowerCase(Locale.ROOT).contains(args.apply(1).asText().toLowerCase(Locale.ROOT)));
+			case PARSE_NUMBER -> numeric(Scalar.extractNumber(args.apply(0).asText()));
+			case SUBSTRING -> {
+				String text = args.apply(0).asText();
+				int length = text.codePointCount(0, text.length());
+				int first = Math.clamp(Math.round(args.apply(1).asNumber()), 1, length + 1) - 1;
+				int count = Math.clamp(Math.round(args.apply(2).asNumber()), 0, length - first);
+				int start = text.offsetByCodePoints(0, first);
+				yield new Scalar(text.substring(start, text.offsetByCodePoints(start, count)));
+			}
+			case REPLACE_TEXT -> {
+				String text = args.apply(0).asText();
+				String target = args.apply(1).asText();
+				yield new Scalar(target.isEmpty() ? text : text.replace(target, args.apply(2).asText()));
+			}
+			case FORMAT_NUMBER -> {
+				double value = args.apply(0).asNumber();
+				int decimals = Math.clamp(Math.round(args.apply(1).asNumber()), 0, 8);
+				yield new Scalar(String.format(Locale.ROOT, "%." + decimals + "f", value));
+			}
+			case PROGRESS_BAR -> {
+				double value = args.apply(0).asNumber();
+				double total = args.apply(1).asNumber();
+				int width = Math.clamp(Math.round(args.apply(2).asNumber()), 1, 32);
+				int filled = total <= 0 ? 0 : Math.clamp(Math.round(value / total * width), 0, width);
+				yield new Scalar("█".repeat(filled) + "░".repeat(width - filled));
+			}
+			case TO_TEXT -> args.apply(0).toText();
+			case TO_NUMBER -> numeric(args.apply(0).asNumber());
+			case TO_BOOLEAN -> bool(args.apply(0).asBoolean());
+			default -> throw new IllegalStateException("Expected a pure computer operation: " + op);
 		};
 	}
 
@@ -1000,7 +1053,7 @@ public final class ComputerRuntime {
 	}
 
 	private int duration(Block block, int slot, ComputerIO io) {
-		return block.op().timeUnit().duration(number(block, slot, io), MAX_WAIT_TICKS);
+		return block.definition().timeUnit().duration(number(block, slot, io), MAX_WAIT_TICKS);
 	}
 
 	private static double lerp(double a, double b, double share) {
@@ -1197,19 +1250,20 @@ public final class ComputerRuntime {
 	}
 
 	public enum Status {
-		READY, RUNNING, FINISHED, STOPPED, EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, STACK_LIMIT, COLLECTION_LIMIT;
+		READY, RUNNING, FINISHED, STOPPED, EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, MISSING_BLOCK, DEFINITION_CHANGED, STACK_LIMIT, COLLECTION_LIMIT;
 
 		public boolean isError() {
 			return switch (this) {
 				case READY, RUNNING, FINISHED, STOPPED -> false;
-				case EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, STACK_LIMIT, COLLECTION_LIMIT -> true;
+				case EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, MISSING_BLOCK, DEFINITION_CHANGED, STACK_LIMIT, COLLECTION_LIMIT -> true;
 			};
 		}
 	}
 
 	public enum Problem {
 		INPUT_PORT, OUTPUT_LINE, SIGNAL_STRENGTH, DURATION, FREQUENCY, ITEM, QUANTITY, ADDRESS, ORDER_ITEMS,
-		DIVIDE_BY_ZERO, MOD_BY_ZERO, MATH_DOMAIN, NUMERIC_OVERFLOW, STOCK_NETWORK, WIRELESS_NAME_LIMIT, STOCK_NAME_LIMIT, LOOP_SCOPE, ITERATION_SCOPE, EXPECTED_COLLECTION
+		DIVIDE_BY_ZERO, MOD_BY_ZERO, MATH_DOMAIN, NUMERIC_OVERFLOW, STOCK_NETWORK, WIRELESS_NAME_LIMIT, STOCK_NAME_LIMIT, LOOP_SCOPE, ITERATION_SCOPE, EXPECTED_COLLECTION,
+		EXPRESSION_LIMIT, EXTENSION
 	}
 
 	public record Diagnostic(Problem problem, int blockIndex) {

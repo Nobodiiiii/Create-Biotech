@@ -1,0 +1,15 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.category.text"
+  },
+  "short_name": {
+    "translate": "create_biotech.biocomputing.scratch.category.text.short"
+  },
+  "icon": "minecraft:writable_book",
+  "color": "#5E7D6D",
+  "order": 400,
+  "literals": [
+    "text",
+    "item"
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.category.collections"
+  },
+  "short_name": {
+    "translate": "create_biotech.biocomputing.scratch.category.collections.short"
+  },
+  "icon": "minecraft:chest",
+  "color": "#5E7D6D",
+  "order": 500,
+  "sections": [
+    {
+      "id": "lists",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.lists"
+      },
+      "order": 100
+    },
+    {
+      "id": "maps",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.maps"
+      },
+      "order": 200
+    }
+  ]
+}

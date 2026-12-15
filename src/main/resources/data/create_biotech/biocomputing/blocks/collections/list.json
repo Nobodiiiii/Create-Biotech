@@ -1,0 +1,29 @@
+{
+  "category": "create_biotech:collections",
+  "library": "create_biotech:core",
+  "order": 10,
+  "section": "lists",
+  "also_in": [
+    {
+      "category": "create_biotech:data",
+      "order": -20
+    }
+  ],
+  "color": "#666666",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.list"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.list"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:list",
+  "result": "list",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "text",
+      "hint": "any"
+    }
+  ]
+}

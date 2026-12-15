@@ -1,0 +1,20 @@
+{
+  "category": "create_biotech:display",
+  "library": "create_biotech:logistics",
+  "order": 40,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.display_item_list"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.display_item_list"
+  },
+  "shape": "command",
+  "operation": "create_biotech:display_item_list",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "text",
+      "socket": "order_items"
+    }
+  ]
+}

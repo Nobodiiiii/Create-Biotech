@@ -1,0 +1,21 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:math",
+  "order": 120,
+  "section": "math",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.sqrt"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.sqrt"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:sqrt",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number"
+    }
+  ]
+}

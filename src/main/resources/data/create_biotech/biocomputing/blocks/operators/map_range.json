@@ -1,0 +1,41 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:math",
+  "order": 100,
+  "section": "math",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.map_range"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.map_range"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:map_range",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number"
+    },
+    {
+      "id": "from_min",
+      "type": "number",
+      "default": 0
+    },
+    {
+      "id": "from_max",
+      "type": "number",
+      "default": 100
+    },
+    {
+      "id": "to_min",
+      "type": "number",
+      "default": 0
+    },
+    {
+      "id": "to_max",
+      "type": "number",
+      "default": 15
+    }
+  ]
+}

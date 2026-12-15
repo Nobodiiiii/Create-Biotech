@@ -1,0 +1,22 @@
+{
+  "category": "create_biotech:data",
+  "library": "create_biotech:collections",
+  "order": 120,
+  "compact": true,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.to_map"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.to_map"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:to_map",
+  "result": "map",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "text",
+      "hint": "any"
+    }
+  ]
+}

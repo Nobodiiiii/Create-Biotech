@@ -25,6 +25,8 @@ public final class BiotechKubeJSPlugin implements KubeJSPlugin {
 			GAMEPLAY.put(kind, GAMEPLAY_GROUP.server(name, () -> Gameplay.class).supportsTarget(EventTargetType.ID).hasResult());
 		}
 	}
+	public static final EventGroup COMPUTER_GROUP = EventGroup.of("BiocomputerEvents");
+	public static final EventHandler COMPUTER_DEFINITIONS = COMPUTER_GROUP.server("definitions", () -> ComputerDefinitions.class);
 	public static final EventGroup GROUP = EventGroup.of("BionicTraitEvents");
 	public static final EventGroup STATS_GROUP = EventGroup.of("BionicStatEvents");
 	public static final EventHandler FORMULAS = STATS_GROUP.server("formulas", () -> Formulas.class);
@@ -33,7 +35,12 @@ public final class BiotechKubeJSPlugin implements KubeJSPlugin {
 	public static final TargetedEventHandler<ResourceLocation> MELEE = GROUP.server("melee", () -> Melee.class).supportsTarget(EventTargetType.ID);
 	public static final TargetedEventHandler<ResourceLocation> HURT = GROUP.server("hurt", () -> Hurt.class).supportsTarget(EventTargetType.ID).hasResult();
 
-	@Override public void registerEvents(EventGroupRegistry registry) { registry.register(GROUP); registry.register(STATS_GROUP); registry.register(GAMEPLAY_GROUP); }
+	@Override public void registerEvents(EventGroupRegistry registry) {
+		registry.register(GROUP);
+		registry.register(STATS_GROUP);
+		registry.register(GAMEPLAY_GROUP);
+		registry.register(COMPUTER_GROUP);
+	}
 	@Override public void registerBindings(BindingRegistry bindings) {
 		bindings.add("BionicTraits", BionicTraitApi.class);
 		bindings.add("BionicGameplay", BionicGameplayApi.class);
@@ -48,6 +55,7 @@ public final class BiotechKubeJSPlugin implements KubeJSPlugin {
 	@Override public void generateData(KubeDataGenerator generator) {
 		if (DEFINITIONS.hasListeners()) DEFINITIONS.post(new Definitions(generator));
 		if (FORMULAS.hasListeners()) FORMULAS.post(new Formulas(generator));
+		if (COMPUTER_DEFINITIONS.hasListeners()) COMPUTER_DEFINITIONS.post(new ComputerDefinitions(generator));
 	}
 	private static void gameplay(BionicGameplayEvent event) {
 		var handler = GAMEPLAY.get(event.getKind());
@@ -72,6 +80,24 @@ public final class BiotechKubeJSPlugin implements KubeJSPlugin {
 		public net.minecraft.world.InteractionResult getResult() { return event.getResult(); }
 		public void setResult(net.minecraft.world.InteractionResult result) { event.setResult(result); }
 	}
+	public static final class ComputerDefinitions implements KubeEvent {
+		private final KubeDataGenerator generator;
+		private final java.util.Set<ResourceLocation> written = new java.util.HashSet<>();
+
+		ComputerDefinitions(KubeDataGenerator generator) { this.generator = generator; }
+
+		public void category(ResourceLocation id, JsonObject definition) { write("categories", id, definition); }
+		public void library(ResourceLocation id, JsonObject definition) { write("libraries", id, definition); }
+		public void block(ResourceLocation id, JsonObject definition) { write("blocks", id, definition); }
+
+		private void write(String directory, ResourceLocation id, JsonObject definition) {
+			var path = id.withPath("biocomputing/" + directory + "/" + id.getPath() + ".json");
+			if (!written.add(path))
+				throw new IllegalArgumentException("Duplicate scripted computer resource: " + path);
+			generator.json(path, definition.deepCopy());
+		}
+	}
+
 	public static final class Formulas implements KubeEvent {
 		private final KubeDataGenerator generator;
 		private final java.util.Set<String> written = new java.util.HashSet<>();

@@ -1,0 +1,23 @@
+{
+  "category": "create_biotech:text",
+  "library": "create_biotech:text",
+  "order": 60,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.contains"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.contains"
+  },
+  "shape": "boolean",
+  "operation": "create_biotech:contains",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "text"
+    },
+    {
+      "id": "arg2",
+      "type": "text"
+    }
+  ]
+}

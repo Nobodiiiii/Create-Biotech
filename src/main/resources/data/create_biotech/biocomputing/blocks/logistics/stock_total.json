@@ -1,0 +1,37 @@
+{
+  "category": "create_biotech:logistics",
+  "library": "create_biotech:logistics",
+  "order": 50,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.stock_total"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.stock_total"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:stock_total",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "channel_name",
+      "socket": "stock_network"
+    }
+  ],
+  "modes": [
+    {
+      "id": "stock_total",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.stock_total"
+      },
+      "operation": "create_biotech:stock_total"
+    },
+    {
+      "id": "stock_types",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.stock_types"
+      },
+      "operation": "create_biotech:stock_types"
+    }
+  ]
+}

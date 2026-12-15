@@ -1,0 +1,20 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:core",
+  "order": 40,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.if"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.if"
+  },
+  "shape": "command",
+  "operation": "create_biotech:if",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "boolean",
+      "socket": "condition"
+    }
+  ]
+}

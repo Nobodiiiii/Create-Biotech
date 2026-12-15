@@ -1,0 +1,43 @@
+{
+  "category": "create_biotech:redstone",
+  "library": "create_biotech:signal",
+  "order": 30,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.when_signal_changed"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.when_signal_changed"
+  },
+  "shape": "command",
+  "operation": "create_biotech:when_signal_changed",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "channel_name",
+      "socket": "redstone_channel"
+    }
+  ],
+  "modes": [
+    {
+      "id": "when_signal_changed",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.when_signal_changed"
+      },
+      "operation": "create_biotech:when_signal_changed"
+    },
+    {
+      "id": "when_signal_rises",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.when_signal_rises"
+      },
+      "operation": "create_biotech:when_signal_rises"
+    },
+    {
+      "id": "when_signal_falls",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.when_signal_falls"
+      },
+      "operation": "create_biotech:when_signal_falls"
+    }
+  ]
+}

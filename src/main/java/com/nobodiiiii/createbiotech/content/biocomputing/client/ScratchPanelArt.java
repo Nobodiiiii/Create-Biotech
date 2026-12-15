@@ -1,5 +1,8 @@
 package com.nobodiiiii.createbiotech.content.biocomputing.client;
 
+import java.util.function.DoubleConsumer;
+import java.util.function.IntConsumer;
+
 import org.jetbrains.annotations.Nullable;
 
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -86,14 +89,52 @@ final class ScratchPanelArt {
 		fill(graphics, area.inflate(-1), color);
 	}
 
-	static void scrollBar(GuiGraphics graphics, int x, int y, int visible, int total, int scroll) {
-		if (visible <= 0 || total <= visible)
-			return;
-		int thumb = Math.min(visible, Math.max(6, visible * visible / total));
-		int offset = (visible - thumb) * scroll / (total - visible);
-		recess(graphics, new Rect(x, y, 5, visible), 0xff362d24, 0xff594a3b);
-		graphics.fill(x + 1, y + offset, x + 4, y + offset + thumb, 0xff9a8265);
-		graphics.fill(x + 1, y + offset, x + 4, y + offset + 1, 0xffc0a689);
+	/** Track geometry is in local pixels. The list position can be in rows or pixels. */
+	record Scrollbar(int x, int y, int height, int visible, int total, int position) {
+		static final int WIDTH = 5;
+
+		Scrollbar {
+			position = Math.clamp(position, 0, Math.max(0, total - visible));
+		}
+
+		int limit() { return Math.max(0, total - visible); }
+
+		private int thumbHeight() {
+			return Math.min(height - 1, Math.max(6, (int) ((long) height * visible / total)));
+		}
+
+		private int thumbTop() {
+			return y + (int) Math.round((height - thumbHeight()) * (double) position / limit());
+		}
+
+		private boolean contains(double mouseX, double mouseY) {
+			return height > 1 && limit() > 0 && mouseX >= x && mouseX < x + WIDTH && mouseY >= y && mouseY < y + height;
+		}
+
+		void render(GuiGraphics graphics, double mouseX, double mouseY) {
+			if (height <= 1 || limit() == 0)
+				return;
+			int top = thumbTop();
+			boolean hovered = contains(mouseX, mouseY);
+			recess(graphics, new Rect(x, y, WIDTH, height), 0xff362d24, 0xff594a3b);
+			graphics.fill(x + 1, top, x + WIDTH - 1, top + thumbHeight(), hovered ? 0xffc0a689 : 0xff9a8265);
+			graphics.fill(x + 1, top, x + WIDTH - 1, top + 1, hovered ? 0xffe0cc9f : 0xffc0a689);
+		}
+
+		@Nullable
+		DoubleConsumer startDrag(double mouseX, double mouseY, IntConsumer setPosition) {
+			if (!contains(mouseX, mouseY))
+				return null;
+			double unitsPerPixel = limit() / (double) (height - thumbHeight());
+			boolean onThumb = mouseY >= thumbTop() && mouseY < thumbTop() + thumbHeight();
+			// Anchor to the exact list position so grabbing a rounded thumb cannot move the list.
+			double start = onThumb ? position : (mouseY - y - thumbHeight() / 2.0) * unitsPerPixel;
+			DoubleConsumer drag = currentY -> setPosition.accept(
+				Math.clamp(Math.round(start + (currentY - mouseY) * unitsPerPixel), 0, limit()));
+			if (!onThumb)
+				drag.accept(mouseY);
+			return drag;
+		}
 	}
 
 	static void fill(GuiGraphics graphics, Rect area, int color) {

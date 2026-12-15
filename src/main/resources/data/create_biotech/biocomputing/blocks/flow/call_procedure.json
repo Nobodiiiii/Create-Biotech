@@ -1,0 +1,19 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:timing",
+  "order": 190,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.call_procedure"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.call_procedure"
+  },
+  "shape": "command",
+  "operation": "create_biotech:call_procedure",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "text"
+    }
+  ]
+}

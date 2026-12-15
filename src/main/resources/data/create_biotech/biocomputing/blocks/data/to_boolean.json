@@ -1,0 +1,21 @@
+{
+  "category": "create_biotech:data",
+  "library": "create_biotech:core",
+  "order": 80,
+  "compact": true,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.to_boolean"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.to_boolean"
+  },
+  "shape": "boolean",
+  "operation": "create_biotech:to_boolean",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "text",
+      "hint": "any"
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "category": "create_biotech:redstone",
+  "library": "create_biotech:core",
+  "order": 70,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.send_redstone"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.send_redstone"
+  },
+  "shape": "command",
+  "operation": "create_biotech:send_redstone",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "channel_name",
+      "socket": "redstone_channel"
+    },
+    {
+      "id": "arg2",
+      "type": "boolean",
+      "socket": "condition"
+    }
+  ]
+}

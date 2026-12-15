@@ -1,0 +1,27 @@
+{
+  "category": "create_biotech:collections",
+  "library": "create_biotech:collections",
+  "order": 70,
+  "section": "lists",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.list_join"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.list_join"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:list_join",
+  "result": "text",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "text",
+      "socket": "list_reference"
+    },
+    {
+      "id": "arg2",
+      "type": "text",
+      "default": ","
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:core",
+  "order": 140,
+  "section": "logic",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.equals"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.equals"
+  },
+  "shape": "boolean",
+  "operation": "create_biotech:equals",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "number",
+      "hint": "any"
+    },
+    {
+      "id": "arg2",
+      "type": "number",
+      "hint": "any"
+    }
+  ],
+  "modes": [
+    {
+      "id": "equals",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.equals"
+      },
+      "operation": "create_biotech:equals"
+    },
+    {
+      "id": "not_equals",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.not_equals"
+      },
+      "operation": "create_biotech:not_equals"
+    },
+    {
+      "id": "less",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.less"
+      },
+      "operation": "create_biotech:less"
+    },
+    {
+      "id": "less_equal",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.less_equal"
+      },
+      "operation": "create_biotech:less_equal"
+    },
+    {
+      "id": "greater",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.greater"
+      },
+      "operation": "create_biotech:greater"
+    },
+    {
+      "id": "greater_equal",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.greater_equal"
+      },
+      "operation": "create_biotech:greater_equal"
+    }
+  ]
+}

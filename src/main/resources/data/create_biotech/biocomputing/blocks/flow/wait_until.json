@@ -1,0 +1,20 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:timing",
+  "order": 20,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.wait_until"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.wait_until"
+  },
+  "shape": "command",
+  "operation": "create_biotech:wait_until",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "boolean",
+      "socket": "condition"
+    }
+  ]
+}

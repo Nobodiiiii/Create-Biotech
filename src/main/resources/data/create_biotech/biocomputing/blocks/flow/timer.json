@@ -1,0 +1,34 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:timing",
+  "order": 160,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.timer"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.timer"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:timer",
+  "result": "number",
+  "modes": [
+    {
+      "id": "seconds",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.unit.seconds"
+      },
+      "parameters": {
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "ticks",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.unit.ticks"
+      },
+      "parameters": {
+        "unit": "ticks"
+      }
+    }
+  ]
+}

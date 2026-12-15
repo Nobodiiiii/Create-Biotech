@@ -1,0 +1,10 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.library.collections"
+  },
+  "order": 500,
+  "providers": [
+    "minecraft:librarian",
+    "minecraft:cartographer"
+  ]
+}

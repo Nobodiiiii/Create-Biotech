@@ -1,0 +1,36 @@
+{
+  "category": "create_biotech:redstone",
+  "library": "create_biotech:signal",
+  "order": 60,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.rising_edge"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.rising_edge"
+  },
+  "shape": "boolean",
+  "operation": "create_biotech:rising_edge",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "channel_name",
+      "socket": "redstone_channel"
+    }
+  ],
+  "modes": [
+    {
+      "id": "rising_edge",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.rising_edge"
+      },
+      "operation": "create_biotech:rising_edge"
+    },
+    {
+      "id": "falling_edge",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.falling_edge"
+      },
+      "operation": "create_biotech:falling_edge"
+    }
+  ]
+}

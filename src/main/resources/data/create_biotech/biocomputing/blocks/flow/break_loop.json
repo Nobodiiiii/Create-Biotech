@@ -1,0 +1,13 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:core",
+  "order": 130,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.break_loop"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.break_loop"
+  },
+  "shape": "command",
+  "operation": "create_biotech:break_loop"
+}

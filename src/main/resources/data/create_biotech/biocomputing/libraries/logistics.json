@@ -1,0 +1,12 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.library.logistics"
+  },
+  "order": 800,
+  "providers": [
+    "minecraft:butcher",
+    "minecraft:leatherworker",
+    "minecraft:mason",
+    "minecraft:fletcher"
+  ]
+}

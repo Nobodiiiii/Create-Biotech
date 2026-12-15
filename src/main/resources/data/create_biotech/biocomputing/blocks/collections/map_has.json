@@ -1,0 +1,26 @@
+{
+  "category": "create_biotech:collections",
+  "library": "create_biotech:core",
+  "order": 100,
+  "section": "maps",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.map_has"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.map_has"
+  },
+  "shape": "boolean",
+  "operation": "create_biotech:map_has",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "text",
+      "socket": "map_reference"
+    },
+    {
+      "id": "arg2",
+      "type": "text",
+      "hint": "any"
+    }
+  ]
+}

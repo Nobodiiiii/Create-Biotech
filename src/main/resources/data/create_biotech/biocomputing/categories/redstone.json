@@ -1,0 +1,11 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.category.redstone"
+  },
+  "short_name": {
+    "translate": "create_biotech.biocomputing.scratch.category.redstone.short"
+  },
+  "icon": "minecraft:redstone",
+  "color": "#A55F57",
+  "order": 600
+}

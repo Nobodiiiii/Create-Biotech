@@ -1,6 +1,7 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 
@@ -18,10 +19,11 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Variabl
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 
-public record ComputerProgramPacket(int menuId, Action action, long expectedRevision, Optional<ComputerProgram> program) {
+public record ComputerProgramPacket(int menuId, Action action, long expectedRevision, long catalogRevision, Optional<ComputerProgram> program) {
 	public enum Action { SAVE, RUN, STOP }
 	public enum EditResult { SYNC, ACCEPTED, CONFLICT, REJECTED, LIBRARY_LOCKED, INCOMPLETE, STOCK_LINK_REQUIRED }
 
@@ -30,7 +32,8 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			buffer.readVarInt(),
 			buffer.readEnum(Action.class),
 			buffer.readVarLong(),
-			buffer.readBoolean() ? Optional.of(ComputerProgramWire.read(buffer)) : Optional.empty()
+			buffer.readVarLong(),
+			buffer.readBoolean() ? Optional.of(ComputerProgramWire.read(buffer, ComputerCatalog.server())) : Optional.empty()
 		);
 	}
 
@@ -38,28 +41,48 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 		buffer.writeVarInt(menuId);
 		buffer.writeEnum(action);
 		buffer.writeVarLong(expectedRevision);
+		buffer.writeVarLong(catalogRevision);
 		buffer.writeBoolean(program.isPresent());
 		program.ifPresent(value -> ComputerProgramWire.write(buffer, value));
 	}
 
 	public void handle(ServerPlayer player) {
 		if (player.containerMenu instanceof ComputerProgramMenu menu && menu.containerId == menuId)
-			menu.apply(player, action, expectedRevision, program);
+			menu.apply(player, action, expectedRevision, catalogRevision, program);
 	}
 
-	public record ProgramState(long revision, ComputerProgram saved, @Nullable ComputerProgram execution, ComputerLibrary.LibrarySet libraries) {
+	public record ProgramState(long revision, long catalogRevision, ComputerProgram saved,
+		@Nullable ComputerProgram execution, ComputerLibrary.LibrarySet libraries) {
 		ProgramState(RegistryFriendlyByteBuf buffer) {
-			this(buffer.readVarLong(), ComputerProgramWire.read(buffer),
-				buffer.readBoolean() ? ComputerProgramWire.read(buffer) : null, new ComputerLibrary.LibrarySet(buffer.readVarInt()));
+			this(buffer.readVarLong(), buffer.readVarLong(), ComputerProgramWire.read(buffer, ComputerCatalog.client()),
+				buffer.readBoolean() ? ComputerProgramWire.read(buffer, ComputerCatalog.client()) : null, readLibraries(buffer));
+		}
+
+		private static ComputerLibrary.LibrarySet readLibraries(RegistryFriendlyByteBuf buffer) {
+			boolean all = buffer.readBoolean();
+			int size = ComputerProgramWire.readCount(buffer, ComputerCatalogLoader.MAX_LIBRARIES);
+			var ids = new HashSet<ResourceLocation>();
+			for (int i = 0; i < size; i++)
+				ids.add(ComputerCatalogLoader.resource(buffer.readUtf(ComputerBlockDefinition.MAX_ID)));
+			return new ComputerLibrary.LibrarySet(all, ids);
+		}
+
+		ProgramState rebind(ComputerCatalog catalog) {
+			return new ProgramState(revision, catalogRevision, saved.rebind(catalog),
+				execution == null ? null : execution.rebind(catalog), libraries);
 		}
 
 		void write(RegistryFriendlyByteBuf buffer) {
 			buffer.writeVarLong(revision);
+			buffer.writeVarLong(catalogRevision);
 			ComputerProgramWire.write(buffer, saved);
 			buffer.writeBoolean(execution != null);
 			if (execution != null)
 				ComputerProgramWire.write(buffer, execution);
-			buffer.writeVarInt(libraries.mask());
+			buffer.writeBoolean(libraries.all());
+			buffer.writeVarInt(libraries.ids().size());
+			for (var id : libraries.ids())
+				buffer.writeUtf(id.toString(), ComputerBlockDefinition.MAX_ID);
 		}
 	}
 
@@ -76,7 +99,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 
 		public void handle(Player player) {
 			if (player.containerMenu instanceof ComputerProgramMenu menu && menu.containerId == menuId)
-				menu.receive(this);
+				menu.receive(new ProgramUpdate(menuId, result, state.rebind(ComputerCatalog.client())));
 		}
 	}
 

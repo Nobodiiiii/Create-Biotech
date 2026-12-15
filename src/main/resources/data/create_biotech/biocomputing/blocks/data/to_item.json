@@ -1,0 +1,22 @@
+{
+  "category": "create_biotech:data",
+  "library": "create_biotech:core",
+  "order": 90,
+  "compact": true,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.to_item"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.to_item"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:to_item",
+  "result": "item",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "text",
+      "hint": "any"
+    }
+  ]
+}

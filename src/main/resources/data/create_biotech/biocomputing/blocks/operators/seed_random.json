@@ -1,0 +1,20 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:randomness",
+  "order": 230,
+  "section": "random",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.seed_random"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.seed_random"
+  },
+  "shape": "command",
+  "operation": "create_biotech:seed_random",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number"
+    }
+  ]
+}

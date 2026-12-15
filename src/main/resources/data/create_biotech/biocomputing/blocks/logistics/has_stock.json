@@ -1,0 +1,30 @@
+{
+  "category": "create_biotech:logistics",
+  "library": "create_biotech:logistics",
+  "order": 20,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.has_stock"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.has_stock"
+  },
+  "shape": "boolean",
+  "operation": "create_biotech:has_stock",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "text",
+      "socket": "stock_items"
+    },
+    {
+      "id": "arg2",
+      "type": "number",
+      "default": 1
+    },
+    {
+      "id": "arg3",
+      "type": "channel_name",
+      "socket": "stock_network"
+    }
+  ]
+}

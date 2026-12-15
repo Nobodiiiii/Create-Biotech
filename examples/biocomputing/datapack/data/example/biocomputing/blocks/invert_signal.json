@@ -1,0 +1,33 @@
+{
+  "category": "example:engineering",
+  "section": "signals",
+  "order": 10,
+  "also_in": [
+    {
+      "category": "create_biotech:redstone",
+      "order": 1000
+    }
+  ],
+  "library": "example:engineering",
+  "name": "反转信号",
+  "label": "反转信号 {1}",
+  "shape": "reporter",
+  "result": "number",
+  "operation": "create_biotech:expression",
+  "inputs": [
+    {
+      "id": "strength",
+      "type": "number",
+      "default": 1
+    }
+  ],
+  "expression": {
+    "op": "create_biotech:subtract",
+    "args": [
+      15,
+      {
+        "input": "strength"
+      }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "category": "create_biotech:text",
+  "library": "create_biotech:text",
+  "order": 80,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.replace_text"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.replace_text"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:replace_text",
+  "result": "text",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "text"
+    },
+    {
+      "id": "arg2",
+      "type": "text"
+    },
+    {
+      "id": "arg3",
+      "type": "text"
+    }
+  ]
+}

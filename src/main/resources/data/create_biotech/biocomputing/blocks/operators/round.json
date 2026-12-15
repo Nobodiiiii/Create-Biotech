@@ -1,0 +1,44 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:math",
+  "order": 60,
+  "section": "math",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.round"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.round"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:round",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number"
+    }
+  ],
+  "modes": [
+    {
+      "id": "round",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.round"
+      },
+      "operation": "create_biotech:round"
+    },
+    {
+      "id": "floor",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.floor"
+      },
+      "operation": "create_biotech:floor"
+    },
+    {
+      "id": "ceil",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.ceil"
+      },
+      "operation": "create_biotech:ceil"
+    }
+  ]
+}

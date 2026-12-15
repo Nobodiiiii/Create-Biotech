@@ -1,0 +1,25 @@
+{
+  "category": "create_biotech:logistics",
+  "library": "create_biotech:logistics",
+  "order": 10,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.set_stock_frequency"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.set_stock_frequency"
+  },
+  "shape": "command",
+  "operation": "create_biotech:set_stock_frequency",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "text",
+      "socket": "channel_label"
+    },
+    {
+      "id": "arg2",
+      "type": "stock_link",
+      "socket": "stock_link"
+    }
+  ]
+}

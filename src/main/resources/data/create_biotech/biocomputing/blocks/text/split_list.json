@@ -1,0 +1,25 @@
+{
+  "category": "create_biotech:text",
+  "library": "create_biotech:collections",
+  "order": 90,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.split_list"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.split_list"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:split_list",
+  "result": "list",
+  "inputs": [
+    {
+      "id": "arg1",
+      "type": "text"
+    },
+    {
+      "id": "arg2",
+      "type": "text",
+      "default": ","
+    }
+  ]
+}
