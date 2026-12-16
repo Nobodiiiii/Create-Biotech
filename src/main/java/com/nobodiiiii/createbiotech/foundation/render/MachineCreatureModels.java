@@ -23,7 +23,6 @@ import net.minecraft.world.inventory.InventoryMenu;
 public final class MachineCreatureModels {
 
 	private static final ModelSpec SPIDER = MachineCreatureModelData.spider();
-	private static final ModelSpec SPIDER_EYES = SPIDER.withModelId(CreateBiotech.asResource("spider_eyes"));
 	private static final ModelSpec SQUID = MachineCreatureModelData.squid();
 	private static final ModelSpec FROG = MachineCreatureModelData.frog();
 	private static final ModelSpec FROG_CASING = FROG.withModelId(CreateBiotech.asResource("frog_casing"));
@@ -40,7 +39,7 @@ public final class MachineCreatureModels {
 	private static final ModelSpec CREEPER_POWER = MachineCreatureModelData.creeperPower();
 	private static final ModelSpec BOOK = MachineCreatureModelData.book();
 
-	private static final List<ModelSpec> ALL = List.of(SPIDER, SPIDER_EYES, SQUID, FROG, FROG_CASING, EVOKER,
+	private static final List<ModelSpec> ALL = List.of(SPIDER, SQUID, FROG, FROG_CASING, EVOKER,
 		ALLAY, ALLAY_HAT, CHICKEN, SALMON, SHULKER, SLIME_INNER, SLIME_OUTER, MAGMA_CUBE, CREEPER,
 		CREEPER_POWER, BOOK);
 
@@ -48,10 +47,6 @@ public final class MachineCreatureModels {
 
 	public static MachineCreatureModel spider() {
 		return new MachineCreatureModel(SPIDER);
-	}
-
-	public static MachineCreatureModel spiderEyes() {
-		return new MachineCreatureModel(SPIDER_EYES);
 	}
 
 	public static MachineCreatureModel squid() {

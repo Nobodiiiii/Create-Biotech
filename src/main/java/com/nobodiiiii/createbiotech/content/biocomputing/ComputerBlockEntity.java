@@ -53,8 +53,10 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	private static final String KEY_PROGRAM = "Program";
 	private static final String KEY_AUTO_RUN = "AutoRun";
+	private static final String KEY_FINISH_AT = "FinishAt";
 	private static final String KEY_RUNNING_PROGRAM = "RunningProgram";
 	private static final String KEY_COMPUTERS = "ComputerCount";
+	private static final String KEY_MERGE_ENABLED = "MergeEnabled";
 	private static final String KEY_RUNNING = "Running";
 	private static final String KEY_LEVER_RESULT = "LeverResult";
 	private static final String KEY_INPUT_PORTS = "InputPorts";
@@ -84,7 +86,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	@Nullable
 	private VillagerAppearance villagerAppearance;
 	final List<ComputerInputPort> inputPorts = new ArrayList<>(Collections.nCopies(ComputerIO.INPUT_PORTS, ComputerInputPort.EMPTY));
-	final List<Component> outputLines = new ArrayList<>();
+	final List<OutputLine> outputLines = new ArrayList<>();
 	private boolean showingOutputError;
 	private boolean pendingAutoStart;
 	private boolean displayDirty;
@@ -100,6 +102,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	final ComputerChannelNames.Bank wirelessNames = new ComputerChannelNames.Bank(Channel.VALUES.length, this::markIoChanged);
 	final ComputerChannelNames.Bank stockNames = new ComputerChannelNames.Bank(ComputerIO.STOCK_NETWORK_SLOTS, this::markIoChanged);
 	@Nullable private ComputerNetwork network;
+	private boolean mergeEnabled;
 	private int computerCount = 1;
 	private int networkIndex;
 	private long lastExecutionTick = Long.MIN_VALUE;
@@ -112,6 +115,22 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	long programRevision() { return programRevision; }
 	@Nullable ComputerProgram executionProgram() {
 		return restartProgram != null ? restartProgram : runtime.executionProgram();
+	}
+
+	boolean mergeEnabled() { return mergeEnabled; }
+
+	boolean setMergeEnabled(ServerPlayer player, boolean enabled) {
+		if (mergeEnabled == enabled)
+			return true;
+		if (enabled && !ComputerNetwork.mayJoin(this, player))
+			return false;
+		leverUser = null;
+		invalidateNetwork();
+		mergeEnabled = enabled;
+		setChanged();
+		// Rebuild immediately so neighbours see the new membership before their next action.
+		network();
+		return true;
 	}
 
 	ComputerNetwork network() {
@@ -147,7 +166,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	}
 
 	public List<Component> outputLinesSnapshot() {
-		return List.copyOf(outputLines);
+		return outputLines.stream().map(OutputLine::text).toList();
 	}
 
 	ComputerLibrary.LibrarySet localLibraries(ComputerCatalog next) {
@@ -211,27 +230,38 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		return contentChanged;
 	}
 
+	// Keep the deadline with the text when a full display scrolls across machines.
+	record OutputLine(Component text, long holdUntil) {
+		static final OutputLine EMPTY = new OutputLine(CommonComponents.EMPTY, 0);
+
+		static OutputLine written(Component text, long now) {
+			return text.equals(CommonComponents.EMPTY) ? EMPTY : new OutputLine(text, now + ComputerIO.MIN_OUTPUT_TICKS);
+		}
+	}
+
+	long outputDeadline() {
+		long deadline = wireless.outputDeadline();
+		for (OutputLine line : outputLines)
+			deadline = Math.max(deadline, line.holdUntil());
+		return deadline;
+	}
+
 	void setOutputLine(int lineIndex, Component text) {
 		if (showingOutputError || lineIndex < 0 || lineIndex >= ComputerIO.OUTPUT_LINES)
 			return;
-		boolean changed = false;
-		while (outputLines.size() <= lineIndex) {
-			outputLines.add(CommonComponents.EMPTY);
-			changed = true;
-		}
-		if (!text.equals(outputLines.get(lineIndex))) {
-			outputLines.set(lineIndex, text);
-			changed = true;
-		}
-		if (changed)
+		boolean added = lineIndex >= outputLines.size();
+		while (outputLines.size() <= lineIndex)
+			outputLines.add(OutputLine.EMPTY);
+		OutputLine previous = outputLines.set(lineIndex, OutputLine.written(text, currentGameTick()));
+		if (added || !text.equals(previous.text()))
 			markOutputChanged();
 	}
 
-	Component scrollOutput(Component text) {
+	OutputLine scrollOutput(OutputLine line) {
 		while (outputLines.size() < ComputerIO.OUTPUT_LINES)
-			outputLines.add(CommonComponents.EMPTY);
-		Component displaced = outputLines.removeFirst();
-		outputLines.add(text);
+			outputLines.add(OutputLine.EMPTY);
+		OutputLine displaced = outputLines.removeFirst();
+		outputLines.add(line);
 		markOutputChanged();
 		return displaced;
 	}
@@ -322,24 +352,22 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		setChanged();
 	}
 
-	void stopExecution() {
+	void finishExecution(boolean success) {
 		leverUser = null;
-		leverResult = false;
+		leverResult = showingOutputError || success;
 		restartProgram = null;
 		pendingAutoStart = false;
-		runtime.stop();
-		if (wireless.resetOutputs())
-			markIoChanged();
+		releaseOutputs();
 		logistics.setOperator(null);
 		setChanged();
 		sendData();
 	}
 
-	void finishExecution(boolean success) {
-		leverResult = showingOutputError || success;
-		logistics.setOperator(null);
-		setChanged();
-		sendData();
+	void releaseOutputs() {
+		// Keep the diagnostic and red lever light available after clearing the physical outputs.
+		clearOutputLines();
+		if (wireless.resetOutputs())
+			markIoChanged();
 	}
 
 	void serverTick() {
@@ -362,14 +390,14 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 			rebound = runningSavedProgram ? program : previous.rebind(next);
 		var unavailable = rebound.firstUnavailableBlock(io.libraries());
 		if (!rebound.fits(io.blockLimit())) {
-			io.stop();
+			io.abort();
 		} else if (unavailable != null) {
-			io.stop();
+			io.abort();
 			runtime.showUnavailable(rebound, unavailable, io);
 		} else if (rebind && (rebound.hasEmptyInputs() || previous.indexBlocks().keySet().stream()
 			.anyMatch(block -> !next.sameExecution(block.definition())))) {
 			// Replaying startup commands could repeat an order, pulse or addon side effect.
-			io.stop();
+			io.abort();
 			runtime.showDefinitionChanged(rebound, io);
 		} else {
 			restartProgram = rebound;
@@ -387,9 +415,10 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 				io.resetDisplay();
 			runtime.start(restartProgram, io);
 		}
+		long previousDeadline = runtime.finishAt();
 		runtime.tick(io);
-		if (!runtime.isRunning())
-			restartProgram = null;
+		if (previousDeadline != runtime.finishAt())
+			setChanged();
 	}
 
 	@Override
@@ -397,7 +426,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		super.onLoad();
 		if (level instanceof ServerLevel serverLevel) {
 			invalidateNetwork();
-			ComputerNetwork.invalidateAround(serverLevel, worldPosition);
+			if (mergeEnabled)
+				ComputerNetwork.invalidateAround(serverLevel, worldPosition);
 		}
 	}
 
@@ -418,7 +448,11 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	void tickDisplayOutput() {
 		if (displayCooldown > 0)
 			displayCooldown--;
-		if (displayDirty && displayCooldown == 0) {
+		flushDisplayOutput();
+	}
+
+	void flushDisplayOutput() {
+		if (displayDirty && displayCooldown == 0 && level instanceof ServerLevel) {
 			displayDirty = false;
 			displayCooldown = DISPLAY_NOTIFY_COOLDOWN;
 			publishDisplayOutput(worldPosition);
@@ -503,11 +537,17 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		showingOutputError = true;
 		outputLines.clear();
 		outputLines.addAll(Collections.nCopies(ComputerIO.OUTPUT_LINES,
-			Component.translatable("create_biotech.biocomputing.scratch.output_error")));
+			new OutputLine(Component.translatable("create_biotech.biocomputing.scratch.output_error"), 0)));
 	}
 
 	void clearOutputInternal() {
+		if (showingOutputError)
+			leverResult = false;
 		showingOutputError = false;
+		clearOutputLines();
+	}
+
+	private void clearOutputLines() {
 		if (!outputLines.isEmpty()) {
 			outputLines.clear();
 			markOutputChanged();
@@ -516,6 +556,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	void markOutputChanged() {
 		displayDirty = true;
+		// Coalesce writes within the tick, but never shorten a new line's visible time.
+		displayCooldown = 0;
 		markIoChanged();
 	}
 
@@ -588,8 +630,11 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	@Override
 	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.saveAdditional(tag, registries);
+		tag.putBoolean(KEY_MERGE_ENABLED, mergeEnabled);
 		tag.put(KEY_PROGRAM, ComputerProgramNbt.write(program));
 		tag.putBoolean(KEY_AUTO_RUN, restartProgram != null);
+		if (runtime.finishAt() != 0)
+			tag.putLong(KEY_FINISH_AT, runtime.finishAt());
 		ComputerProgram execution = executionProgram();
 		if (execution != null && !execution.commands().equals(program.commands()))
 			tag.put(KEY_RUNNING_PROGRAM, ComputerProgramNbt.write(execution));
@@ -600,8 +645,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		tag.put(KEY_INPUT_PORTS, ports);
 
 		ListTag outputList = new ListTag();
-		for (Component line : outputLines)
-			outputList.add(StringTag.valueOf(Component.Serializer.toJson(line, registries)));
+		for (OutputLine line : outputLines)
+			outputList.add(StringTag.valueOf(Component.Serializer.toJson(line.text(), registries)));
 		tag.put(KEY_OUTPUT_COMPONENTS, outputList);
 		tag.putBoolean(KEY_OUTPUT_ERROR, showingOutputError);
 		tag.putBoolean(KEY_LEVER_RESULT, leverResult);
@@ -621,6 +666,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.loadAdditional(tag, registries);
 		invalidateNetwork();
+		mergeEnabled = tag.getBoolean(KEY_MERGE_ENABLED);
 		catalog = ComputerCatalog.server();
 		ComputerProgram savedProgram = tag.contains(KEY_PROGRAM, Tag.TAG_COMPOUND)
 			? ComputerProgramNbt.read(tag.getCompound(KEY_PROGRAM))
@@ -636,6 +682,11 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 			? savedRunningProgram : null;
 		pendingAutoStart = restartProgram != null;
 		runtime.loadError(savedRunningProgram, tag.getCompound(KEY_DIAGNOSTIC));
+		// A program in its final display interval must never replay its startup side effects.
+		if (restartProgram != null && tag.getLong(KEY_FINISH_AT) > 0) {
+			pendingAutoStart = false;
+			runtime.resumeFinishing(restartProgram, tag.getLong(KEY_FINISH_AT));
+		}
 
 		ListTag ports = tag.getList(KEY_INPUT_PORTS, Tag.TAG_COMPOUND);
 		for (int i = 0; i < inputPorts.size(); i++)
@@ -644,12 +695,12 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		outputLines.clear();
 		showingOutputError = tag.getBoolean(KEY_OUTPUT_ERROR);
 		leverResult = !pendingAutoStart && (tag.contains(KEY_LEVER_RESULT) ? tag.getBoolean(KEY_LEVER_RESULT) : showingOutputError);
-		if (showingOutputError) {
+		ListTag outputList = tag.getList(KEY_OUTPUT_COMPONENTS, Tag.TAG_STRING);
+		if (showingOutputError && !outputList.isEmpty()) {
 			fillErrorOutput();
 		} else {
-			ListTag outputList = tag.getList(KEY_OUTPUT_COMPONENTS, Tag.TAG_STRING);
 			for (int i = 0; i < Math.min(outputList.size(), ComputerIO.OUTPUT_LINES); i++)
-				outputLines.add(readOutputComponent(outputList.getString(i), registries));
+				outputLines.add(new OutputLine(readOutputComponent(outputList.getString(i), registries), 0));
 		}
 
 		wirelessNames.load(tag.getList("WirelessNames", Tag.TAG_STRING));

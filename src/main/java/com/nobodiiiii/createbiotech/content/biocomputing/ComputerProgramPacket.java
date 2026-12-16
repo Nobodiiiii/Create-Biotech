@@ -24,7 +24,11 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 
 public record ComputerProgramPacket(int menuId, Action action, long expectedRevision, long catalogRevision, Optional<ComputerProgram> program) {
-	public enum Action { SAVE, RUN, STOP }
+	public enum Action {
+		SAVE, RUN, STOP, ENABLE_MERGE, DISABLE_MERGE;
+
+		public boolean changesMerge() { return this == ENABLE_MERGE || this == DISABLE_MERGE; }
+	}
 	public enum EditResult { SYNC, ACCEPTED, CONFLICT, REJECTED, LIBRARY_LOCKED, INCOMPLETE, STOCK_LINK_REQUIRED, BLOCK_LIMIT }
 
 	public ComputerProgramPacket(RegistryFriendlyByteBuf buffer) {
@@ -52,13 +56,14 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 	}
 
 	public record ProgramState(long revision, long catalogRevision, ComputerProgram saved,
-		@Nullable ComputerProgram execution, ComputerLibrary.LibrarySet libraries, int computers, int index, boolean differentPrograms) {
+		@Nullable ComputerProgram execution, ComputerLibrary.LibrarySet libraries, int computers, int index,
+		boolean differentPrograms, boolean mergeEnabled) {
 		public int blockLimit() { return ComputerProgram.blockLimit(computers); }
 
 		ProgramState(RegistryFriendlyByteBuf buffer) {
 			this(buffer.readVarLong(), buffer.readVarLong(), ComputerProgramWire.read(buffer, ComputerCatalog.client()),
 				buffer.readBoolean() ? ComputerProgramWire.read(buffer, ComputerCatalog.client()) : null, readLibraries(buffer),
-				buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean());
+				buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean(), buffer.readBoolean());
 		}
 
 		private static ComputerLibrary.LibrarySet readLibraries(RegistryFriendlyByteBuf buffer) {
@@ -72,7 +77,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 
 		ProgramState rebind(ComputerCatalog catalog) {
 			return new ProgramState(revision, catalogRevision, saved.rebind(catalog),
-				execution == null ? null : execution.rebind(catalog), libraries, computers, index, differentPrograms);
+				execution == null ? null : execution.rebind(catalog), libraries, computers, index, differentPrograms, mergeEnabled);
 		}
 
 		void write(RegistryFriendlyByteBuf buffer) {
@@ -89,6 +94,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			buffer.writeVarInt(computers);
 			buffer.writeVarInt(index);
 			buffer.writeBoolean(differentPrograms);
+			buffer.writeBoolean(mergeEnabled);
 		}
 	}
 

@@ -17,6 +17,7 @@ public interface ComputerIO {
 	int STOCK_NETWORK_SLOTS = 4;
 	int INPUT_PORTS = 8;
 	int OUTPUT_LINES = 8;
+	int MIN_OUTPUT_TICKS = 20;
 
 	int computerCount();
 
@@ -38,10 +39,13 @@ public interface ComputerIO {
 
 	void clearOutput();
 
-	/** Replaces every display output with the error until the program restarts. */
+	/** Replaces ordinary output with an error for the rest of the execution. */
 	void showError();
 
 	void updateDisplay();
+
+	/** Earliest time to retire the current outputs together, after script execution has stopped. */
+	long outputDeadline();
 
 	boolean setStockFrequency(int slot, @Nullable UUID network);
 

@@ -64,7 +64,6 @@ GUI 中绘制方块实体时，真实世界支持 Flywheel 并不代表 GUI 内�
 
 - 苦力怕的闪电层使用 `RenderType.energySwirl(...)`，恢复原版的加法混合、双面绘制与每刻 `0.01` 的双轴 UV 滚动。JEI 与世界回退共用此路径；世界中开启 Flywheel 时，仅本体实例化，闪电层仍由方块实体渲染器绘制。
 - 苦力怕本体使用方块图集上的普通烘焙模型，膨胀时的闪白值通过物品渲染器的覆层参数传入。
-- 蜘蛛眼睛使用 `RenderType.eyes(...)` 的无光照加法混合层，由普通渲染路径绘制。仅把普通裁切实例的亮度设为最大值不能还原该效果。
 
 这些路径仍使用原来的标准方块模型几何体。`MachineCreatureModel.renderTextured(...)` 把方块图集 UV 还原成独立纹理的 `0..1` UV。滚动直接作用于独立纹理，避免 UV 越出图集中的精灵区域、采样到邻接贴图。
 
@@ -72,7 +71,6 @@ GUI 中绘制方块实体时，真实世界支持 Flywheel 并不代表 GUI 内�
 
 - `ref/1.21.1/Minecraft/net/minecraft/client/renderer/entity/layers/EnergySwirlLayer.java`
 - `ref/1.21.1/Minecraft/net/minecraft/client/renderer/entity/layers/CreeperPowerLayer.java`
-- `ref/1.21.1/Minecraft/net/minecraft/client/renderer/entity/layers/EyesLayer.java`
 - `ref/1.21.1/Minecraft/net/minecraft/client/renderer/RenderType.java`
 
 物品模型的绘制流程见 `ref/1.21.1/Minecraft/net/minecraft/client/renderer/entity/ItemRenderer.java`。项目使用的 NeoForge 21.1.234 开放了 `renderModelLists` 和 `renderQuadList`，后者会读取烘焙顶点的颜色。Create 的零件物品渲染也使用这个入口，见 `ref/1.21.1/Create/src/main/java/com/simibubi/create/foundation/item/render/PartialItemModelRenderer.java`。

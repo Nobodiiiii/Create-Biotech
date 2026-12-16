@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
-import com.nobodiiiii.createbiotech.content.biocomputing.EmptyComputerItem;
 import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
 import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetTier;
 import com.nobodiiiii.createbiotech.content.buttercat.item.ButterCatBlockItem;
@@ -131,13 +130,13 @@ public class CBItems {
 	public static final DeferredHolder<Item, Item> SLIME_CULTURE_CHAMBER = ITEMS.register("slime_culture_chamber",
 		() -> new SlimeCultureChamberItem(CBBlocks.SLIME_CULTURE_CHAMBER.get(), new Item.Properties()));
 
-	public static final DeferredHolder<Item, Item> EMPTY_COMPUTER = ITEMS.register("empty_computer",
-		() -> new EmptyComputerItem(CBBlocks.COMPUTER.get(), new Item.Properties()));
+	public static final DeferredHolder<Item, Item> EMPTY_COMPUTER = ITEMS.register("empty_biocomputer",
+		() -> new BlockItem(CBBlocks.EMPTY_COMPUTER.get(), new Item.Properties()));
 
-	public static final DeferredHolder<Item, Item> COMPUTER = ITEMS.register("computer",
+	public static final DeferredHolder<Item, Item> COMPUTER = ITEMS.register("biocomputer",
 		() -> new BlockItem(CBBlocks.COMPUTER.get(), new Item.Properties()));
 
-	public static final DeferredHolder<Item, Item> CREATIVE_COMPUTER = ITEMS.register("creative_computer",
+	public static final DeferredHolder<Item, Item> CREATIVE_COMPUTER = ITEMS.register("creative_biocomputer",
 		() -> new BlockItem(CBBlocks.CREATIVE_COMPUTER.get(), new Item.Properties()));
 
 	public static final DeferredHolder<Item, Item> SURGICAL_TABLE = ITEMS.register("surgical_table",
@@ -479,6 +478,9 @@ public class CBItems {
 	private CBItems() {}
 
 	public static void register(IEventBus modEventBus) {
+		ITEMS.addAlias(CreateBiotech.asResource("empty_computer"), EMPTY_COMPUTER.getId());
+		ITEMS.addAlias(CreateBiotech.asResource("computer"), COMPUTER.getId());
+		ITEMS.addAlias(CreateBiotech.asResource("creative_computer"), CREATIVE_COMPUTER.getId());
 		ITEMS.register(modEventBus);
 	}
 

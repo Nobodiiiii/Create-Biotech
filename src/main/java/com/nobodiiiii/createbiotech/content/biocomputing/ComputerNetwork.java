@@ -12,6 +12,7 @@ import java.util.function.Function;
 import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.api.biocomputing.ComputerOperations;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockEntity.OutputLine;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLibrary.LibrarySet;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.ChannelState;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.InputPortInfo;
@@ -56,9 +57,19 @@ final class ComputerNetwork implements ComputerIO {
 	static void invalidateAround(Level level, BlockPos pos) {
 		for (Direction direction : Direction.Plane.HORIZONTAL) {
 			ComputerBlockEntity neighbour = at(level, pos.relative(direction));
-			if (neighbour != null)
+			if (neighbour != null && neighbour.mergeEnabled())
 				neighbour.invalidateNetwork();
 		}
+	}
+
+	// Check every component we would join before attaching or touching an existing interpreter.
+	static boolean mayJoin(ComputerBlockEntity origin, Player player) {
+		for (Direction direction : Direction.Plane.HORIZONTAL) {
+			ComputerBlockEntity neighbour = at(origin.getLevel(), origin.getBlockPos().relative(direction));
+			if (neighbour != null && neighbour.mergeEnabled() && !neighbour.mayEdit(player))
+				return false;
+		}
+		return true;
 	}
 
 	static ComputerNetwork connect(ComputerBlockEntity origin) {
@@ -69,6 +80,8 @@ final class ComputerNetwork implements ComputerIO {
 	}
 
 	private static List<ComputerBlockEntity> discover(ComputerBlockEntity origin, Function<BlockPos, ComputerBlockEntity> lookup) {
+		if (!origin.mergeEnabled())
+			return List.of(origin);
 		List<ComputerBlockEntity> members = new ArrayList<>();
 		Set<BlockPos> visited = new HashSet<>();
 		visited.add(origin.getBlockPos());
@@ -80,7 +93,7 @@ final class ComputerNetwork implements ComputerIO {
 				if (!visited.add(next))
 					continue;
 				ComputerBlockEntity neighbour = lookup.apply(next);
-				if (neighbour != null)
+				if (neighbour != null && neighbour.mergeEnabled())
 					members.add(neighbour);
 			}
 		}
@@ -102,7 +115,7 @@ final class ComputerNetwork implements ComputerIO {
 			members.get(i).attachNetwork(this, i);
 		// Never replay one machine's startup commands to resolve two independently running programs.
 		if (runningCount > 1)
-			stop();
+			abort();
 		refreshCatalog();
 		if (running()) {
 			for (ComputerBlockEntity member : members)
@@ -110,6 +123,10 @@ final class ComputerNetwork implements ComputerIO {
 					member.clearOutputInternal();
 			host.runtime.connect(this);
 			setOperator(host.logistics.operator());
+		} else {
+			// A detached member has no interpreter left to clear its display or transmitter.
+			for (ComputerBlockEntity member : members)
+				member.releaseOutputs();
 		}
 		for (int i = 0; i < members.size(); i++) {
 			int rows = members.get(i).outputLines.size();
@@ -161,27 +178,9 @@ final class ComputerNetwork implements ComputerIO {
 		differentPrograms = false;
 	}
 
-	void inheritOnPlacement(ComputerBlockEntity placed, Player player) {
-		if (!placed.program().equals(ComputerProgram.EMPTY) || !mayEdit(player))
-			return;
-		ComputerProgram candidate = null;
-		for (ComputerBlockEntity member : members) {
-			ComputerProgram program = member.program();
-			if (program.equals(ComputerProgram.EMPTY))
-				continue;
-			if (candidate != null && !candidate.equals(program))
-				return;
-			candidate = program;
-		}
-		if (candidate != null) {
-			placed.saveProgram(candidate);
-			updateProgramAgreement();
-		}
-	}
-
 	void run(ComputerBlockEntity source, ComputerProgram program, UUID operator) {
 		save(program);
-		stop();
+		abort();
 		// Preserve a monotonically increasing status version when moving execution to another member.
 		ioVersion += host.runtime.version() - source.runtime.version();
 		host = source;
@@ -197,8 +196,26 @@ final class ComputerNetwork implements ComputerIO {
 	}
 
 	void stop() {
+		if (!running())
+			return;
+		host.runtime.stop();
+		finish(host.runtime.finishedSuccessfully());
+		// The editor can stop the group outside the block entity tick.
 		for (ComputerBlockEntity member : members)
-			member.stopExecution();
+			member.flushDisplayOutput();
+	}
+
+	// Replacing a program or invalidating its hardware must immediately release the old outputs.
+	void abort() {
+		for (ComputerBlockEntity member : members)
+			member.runtime.stop();
+		finish(false);
+	}
+
+	private void finish(boolean success) {
+		for (ComputerBlockEntity member : members)
+			member.finishExecution(success);
+		outputSize = 0;
 		syncRunning();
 	}
 
@@ -223,12 +240,8 @@ final class ComputerNetwork implements ComputerIO {
 				ioVersion++;
 		if (running()) {
 			host.tickProgram(this, now);
-			if (!running()) {
-				boolean success = host.runtime.finishedSuccessfully();
-				for (ComputerBlockEntity member : members)
-					member.finishExecution(success);
-				syncRunning();
-			}
+			if (!host.runtime.isRunning())
+				finish(host.runtime.finishedSuccessfully());
 		}
 		for (ComputerBlockEntity member : members) {
 			member.wireless.flushOutputs();
@@ -253,7 +266,8 @@ final class ComputerNetwork implements ComputerIO {
 			if (!member.outputLines.isEmpty()) {
 				while (output.size() < i * OUTPUT_LINES)
 					output.add(CommonComponents.EMPTY);
-				output.addAll(member.outputLines);
+				for (OutputLine line : member.outputLines)
+					output.add(line.text());
 			}
 			channels.addAll(member.wireless.snapshot());
 		}
@@ -294,8 +308,17 @@ final class ComputerNetwork implements ComputerIO {
 			return;
 		}
 		// Scroll from the last page backwards, carrying each displaced row across the boundary.
+		OutputLine line = OutputLine.written(text, gameTick());
 		for (int i = members.size() - 1; i >= 0; i--)
-			text = members.get(i).scrollOutput(text);
+			line = members.get(i).scrollOutput(line);
+	}
+
+	@Override
+	public long outputDeadline() {
+		long deadline = 0;
+		for (ComputerBlockEntity member : members)
+			deadline = Math.max(deadline, member.outputDeadline());
+		return deadline;
 	}
 
 	void resetDisplay() {

@@ -56,7 +56,7 @@ final class ScratchCanvas {
 	// The final glyph's advance already supplies one pixel of the right inset.
 	private static final int LITERAL_TEXT_PADDING = 2 * DATA_TEXT_INSET_X - GLYPH_SPACING;
 	private static final int MIN_LITERAL_WIDTH = 17;
-	private static final int MAX_LITERAL_WIDTH = 82;
+	private static final int MAX_LITERAL_WIDTH = 180;
 	private static final int DROPDOWN_ARROW_WIDTH = 9;
 	// Numbered markers refer to program inputs. Bare pipes support older resource packs.
 	private static final Pattern HEADER_MARKER = Pattern.compile("\\{([0-9]+|mode)\\}|\\|");
@@ -83,7 +83,7 @@ final class ScratchCanvas {
 	private static final int ITEM_ICON_GAP = 2;
 	private static final int ITEM_ICON_ADVANCE = ITEM_ICON_SIZE + ITEM_ICON_GAP;
 	private static final int ITEM_TEXT_PADDING = LITERAL_TEXT_PADDING + 1;
-	private static final int MAX_ITEM_WIDTH = 100;
+	private static final int MAX_ITEM_WIDTH = 180;
 	private static final int BLOCK_INK = 0xfff7ecd9;
 	private static final int VALUE_INK = 0xff2b261e;
 	private static final int LITERAL_TINT = 0xfffff4de;

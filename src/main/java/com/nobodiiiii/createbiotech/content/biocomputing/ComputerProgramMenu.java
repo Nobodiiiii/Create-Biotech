@@ -75,7 +75,8 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 	private static ProgramState programsOf(ComputerBlockEntity computer) {
 		ComputerNetwork network = computer.network();
 		return new ProgramState(computer.programRevision(), ComputerCatalog.server().revision(), computer.program(),
-			network.executionProgram(), network.libraries(), network.computerCount(), computer.networkIndex(), network.differentPrograms());
+			network.executionProgram(), network.libraries(), network.computerCount(), computer.networkIndex(), network.differentPrograms(),
+			computer.mergeEnabled());
 	}
 
 	public ProgramState programState() { return programState; }
@@ -99,6 +100,12 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 	void apply(ServerPlayer player, Action action, long expectedRevision, long catalogRevision, Optional<ComputerProgram> program) {
 		if (player != viewer || !stillValid(player))
 			return;
+		if (action.changesMerge()) {
+			boolean accepted = computer.setMergeEnabled(player, action == Action.ENABLE_MERGE);
+			sendPrograms(programsOf(computer), accepted ? EditResult.ACCEPTED : EditResult.REJECTED);
+			updateCooldown = 0;
+			return;
+		}
 		ComputerNetwork network = computer.network();
 		if (action == Action.STOP) {
 			network.stop();

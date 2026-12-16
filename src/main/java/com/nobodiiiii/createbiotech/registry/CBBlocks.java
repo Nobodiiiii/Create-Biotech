@@ -9,6 +9,7 @@ import java.util.Map;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.automaticfishreleasemachine.AutomaticFishReleaseMachineBlock;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlock;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerChamberBlock;
 import com.nobodiiiii.createbiotech.content.boneratchet.BoneRatchetBlock;
 import com.nobodiiiii.createbiotech.content.biopackager.BioPackagerBlock;
 import com.nobodiiiii.createbiotech.content.buttercat.block.ButterCatEngineBlock;
@@ -179,12 +180,17 @@ public class CBBlocks {
 				.mapColor(MapColor.METAL)
 				.noOcclusion()));
 
-	public static final DeferredHolder<Block, ComputerBlock> COMPUTER = BLOCKS.register("computer",
+	public static final DeferredHolder<Block, ComputerChamberBlock> EMPTY_COMPUTER = BLOCKS.register("empty_biocomputer",
+		() -> new ComputerChamberBlock(CBSharedProperties.createSoftMetal()
+			.mapColor(MapColor.COLOR_LIGHT_BLUE)
+			.noOcclusion()));
+
+	public static final DeferredHolder<Block, ComputerBlock> COMPUTER = BLOCKS.register("biocomputer",
 		() -> new ComputerBlock(false, CBSharedProperties.createSoftMetal()
 			.mapColor(MapColor.COLOR_LIGHT_BLUE)
 			.noOcclusion()));
 
-	public static final DeferredHolder<Block, ComputerBlock> CREATIVE_COMPUTER = BLOCKS.register("creative_computer",
+	public static final DeferredHolder<Block, ComputerBlock> CREATIVE_COMPUTER = BLOCKS.register("creative_biocomputer",
 		() -> new ComputerBlock(true, CBSharedProperties.createSoftMetal()
 			.mapColor(MapColor.COLOR_PURPLE)
 			.noOcclusion()));
@@ -566,6 +572,8 @@ public class CBBlocks {
 	private CBBlocks() {}
 
 	public static void register(IEventBus modEventBus) {
+		BLOCKS.addAlias(CreateBiotech.asResource("computer"), COMPUTER.getId());
+		BLOCKS.addAlias(CreateBiotech.asResource("creative_computer"), CREATIVE_COMPUTER.getId());
 		BLOCKS.register(modEventBus);
 	}
 

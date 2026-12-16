@@ -103,6 +103,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private static final int TITLE_HEIGHT = 17;
 	private static final int TOOLBAR_HEIGHT = 25;
 	private static final int TOOLBAR_BUTTON_WIDTH = 50;
+	private static final int MERGE_BUTTON_WIDTH = 80;
 	private static final int BODY_TOP = 24;
 	private static final int CATEGORY_COLUMNS = 4;
 	private static final int CATEGORY_GAP = 2;
@@ -152,7 +153,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private Rect categoryArea;
 	private int firstCategoryRow;
 	private final PanelButton[] consoleTabs = new PanelButton[ConsoleMode.values().length];
-	private PanelButton copy, paste, help, run, save, stop, reset, reload;
+	private PanelButton copy, paste, help, merge, run, save, stop, reset, reload;
 	private int paletteScroll, consoleScroll;
 	private ConsoleMode consoleMode = ConsoleMode.OUTPUT;
 	private Drag drag;
@@ -238,6 +239,10 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		paste.setTooltip(Tooltip.create(text("paste_tooltip")));
 		help = iconButton(18, 18, "help_title", Symbol.HELP, true, () -> {});
 		help.setTooltip(Tooltip.create(text("help")));
+		merge = addRenderableWidget(new PanelButton(MERGE_BUTTON_WIDTH, 18, CommonComponents.EMPTY, ItemStack.EMPTY, this::toggleMerge));
+		merge.toggle = true;
+		merge.setTooltip(Tooltip.create(text("merge_help")));
+		updateMergeButton();
 		run = iconButton(TOOLBAR_BUTTON_WIDTH, 18, "run", Symbol.RUN, false, this::runProgram);
 		stop = iconButton(TOOLBAR_BUTTON_WIDTH, 18, "stop", Symbol.STOP, false, this::stopProgram);
 		save = iconButton(TOOLBAR_BUTTON_WIDTH, 18, "save", Symbol.SAVE, false, this::saveProgram);
@@ -335,7 +340,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		placeButton(reload, consoleArea.right() - 21, consoleArea.y() + 1);
 		placeButton(reset, workspaceArea.right() - 22, workspaceArea.y() + 2);
 		int y = toolbarY + 3;
-		int buttonSpace = resizeGrip.x() - left - help.panelBounds.width() - 5 * 3 - 12;
+		// Keep the switch centred between the two button groups, with room on both sides.
+		int buttonSpace = resizeGrip.x() - left - help.panelBounds.width() - MERGE_BUTTON_WIDTH - 5 * 3 - 2 * 9;
 		int buttonWidth = Math.min(TOOLBAR_BUTTON_WIDTH, buttonSpace / 5);
 		placeButton(copy, left, y, buttonWidth);
 		placeButton(paste, copy.panelBounds.right() + 3, y, buttonWidth);
@@ -343,6 +349,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		placeButton(save, resizeGrip.x() - 3 - buttonWidth, y, buttonWidth);
 		placeButton(stop, save.panelBounds.x() - 3 - buttonWidth, y, buttonWidth);
 		placeButton(run, stop.panelBounds.x() - 3 - buttonWidth, y, buttonWidth);
+		placeButton(merge, (help.panelBounds.right() + run.panelBounds.x() - MERGE_BUTTON_WIDTH) / 2, y);
 		syncOverflowTooltip(save);
 		syncOverflowTooltip(stop);
 		syncOverflowTooltip(run);
@@ -476,6 +483,19 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		if (block.missing())
 			return block.name();
 		return text("library_required", block.name(), requiredLibrary(block).labelWithProviders());
+	}
+
+	private void updateMergeButton() {
+		merge.selected = menu.programState().mergeEnabled();
+		merge.setMessage(text(merge.selected ? "merge_on" : "merge_off"));
+	}
+
+	private void toggleMerge() {
+		if (pendingAction != null || drag != null)
+			return;
+		pendingAction = menu.programState().mergeEnabled() ? Action.DISABLE_MERGE : Action.ENABLE_MERGE;
+		CBPackets.sendToServer(new ComputerProgramPacket(menu.containerId, pendingAction, draftBaseRevision,
+			catalog.revision(), Optional.empty()));
 	}
 
 	private void saveProgram() {
@@ -712,6 +732,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			rejectionReason = null;
 			rebuildWidgets();
 		}
+		if (merge.selected != menu.programState().mergeEnabled())
+			updateMergeButton();
 		if (draft.blockLimit() != menu.programState().blockLimit()) {
 			draft.setBlockLimit(menu.programState().blockLimit());
 			contextActions = null;
@@ -740,6 +762,16 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		pendingAction = null;
 		boolean close = closeRequested;
 		closeRequested = false;
+		if (action.changesMerge()) {
+			// Changing membership does not save the current draft or advance its edit baseline.
+			if (response.result() != EditResult.ACCEPTED)
+				flashStatus(text("merge_denied"), 0xffff8983);
+			else
+				statusFlash = null;
+			if (close)
+				onClose();
+			return;
+		}
 		if (response.result() != EditResult.ACCEPTED) {
 			Component reason = switch (response.result()) {
 				case CONFLICT -> text("edit_conflict");
@@ -837,8 +869,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			&& catalog.revision() == menu.programState().catalogRevision();
 		run.active = canSubmit && unavailableBlock() == null;
 		save.active = canSubmit && lockedBlock() == null;
-		stop.active = menu.snapshot().status() == Status.RUNNING
-			|| menu.snapshot().channels().stream().anyMatch(channel -> channel.output() > 0);
+		merge.active = pendingAction == null && drag == null;
+		stop.active = (pendingAction == null || !pendingAction.changesMerge()) && (menu.snapshot().status() == Status.RUNNING
+			|| menu.snapshot().channels().stream().anyMatch(channel -> channel.output() > 0));
 		reload.visible = canReload();
 		reload.active = pendingAction == null;
 		// Container events and screen widgets use the original screen pose and mouse coordinates.

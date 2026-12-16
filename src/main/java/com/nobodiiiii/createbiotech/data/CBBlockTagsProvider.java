@@ -69,6 +69,7 @@ public class CBBlockTagsProvider extends BlockTagsProvider {
 			CBBlocks.SQUID_PRINTER.get(),
 			CBBlocks.PETRI_DISH.get(),
 			CBBlocks.SLIME_CULTURE_CHAMBER.get(),
+			CBBlocks.EMPTY_COMPUTER.get(),
 			CBBlocks.COMPUTER.get(),
 			CBBlocks.CREATIVE_COMPUTER.get(),
 			CBBlocks.SURGICAL_TABLE.get(),

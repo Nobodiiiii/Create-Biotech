@@ -158,6 +158,7 @@ final class ScratchPanelArt {
 		Rect panelBounds;
 		private float drawScale = 1;
 		boolean selected;
+		boolean toggle;
 
 		PanelButton(int width, int height, Component label, Symbol symbol, boolean iconOnly, Runnable action) {
 			this(width, height, label, symbol, iconOnly, ItemStack.EMPTY, action);
@@ -186,7 +187,7 @@ final class ScratchPanelArt {
 			String label = getMessage().getString();
 			boolean showSymbol = symbol != null && font.width(label) + SYMBOL_SIZE + 3 <= panelBounds.width() - 6;
 			boolean hasItem = !itemIcon.isEmpty();
-			int iconSpace = hasItem ? SYMBOL_SIZE + 2 : showSymbol ? SYMBOL_SIZE + 3 : 0;
+			int iconSpace = toggle ? 19 : hasItem ? SYMBOL_SIZE + 2 : showSymbol ? SYMBOL_SIZE + 3 : 0;
 			int captionWidth = panelBounds.width() - (hasItem ? 4 : 6) - iconSpace;
 			return font.width(label) > captionWidth;
 		}
@@ -221,7 +222,7 @@ final class ScratchPanelArt {
 			String label = getMessage().getString();
 			boolean showSymbol = symbol != null && (iconOnly || font.width(label) + SYMBOL_SIZE + 3 <= area.width() - 6);
 			boolean hasItem = !itemIcon.isEmpty();
-			int iconSpace = hasItem ? SYMBOL_SIZE + 2 : showSymbol && !iconOnly ? SYMBOL_SIZE + 3 : 0;
+			int iconSpace = toggle ? 19 : hasItem ? SYMBOL_SIZE + 2 : showSymbol && !iconOnly ? SYMBOL_SIZE + 3 : 0;
 			int center = area.x() + area.width() / 2;
 			int captionWidth = area.width() - (hasItem ? 4 : 6) - iconSpace;
 			if (shortLabel != null && font.width(label) > captionWidth)
@@ -232,7 +233,11 @@ final class ScratchPanelArt {
 			int y = area.y() + (area.height() - font.lineHeight) / 2;
 			int iconX = caption.isEmpty() ? center - SYMBOL_SIZE / 2 : x;
 			int iconY = area.y() + (area.height() - SYMBOL_SIZE) / 2;
-			if (hasItem) {
+			if (toggle) {
+				Rect track = new Rect(iconX, iconY + 1, 16, 10);
+				recess(graphics, track, selected ? 0xff648e42 : 0xff353331, finish.light());
+				bevel(graphics, new Rect(iconX + (selected ? 8 : 1), iconY + 2, 7, 8), active ? BUTTON : DISABLED);
+			} else if (hasItem) {
 				graphics.pose().pushPose();
 				graphics.pose().translate(iconX, iconY, 0);
 				graphics.pose().scale(SYMBOL_SIZE / 16f, SYMBOL_SIZE / 16f, 1);

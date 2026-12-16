@@ -40,8 +40,20 @@ final class ComputerWireless {
 
 	boolean write(Channel channel, int power, int pulseTicks, long now) {
 		Radio radio = channelRadios[channel.ordinal()];
-		long until = power == 0 || pulseTicks == 0 ? 0 : now + pulseTicks;
-		return radio.key != null && radio.setOutput(power, until);
+		if (radio.key == null)
+			return false;
+		// Every write replaces this channel's hold, even if it repeats the same strength.
+		if (power == 0)
+			return radio.setOutput(0, 0);
+		radio.holdUntil = now + (pulseTicks > 0 ? pulseTicks : ComputerIO.MIN_OUTPUT_TICKS);
+		return radio.setOutput(power, pulseTicks > 0 ? radio.holdUntil : 0);
+	}
+
+	long outputDeadline() {
+		long deadline = 0;
+		for (Radio radio : channelRadios)
+			deadline = Math.max(deadline, radio.holdUntil);
+		return deadline;
 	}
 
 	boolean tune(Channel channel, FrequencyPair requested) {
@@ -138,8 +150,14 @@ final class ComputerWireless {
 				continue;
 			CompoundTag tag = list.getCompound(slot);
 			tune(channel, new FrequencyPair(tag.getString("First"), tag.getString("Second")));
-			if (radio.key != null)
-				radio.setOutput(Math.clamp(tag.getInt("Power"), 0, 15), 0);
+			if (radio.key != null) {
+				int power = Math.clamp(tag.getInt("Power"), 0, 15);
+				long pulseUntil = tag.getLong("PulseUntil");
+				if (power > 0 && (pulseUntil == 0 || pulseUntil > computer.currentGameTick())) {
+					radio.setOutput(power, pulseUntil);
+					radio.holdUntil = pulseUntil;
+				}
+			}
 		}
 	}
 
@@ -172,6 +190,7 @@ final class ComputerWireless {
 		private int output;
 		private int publishedPower;
 		private long pulseUntil;
+		private long holdUntil;
 
 		ComputerRuntime.ChannelState state() {
 			return new ComputerRuntime.ChannelState(frequency.first(), frequency.second(), input, output);
@@ -181,7 +200,9 @@ final class ComputerWireless {
 			CompoundTag tag = new CompoundTag();
 			tag.putString("First", frequency.first());
 			tag.putString("Second", frequency.second());
-			tag.putInt("Power", pulseUntil == 0 ? output : 0);
+			tag.putInt("Power", output);
+			if (pulseUntil != 0)
+				tag.putLong("PulseUntil", pulseUntil);
 			return tag;
 		}
 
@@ -202,6 +223,8 @@ final class ComputerWireless {
 		}
 
 		boolean setOutput(int power, long until) {
+			if (power == 0)
+				holdUntil = 0;
 			if (output == power && pulseUntil == until)
 				return false;
 			output = power;

@@ -76,24 +76,6 @@ public final class MachineCreatureModel {
 			part.resetPose();
 	}
 
-	public void copyPoseFrom(MachineCreatureModel source) {
-		for (Map.Entry<String, Part> entry : parts.entrySet()) {
-			Part from = source.requirePart(entry.getKey());
-			Part to = entry.getValue();
-			to.x = from.x;
-			to.y = from.y;
-			to.z = from.z;
-			to.xRot = from.xRot;
-			to.yRot = from.yRot;
-			to.zRot = from.zRot;
-			to.xScale = from.xScale;
-			to.yScale = from.yScale;
-			to.zScale = from.zScale;
-			to.visible = from.visible;
-			to.skipDraw = from.skipDraw;
-		}
-	}
-
 	public RenderType renderType() {
 		return spec.layer().renderType();
 	}

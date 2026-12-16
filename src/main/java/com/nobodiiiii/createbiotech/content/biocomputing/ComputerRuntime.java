@@ -70,6 +70,7 @@ public final class ComputerRuntime {
 	private OrderResult lastOrder = OrderResult.NONE;
 	@Nullable private Script activeScript;
 	private long timerStartTick;
+	private long finishAt;
 	private int stepBudget;
 	private int evalBudget;
 	private long version;
@@ -93,6 +94,7 @@ public final class ComputerRuntime {
 	}
 
 	void start(ComputerProgram program, ComputerIO io) {
+		finishAt = 0;
 		scripts.clear();
 		procedures.clear();
 		variables.clear();
@@ -190,9 +192,29 @@ public final class ComputerRuntime {
 		return true;
 	}
 
+	long finishAt() { return finishAt; }
+
+	private void finishAfterOutputs(ComputerIO io) {
+		long deadline = io.outputDeadline();
+		if (deadline <= io.gameTick()) {
+			stop();
+			return;
+		}
+		// No more instructions or event handlers can run. Only the existing outputs remain live.
+		scripts.clear();
+		setActiveBlock(-1);
+		finishAt = deadline;
+	}
+
+	void resumeFinishing(ComputerProgram program, long deadline) {
+		executionProgram = program;
+		status = Status.RUNNING;
+		finishAt = deadline;
+	}
+
 	void stop() {
-		if (status == Status.RUNNING)
-			finish(Status.STOPPED);
+		if (isRunning())
+			finish(Status.FINISHED);
 	}
 
 	void showDefinitionChanged(ComputerProgram program, ComputerIO io) {
@@ -238,7 +260,7 @@ public final class ComputerRuntime {
 				activeBlockIndex = index;
 			else
 				diagnostic = new Diagnostic(Problem.valueOf(saved.getString("Problem")), index);
-			status = previous == Status.RUNNING ? Status.STOPPED : previous;
+			status = previous == Status.RUNNING || previous == Status.STOPPED ? Status.FINISHED : previous;
 			executionProgram = program;
 		} catch (IllegalArgumentException ignored) {
 			// An unknown saved error still leaves the generic marker on the outputs.
@@ -257,6 +279,11 @@ public final class ComputerRuntime {
 		if (status != Status.RUNNING)
 			return;
 		long now = io.gameTick();
+		if (finishAt != 0) {
+			if (now >= finishAt)
+				stop();
+			return;
+		}
 		stepBudget = blockLimit * 4;
 		evalBudget = blockLimit * 4;
 		try {
@@ -280,8 +307,12 @@ public final class ComputerRuntime {
 				activeScript = null;
 			}
 		}
-		if (status == Status.RUNNING && scripts.stream().noneMatch(script -> script.event != null || !script.frames.isEmpty()))
-			finish(scripts.getFirst().stopped ? Status.STOPPED : Status.FINISHED);
+		if (isRunning() && !hasLiveScripts())
+			finishAfterOutputs(io);
+	}
+
+	private boolean hasLiveScripts() {
+		return scripts.stream().anyMatch(script -> script.event != null || !script.frames.isEmpty());
 	}
 
 	void inputPortChanged(int portIndex) {
@@ -415,7 +446,12 @@ public final class ComputerRuntime {
 	private void execute(Block block, Script script, ComputerIO io, long now) {
 		switch (block.op()) {
 			case WAIT -> script.wakeTick = now + duration(block, 0, io);
-			case STOP -> script.stopInvocation();
+			case STOP -> {
+				script.stopInvocation();
+				// A local stop must not cut off other scripts or event listeners sharing the outputs.
+				if (!hasLiveScripts())
+					stop();
+			}
 			case BREAK_LOOP -> {
 				Frame loop = enclosingLoop(false);
 				while (script.frames.peek() != loop)
@@ -1159,6 +1195,7 @@ public final class ComputerRuntime {
 	}
 
 	private void finish(Status result) {
+		finishAt = 0;
 		scripts.clear();
 		procedures.clear();
 		inlineCollections.clear();
@@ -1240,6 +1277,7 @@ public final class ComputerRuntime {
 	}
 
 	public enum Status {
+		// STOPPED keeps its old network ordinal and diagnostic name. All normal exits now use FINISHED.
 		READY, RUNNING, FINISHED, STOPPED, EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, MISSING_BLOCK, DEFINITION_CHANGED, STACK_LIMIT, COLLECTION_LIMIT;
 
 		public boolean isError() {
@@ -1341,7 +1379,7 @@ public final class ComputerRuntime {
 		private final Event event;
 		private final List<Block> commands;
 		private final Deque<Frame> frames = new ArrayDeque<>();
-		private boolean broadcast, pending, stopped;
+		private boolean broadcast, pending;
 		private long wakeTick;
 
 		private Script(@Nullable Event event, List<Block> commands) {
@@ -1352,13 +1390,11 @@ public final class ComputerRuntime {
 		private void begin(long now) {
 			frames.push(new Frame(commands, null, 1, now));
 			pending = false;
-			stopped = false;
 			wakeTick = now;
 		}
 
 		private void stopInvocation() {
 			frames.clear();
-			stopped = true;
 		}
 	}
 
