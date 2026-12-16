@@ -6,7 +6,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "create_biotech:computer"
+          "name": "create_biotech:empty_computer"
         }
       ],
       "conditions": [

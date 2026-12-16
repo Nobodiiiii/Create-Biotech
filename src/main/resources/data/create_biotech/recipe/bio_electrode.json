@@ -1,0 +1,23 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "E ",
+    "GZ"
+  ],
+  "key": {
+    "E": {
+      "item": "create:electron_tube"
+    },
+    "G": {
+      "item": "create_biotech:graphite"
+    },
+    "Z": {
+      "item": "create_biotech:zinc_sheet"
+    }
+  },
+  "result": {
+    "id": "create_biotech:bio_electrode"
+  },
+  "show_notification": true
+}

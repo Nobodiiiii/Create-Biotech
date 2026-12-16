@@ -9,6 +9,7 @@ import com.nobodiiiii.createbiotech.content.endermanstockkeeper.EndermanStockKee
 import com.nobodiiiii.createbiotech.content.experience.ExperiencePumpRenderer;
 import com.nobodiiiii.createbiotech.content.buttercat.block.ButterCatEngineVisual;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalogPacket;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerModel;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerScratchScreen;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchBlockArt;
 import com.nobodiiiii.createbiotech.content.biopackager.BioPackagerVisual;
@@ -173,6 +174,7 @@ public class CreateBiotechClient {
 		event.registerReloadListener(new ResourceManagerReloadListener() {
 			@Override
 			public void onResourceManagerReload(ResourceManager resourceManager) {
+				ComputerModel.reload(resourceManager);
 				ScratchBlockArt.reloadHitMask(resourceManager);
 				CapturedEntityRenderManager.clearForResourceReload();
 				SurgicalTableClientHandler.clear();

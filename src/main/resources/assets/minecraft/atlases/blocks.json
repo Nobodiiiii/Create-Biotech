@@ -1,6 +1,11 @@
 {
   "sources": [
     {
+      "type": "directory",
+      "source": "entity/villager",
+      "prefix": "entity/villager/"
+    },
+    {
       "type": "single",
       "resource": "create_biotech:block/slime_belt/scroll"
     },

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.content.biocomputing.EmptyComputerItem;
 import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
 import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetTier;
 import com.nobodiiiii.createbiotech.content.buttercat.item.ButterCatBlockItem;
@@ -129,6 +130,9 @@ public class CBItems {
 
 	public static final DeferredHolder<Item, Item> SLIME_CULTURE_CHAMBER = ITEMS.register("slime_culture_chamber",
 		() -> new SlimeCultureChamberItem(CBBlocks.SLIME_CULTURE_CHAMBER.get(), new Item.Properties()));
+
+	public static final DeferredHolder<Item, Item> EMPTY_COMPUTER = ITEMS.register("empty_computer",
+		() -> new EmptyComputerItem(CBBlocks.COMPUTER.get(), new Item.Properties()));
 
 	public static final DeferredHolder<Item, Item> COMPUTER = ITEMS.register("computer",
 		() -> new BlockItem(CBBlocks.COMPUTER.get(), new Item.Properties()));
@@ -397,6 +401,9 @@ public class CBItems {
 		() -> new Item(new Item.Properties()));
 
 	public static final DeferredHolder<Item, Item> ZINC_SHEET = ITEMS.register("zinc_sheet",
+		() -> new Item(new Item.Properties()));
+
+	public static final DeferredHolder<Item, Item> BIO_ELECTRODE = ITEMS.register("bio_electrode",
 		() -> new Item(new Item.Properties()));
 
 	public static final DeferredHolder<Item, Item> INCOMPLETE_BIONIC_MECHANISM =

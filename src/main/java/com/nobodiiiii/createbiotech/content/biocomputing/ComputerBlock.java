@@ -5,23 +5,19 @@ import java.util.List;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
-import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxItem;
 import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
+import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 
 import net.createmod.catnip.math.VoxelShaper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.Containers;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.ItemInteractionResult;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -49,6 +45,7 @@ import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -63,12 +60,20 @@ public final class ComputerBlock extends BaseEntityBlock implements IWrenchable,
 	public static final EnumProperty<DoubleBlockHalf> HALF = BlockStateProperties.DOUBLE_BLOCK_HALF;
 
 	private static final VoxelShaper LOWER_SHAPES = VoxelShaper.forHorizontal(Shapes.or(
-		box(0, 0, 0, 16, 2, 16), box(2, 2, 2, 14, 3, 14),
-		box(10, 3, 10, 13, 4, 11), box(10, 3, 5, 13, 4, 6),
-		box(3, 3, 10, 6, 4, 11), box(3, 3, 6, 4, 4, 10),
-		box(3, 3, 5, 6, 4, 6), box(12, 3, 6, 13, 4, 10)), Direction.NORTH);
-	private static final VoxelShape UPPER_SHAPE = Shapes.or(box(0, 14, 0, 16, 16, 16),
-		box(2, 13, 2, 14, 14, 14), box(3, 7, 3, 13, 13, 13));
+		box(0, 0, 0, 16, 4, 16),
+		box(10, 4, 10, 13, 5, 11), box(10, 4, 5, 13, 5, 6),
+		box(3, 4, 10, 6, 5, 11), box(3, 4, 6, 4, 5, 10),
+		box(3, 4, 5, 6, 5, 6), box(12, 4, 6, 13, 5, 10),
+		box(3, 4, 13, 13, 13, 16), box(4, 13, 13, 12, 16, 16)), Direction.NORTH);
+	private static final VoxelShaper UPPER_SHAPES = VoxelShaper.forHorizontal(Shapes.or(
+		// Rear column, head housing and front lever
+		box(4, 0, 13, 12, 2, 16), box(5, 2, 13, 11, 7, 16), box(4, 7, 13, 12, 13, 16),
+		box(3, 7, 3, 13, 13, 13), box(4, 8, 2, 12, 12, 3), box(7, 9, 0, 12, 11, 2),
+		// Tubes, antenna and top fittings
+		box(0, 8.5, 4.5, 3, 11.5, 7.5), box(0, 8.5, 8.5, 3, 11.5, 11.5),
+		box(13, 8.5, 5.5, 15, 11.5, 10.5), box(13.5, 11.5, 5.5, 14.5, 16, 10.5),
+		box(7, 13, 4, 12, 15, 8), box(4, 13, 4.5, 7, 16, 7.5),
+		box(5, 13, 9, 11, 15, 11)), Direction.NORTH);
 
 	private final boolean creative;
 
@@ -102,6 +107,22 @@ public final class ComputerBlock extends BaseEntityBlock implements IWrenchable,
 	@Override
 	public void setPlacedBy(Level level, BlockPos pos, BlockState state, LivingEntity placer, ItemStack stack) {
 		level.setBlock(pos.above(), state.setValue(HALF, DoubleBlockHalf.UPPER), Block.UPDATE_ALL);
+		// BlockItem already restored the dropped villager. Plain creative/command stacks have no data.
+		if (!level.isClientSide && stack.is(CBItems.COMPUTER.get())
+			&& level.getBlockEntity(pos) instanceof ComputerBlockEntity computer && !computer.hasVillager()) {
+			CompoundTag villager = new CompoundTag();
+			villager.putString("id", "minecraft:villager");
+			computer.installVillager(villager);
+		}
+	}
+
+	@Override
+	public ItemStack getCloneItemStack(BlockState state, HitResult target, LevelReader level, BlockPos pos, Player player) {
+		if (creative)
+			return CBItems.CREATIVE_COMPUTER.get().getDefaultInstance();
+		boolean occupied = level.getBlockEntity(getMultiBlockAnchor(pos, state)) instanceof ComputerBlockEntity computer
+			&& computer.hasVillager();
+		return (occupied ? CBItems.COMPUTER : CBItems.EMPTY_COMPUTER).get().getDefaultInstance();
 	}
 
 	@Override
@@ -135,19 +156,28 @@ public final class ComputerBlock extends BaseEntityBlock implements IWrenchable,
 
 	@Override
 	protected List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
-		if (isLower(state))
-			return super.getDrops(state, params);
-
-		Vec3 origin = params.getOptionalParameter(LootContextParams.ORIGIN);
-		if (origin == null)
-			return List.of();
-		ServerLevel level = params.getLevel();
-		BlockPos lowerPos = BlockPos.containing(origin).below();
-		BlockState lower = state.setValue(HALF, DoubleBlockHalf.LOWER);
-		if (!hasPair(level, lowerPos, lower))
-			return List.of();
-		return super.getDrops(lower, params.withOptionalParameter(LootContextParams.BLOCK_ENTITY,
-			level.getBlockEntity(lowerPos)));
+		if (!isLower(state)) {
+			Vec3 origin = params.getOptionalParameter(LootContextParams.ORIGIN);
+			if (origin == null)
+				return List.of();
+			ServerLevel level = params.getLevel();
+			BlockPos lowerPos = BlockPos.containing(origin).below();
+			state = state.setValue(HALF, DoubleBlockHalf.LOWER);
+			if (!hasPair(level, lowerPos, state))
+				return List.of();
+			params.withOptionalParameter(LootContextParams.BLOCK_ENTITY, level.getBlockEntity(lowerPos));
+		}
+		List<ItemStack> drops = super.getDrops(state, params);
+		if (creative || !(params.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof ComputerBlockEntity computer)
+			|| !computer.hasVillager())
+			return drops;
+		return drops.stream().map(stack -> {
+			if (!stack.is(CBItems.EMPTY_COMPUTER.get()))
+				return stack;
+			ItemStack filled = stack.transmuteCopy(CBItems.COMPUTER.get());
+			computer.saveVillagerToItem(filled);
+			return filled;
+		}).toList();
 	}
 
 	@Override
@@ -166,36 +196,10 @@ public final class ComputerBlock extends BaseEntityBlock implements IWrenchable,
 			boolean lower = isLower(state);
 			BlockPos otherPos = lower ? pos.above() : pos.below();
 			BlockState other = state.setValue(HALF, lower ? DoubleBlockHalf.UPPER : DoubleBlockHalf.LOWER);
-			if (lower && level.getBlockEntity(pos) instanceof ComputerBlockEntity computer) {
-				ItemStack box = computer.takeVillagerBox();
-				if (!box.isEmpty())
-					Containers.dropItemStack(level, pos.getX(), pos.getY(), pos.getZ(), box);
-			}
 			if (level.getBlockState(otherPos) == other)
 				CBMultiBlockLifecycle.removeSilently(level, otherPos);
 		}
 		super.onRemove(state, level, pos, replacement, moving);
-	}
-
-	@Override
-	protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
-		Player player, InteractionHand hand, BlockHitResult hit) {
-		boolean installVillager = !creative && CapturedEntityBoxItem.isBox(stack)
-			&& CapturedEntityBoxHelper.containsEntityType(stack, EntityType.VILLAGER);
-		if (!installVillager)
-			return super.useItemOn(stack, state, level, pos, player, hand, hit);
-		BlockPos anchor = getMultiBlockAnchor(pos, state);
-		if (player.isSpectator() || !level.mayInteract(player, anchor)
-			|| !hasPair(level, anchor, state.setValue(HALF, DoubleBlockHalf.LOWER)))
-			return ItemInteractionResult.FAIL;
-		if (!level.isClientSide && level.getBlockEntity(anchor) instanceof ComputerBlockEntity computer) {
-			if (computer.mayEdit(player)) {
-				computer.installVillager(player, stack);
-			} else {
-				computer.showInteractionMessage(player, "stock_protected");
-			}
-		}
-		return ItemInteractionResult.sidedSuccess(level.isClientSide);
 	}
 
 	@Override
@@ -208,9 +212,6 @@ public final class ComputerBlock extends BaseEntityBlock implements IWrenchable,
 			&& level.getBlockEntity(lowerPos) instanceof ComputerBlockEntity computer) {
 			if (!computer.mayEdit(player)) {
 				computer.showInteractionMessage(player, "stock_protected");
-			} else if (player.isShiftKeyDown() && player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty()
-				&& computer.hasVillagerBox()) {
-				player.getInventory().placeItemBackInInventory(computer.ejectVillager());
 			} else {
 				ComputerProgramMenu.open(serverPlayer, computer);
 			}
@@ -259,7 +260,7 @@ public final class ComputerBlock extends BaseEntityBlock implements IWrenchable,
 
 	@Override
 	protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-		return isLower(state) ? LOWER_SHAPES.get(state.getValue(FACING)) : UPPER_SHAPE;
+		return (isLower(state) ? LOWER_SHAPES : UPPER_SHAPES).get(state.getValue(FACING));
 	}
 
 	@Override

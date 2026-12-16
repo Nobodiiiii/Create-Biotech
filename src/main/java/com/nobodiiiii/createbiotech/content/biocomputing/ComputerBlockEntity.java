@@ -15,13 +15,13 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.Channel;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.InputPortInfo;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerValue.ListValue;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
-import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxItem;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.simibubi.create.content.redstone.displayLink.DisplayLinkBlock;
 import com.simibubi.create.foundation.blockEntity.SyncedBlockEntity;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
@@ -29,14 +29,21 @@ import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.npc.VillagerData;
+import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.client.model.data.ModelData;
+import net.neoforged.neoforge.client.model.data.ModelProperty;
 
 public final class ComputerBlockEntity extends SyncedBlockEntity {
+	public static final ModelProperty<VillagerAppearance> VILLAGER = new ModelProperty<>();
 	private static final int DISPLAY_NOTIFY_COOLDOWN = 5;
 
 	private static final String KEY_PROGRAM = "Program";
@@ -48,7 +55,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private static final String KEY_DIAGNOSTIC = "Diagnostic";
 	private static final String KEY_WIRELESS = "WirelessChannels";
 	private static final String KEY_LOGISTICS = "Logistics";
-	private static final String KEY_VILLAGER = "VillagerBox";
+	private static final String LEGACY_VILLAGER_BOX = "VillagerBox";
+	private static final String KEY_VILLAGER = "Villager";
 	private static final String KEY_VILLAGER_DATA = "VillagerData";
 	private static final String KEY_VILLAGER_APPEARANCE = "VillagerAppearance";
 
@@ -61,7 +69,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private final ComputerRuntime runtime = new ComputerRuntime();
 	private final ComputerWireless wireless = new ComputerWireless(this);
 	private final ComputerLogistics logistics = new ComputerLogistics();
-	private ItemStack villagerBox = ItemStack.EMPTY;
+	@Nullable
+	private CompoundTag villager;
 	private ComputerLibrary.LibrarySet villagerLibraries = ComputerLibrary.LibrarySet.CORE_ONLY;
 	@Nullable
 	private VillagerAppearance villagerAppearance;
@@ -239,55 +248,39 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		return logistics.mayEdit(player);
 	}
 
-	boolean hasVillagerBox() {
-		return !villagerBox.isEmpty();
+	boolean hasVillager() {
+		return villager != null || villagerAppearance != null;
 	}
 
-	@Nullable
-	public VillagerAppearance getVillagerAppearance() {
-		return villagerAppearance;
+	@Override
+	public ModelData getModelData() {
+		return villagerAppearance == null ? ModelData.EMPTY : ModelData.of(VILLAGER, villagerAppearance);
 	}
 
-	void installVillager(Player player, ItemStack stack) {
-		if (hasVillagerBox()) {
-			showInteractionMessage(player, "villager_occupied");
-			return;
-		}
-		if (!setVillagerBox(stack))
-			return;
-		stack.shrink(1);
+	void installVillager(CompoundTag entityData) {
+		setVillager(entityData);
 		markIoChanged();
 		sendData();
+	}
+
+	void showInstalledMessage(Player player) {
 		player.displayClientMessage(Component.translatable("create_biotech.biocomputing.villager_installed",
 			villagerLibraries.label(catalog)), true);
 	}
 
-	ItemStack ejectVillager() {
-		ItemStack box = takeVillagerBox();
-		stopProgram();
-		markIoChanged();
-		sendData();
-		return box;
-	}
-
-	ItemStack takeVillagerBox() {
-		ItemStack box = villagerBox;
-		villagerBox = ItemStack.EMPTY;
-		profession = "";
-		villagerLibraries = ComputerLibrary.LibrarySet.CORE_ONLY;
-		return box;
-	}
-
-	private boolean setVillagerBox(ItemStack stack) {
-		if (!CapturedEntityBoxItem.isBox(stack))
-			return false;
-		CompoundTag villager = CapturedEntityBoxHelper.getCapturedEntityData(stack, EntityType.VILLAGER);
-		if (villager == null)
-			return false;
-		villagerBox = stack.copyWithCount(1);
-		profession = villager.getCompound(KEY_VILLAGER_DATA).getString("profession");
+	private void setVillager(@Nullable CompoundTag data) {
+		villager = data == null ? null : data.copy();
+		profession = villager == null ? "" : villager.getCompound(KEY_VILLAGER_DATA).getString("profession");
 		villagerLibraries = catalog.forProfession(profession);
-		return true;
+	}
+
+	void saveVillagerToItem(ItemStack stack) {
+		if (villager == null)
+			return;
+		// Carry only the villager. Programs and private network bindings belong to the placed machine.
+		CompoundTag data = new CompoundTag();
+		data.put(KEY_VILLAGER, villager.copy());
+		BlockItem.setBlockEntityData(stack, getType(), data);
 	}
 
 	void showInteractionMessage(Player player, String key) {
@@ -462,7 +455,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	@Override
 	public CompoundTag writeClient(CompoundTag tag, HolderLookup.Provider registries) {
-		CompoundTag villager = CapturedEntityBoxHelper.getCapturedEntityData(villagerBox, EntityType.VILLAGER);
 		if (villager != null) {
 			CompoundTag data = villager.getCompound(KEY_VILLAGER_DATA);
 			CompoundTag appearance = new CompoundTag();
@@ -478,10 +470,20 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	@Override
 	public void readClient(CompoundTag tag, HolderLookup.Provider registries) {
 		CompoundTag appearance = tag.getCompound(KEY_VILLAGER_APPEARANCE);
-		villagerAppearance = appearance.isEmpty() ? null : VillagerData.CODEC.parse(NbtOps.INSTANCE, appearance)
-			.result()
-			.map(data -> new VillagerAppearance(data, appearance.getBoolean("baby")))
-			.orElse(null);
+		VillagerAppearance next = appearance.isEmpty() ? null
+			: VillagerAppearance.read(appearance, appearance.getBoolean("baby"));
+		if (Objects.equals(villagerAppearance, next))
+			return;
+		villagerAppearance = next;
+		if (level == null || !level.isClientSide)
+			return;
+		requestModelDataUpdate();
+		level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+		// The upper half reads the lower half's model data, even across a render-section boundary.
+		BlockPos above = worldPosition.above();
+		BlockState upper = level.getBlockState(above);
+		if (upper.is(getBlockState().getBlock()))
+			level.sendBlockUpdated(above, upper, upper, Block.UPDATE_CLIENTS);
 	}
 
 	@Override
@@ -510,8 +512,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		tag.put(KEY_WIRELESS, wireless.save());
 		tag.put(KEY_LOGISTICS, logistics.save());
 		runtime.saveBindingNames(tag);
-		if (!villagerBox.isEmpty())
-			tag.put(KEY_VILLAGER, villagerBox.save(registries));
+		if (villager != null)
+			tag.put(KEY_VILLAGER, villager.copy());
 	}
 
 	@Override
@@ -551,13 +553,37 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		wireless.load(tag.getList(KEY_WIRELESS, Tag.TAG_COMPOUND), runtime::hasWirelessName);
 		logistics.load(tag.getCompound(KEY_LOGISTICS), runtime::hasStockName);
 		runtime.retainBoundNames(wireless.boundSlots(), logistics.boundSlots());
-		takeVillagerBox();
-		setVillagerBox(ItemStack.parseOptional(registries, tag.getCompound(KEY_VILLAGER)));
+		if (tag.contains(KEY_VILLAGER, Tag.TAG_COMPOUND)) {
+			setVillager(tag.getCompound(KEY_VILLAGER));
+		} else if (tag.contains(LEGACY_VILLAGER_BOX, Tag.TAG_COMPOUND)) {
+			ItemStack oldBox = ItemStack.parseOptional(registries, tag.getCompound(LEGACY_VILLAGER_BOX));
+			setVillager(CapturedEntityBoxHelper.getCapturedEntityData(oldBox, EntityType.VILLAGER));
+		} else {
+			setVillager(null);
+		}
 
 		displayDirty = true;
 		displayCooldown = 0;
 		ioVersion++;
 	}
 
-	public record VillagerAppearance(VillagerData data, boolean baby) {}
+	/** Immutable model data. Ignore clothing and badge variants that vanilla never displays. */
+	public record VillagerAppearance(ResourceLocation type, @Nullable ResourceLocation profession, int level, boolean baby) {
+		public static VillagerAppearance fromItemTag(CompoundTag tag) {
+			CompoundTag villager = tag.getCompound(KEY_VILLAGER);
+			return read(villager.getCompound(KEY_VILLAGER_DATA), villager.getInt("Age") < 0);
+		}
+
+		private static VillagerAppearance read(CompoundTag tag, boolean baby) {
+			VillagerData data = VillagerData.CODEC.parse(NbtOps.INSTANCE, tag).result().orElse(null);
+			if (data == null)
+				return new VillagerAppearance(ResourceLocation.withDefaultNamespace("plains"), null, 0, baby);
+			VillagerProfession job = data.getProfession();
+			ResourceLocation profession = baby || job == VillagerProfession.NONE ? null
+				: BuiltInRegistries.VILLAGER_PROFESSION.getKey(job);
+			int level = profession == null || job == VillagerProfession.NITWIT ? 0
+				: Math.min(data.getLevel(), VillagerData.MAX_VILLAGER_LEVEL);
+			return new VillagerAppearance(BuiltInRegistries.VILLAGER_TYPE.getKey(data.getType()), profession, level, baby);
+		}
+	}
 }

@@ -1,0 +1,17 @@
+{
+  "type": "create:item_application",
+  "ingredients": [
+    {
+      "item": "create_biotech:empty_computer"
+    },
+    {
+      "type": "create_biotech:captured_entity_box",
+      "entity": "minecraft:villager"
+    }
+  ],
+  "results": [
+    {
+      "id": "create_biotech:computer"
+    }
+  ]
+}

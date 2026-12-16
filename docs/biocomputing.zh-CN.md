@@ -4,6 +4,10 @@
 
 ## 快速上手
 
+放置空的生物计算机（`create_biotech:empty_computer`），手持装有村民的纸箱或大纸箱右击上半部或下半部，即可通过 [Create 物品应用配方](../src/main/resources/data/create_biotech/recipe/item_application/computer_manual_only.json) 装入村民。生存模式下会返还对应的空纸箱。装入时保留当前脚本和网络绑定，村民的职业决定可用的扩展库。
+
+村民装入后无法单独取出或替换。拆除空机掉落空机，拆除已装入村民的机器掉落生物计算机（`create_biotech:computer`）。重新放置成品会恢复原村民，脚本和网络绑定不会随物品转移。
+
 可直接安装 [工程库数据包](../examples/biocomputing/datapack) 或 [KubeJS 校准库](../examples/biocomputing/kubejs/server_scripts/biocomputing.js)。安装方法和预期输出见 [示例说明](../examples/biocomputing/README.zh-CN.md)。两者都支持 `/reload`，也可以单独使用。Java 附属模组可以直接内置同样的 `data/` 资源。
 
 | 文件路径 | 资源 ID | 用途 |

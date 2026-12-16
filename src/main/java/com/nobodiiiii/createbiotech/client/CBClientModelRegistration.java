@@ -3,6 +3,7 @@ package com.nobodiiiii.createbiotech.client;
 import java.util.Map;
 
 import com.nobodiiiii.createbiotech.content.automaticfishreleasemachine.AutomaticFishReleaseMachineRenderer;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerModel;
 import com.nobodiiiii.createbiotech.content.bionicmechanism.BionicMechanismItemRenderer;
 import com.nobodiiiii.createbiotech.content.experience.ExperiencePumpRenderer;
 import com.nobodiiiii.createbiotech.content.boneratchet.BoneRatchetRenderer;
@@ -58,6 +59,7 @@ final class CBClientModelRegistration {
 	static boolean customBlockModelsRegistered;
 
 	static void registerAdditionalModels(ModelEvent.RegisterAdditional event) {
+		ComputerModel.registerTemplates(event);
 		java.util.function.Consumer<net.minecraft.resources.ResourceLocation> register = location ->
 			event.register(new ModelResourceLocation(location, ModelResourceLocation.STANDALONE_VARIANT));
 		MachineCreatureModels.allPartials()
@@ -132,6 +134,7 @@ final class CBClientModelRegistration {
 	}
 
 	static void modifyBakedModels(ModelEvent.ModifyBakingResult event) {
+		ComputerModel.register(event);
 		FrogStemDuctModel.register(event);
 		var models = event.getModels();
 		TextureAtlasSprite wheelParticle = event.getTextureGetter().apply(new Material(
