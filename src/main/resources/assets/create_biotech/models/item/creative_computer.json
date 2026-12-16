@@ -22,6 +22,18 @@
         ]
       }
     },
+    "villager": {
+      "parent": "create_biotech:block/computer/creative_villager_upper",
+      "transform": {
+        "translation": [0, 1, 0]
+      }
+    },
+    "lever": {
+      "parent": "create_biotech:block/computer/lever",
+      "transform": {
+        "translation": [0, 1, 0]
+      }
+    },
     "glass": {
       "parent": "create_biotech:block/computer/upper_glass",
       "transform": {

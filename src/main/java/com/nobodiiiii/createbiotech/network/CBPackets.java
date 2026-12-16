@@ -11,6 +11,7 @@ import java.util.function.Function;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalogPacket;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLeverPacket;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket;
 import com.nobodiiiii.createbiotech.entity.ai.BionicHeadDataPacket;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTraitDonorsPacket;
@@ -83,7 +84,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 public final class CBPackets {
 
-	private static final String NETWORK_VERSION = "76";
+	private static final String NETWORK_VERSION = "78";
 	private static final List<ServerRegistration<?>> SERVERBOUND = new ArrayList<>();
 	private static final List<ClientRegistration<?>> CLIENTBOUND = new ArrayList<>();
 	private static final Map<Class<?>, Integer> SERVERBOUND_IDS = new HashMap<>();
@@ -163,6 +164,8 @@ public final class CBPackets {
 			DevouredBodyMeasurementPacket::write, DevouredBodyMeasurementPacket::handle);
 		registerServer(ComputerProgramPacket.class, ComputerProgramPacket::new,
 			ComputerProgramPacket::write, ComputerProgramPacket::handle);
+		registerServer(ComputerLeverPacket.class, ComputerLeverPacket::new,
+			ComputerLeverPacket::write, ComputerLeverPacket::handle);
 
 		registerClient(PowerBeltEntityAnimationPacket.class, PowerBeltEntityAnimationPacket::new,
 			PowerBeltEntityAnimationPacket::write);

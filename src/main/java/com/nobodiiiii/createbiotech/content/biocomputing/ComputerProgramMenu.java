@@ -36,6 +36,7 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 	private ProgramUpdate editResponse;
 	private Snapshot snapshot = Snapshot.EMPTY;
 	private long sentVersion = -1;
+	@Nullable private ComputerNetwork sentNetwork;
 	private int updateCooldown;
 
 	public ComputerProgramMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
@@ -56,8 +57,10 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 
 	static void open(ServerPlayer player, ComputerBlockEntity computer) {
 		ProgramState state = programsOf(computer);
-		player.openMenu(new SimpleMenuProvider((id, inventory, owner) -> new ComputerProgramMenu(id, inventory, player, computer, state),
-			computer.getBlockState().getBlock().getName()), state::write);
+		var menu = new SimpleMenuProvider((id, inventory, owner) -> new ComputerProgramMenu(id, inventory, player, computer, state),
+			computer.getBlockState().getBlock().getName());
+		if (player.openMenu(menu, state::write).isPresent())
+			computer.network().acknowledgeLeverResult();
 	}
 
 	private void addInventorySamples(Inventory inventory) {
@@ -70,8 +73,9 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 	}
 
 	private static ProgramState programsOf(ComputerBlockEntity computer) {
-		computer.refreshCatalog();
-		return new ProgramState(computer.programRevision(), ComputerCatalog.server().revision(), computer.program(), computer.executionProgram(), computer.libraries());
+		ComputerNetwork network = computer.network();
+		return new ProgramState(computer.programRevision(), ComputerCatalog.server().revision(), computer.program(),
+			network.executionProgram(), network.libraries(), network.computerCount(), computer.networkIndex(), network.differentPrograms());
 	}
 
 	public ProgramState programState() { return programState; }
@@ -95,26 +99,27 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 	void apply(ServerPlayer player, Action action, long expectedRevision, long catalogRevision, Optional<ComputerProgram> program) {
 		if (player != viewer || !stillValid(player))
 			return;
-		boolean mayEdit = player.level().mayInteract(player, computer.getBlockPos());
+		ComputerNetwork network = computer.network();
 		if (action == Action.STOP) {
-			if (mayEdit) {
-				computer.stopProgram();
-				updateCooldown = 0;
-			}
+			network.stop();
+			updateCooldown = 0;
 			return;
 		}
-		if (!mayEdit || program.isEmpty()) {
+		if (program.isEmpty()) {
 			sendPrograms(programsOf(computer), EditResult.REJECTED);
 			return;
 		}
-		computer.refreshCatalog();
 		var catalog = ComputerCatalog.server();
 		if (expectedRevision != computer.programRevision() || catalogRevision != catalog.revision()) {
 			sendPrograms(programsOf(computer), EditResult.CONFLICT);
 			return;
 		}
 		ComputerProgram submitted = program.orElseThrow().rebind(catalog);
-		if (submitted.firstUnavailableBlock(computer.libraries(), action == Action.SAVE) != null) {
+		if (!submitted.fits(network.blockLimit())) {
+			sendPrograms(programsOf(computer), EditResult.BLOCK_LIMIT);
+			return;
+		}
+		if (submitted.firstUnavailableBlock(network.libraries(), action == Action.SAVE) != null) {
 			sendPrograms(programsOf(computer), EditResult.LIBRARY_LOCKED);
 			return;
 		}
@@ -127,9 +132,9 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 			return;
 		}
 		if (action == Action.SAVE)
-			computer.saveProgram(submitted);
+			network.save(submitted);
 		else
-			computer.run(submitted, player.getUUID());
+			network.run(computer, submitted, player.getUUID());
 		sendPrograms(programsOf(computer), EditResult.ACCEPTED);
 		updateCooldown = 0;
 	}
@@ -156,7 +161,7 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 	@Override
 	public void broadcastChanges() {
 		super.broadcastChanges();
-		if (computer == null)
+		if (computer == null || !stillValid(viewer))
 			return;
 		if (updateCooldown > 0) {
 			updateCooldown--;
@@ -165,11 +170,13 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 		ProgramState programs = programsOf(computer);
 		if (!programs.equals(programState))
 			sendPrograms(programs, EditResult.SYNC);
-		long version = computer.syncVersion();
-		if (sentVersion != version) {
+		ComputerNetwork network = computer.network();
+		long version = network.syncVersion();
+		if (sentNetwork != network || sentVersion != version) {
+			sentNetwork = network;
 			sentVersion = version;
 			updateCooldown = 3;
-			CBPackets.sendToPlayer(new ComputerProgramPacket.StatusUpdate(containerId, computer.snapshot()), viewer);
+			CBPackets.sendToPlayer(new ComputerProgramPacket.StatusUpdate(containerId, network.snapshot()), viewer);
 		}
 	}
 

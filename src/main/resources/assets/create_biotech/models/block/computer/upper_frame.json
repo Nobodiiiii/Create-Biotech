@@ -19,6 +19,14 @@
       }
     },
     {
+      "name": "nose_slot",
+      "from": [7, 7, 3],
+      "to": [9, 7, 5],
+      "faces": {
+        "down": {"uv": [4.296296, 14.5, 3.703704, 15.5], "texture": "#atlas"}
+      }
+    },
+    {
       "from": [13, 8.5, 5.5],
       "to": [15, 11.5, 10.5],
       "faces": {
@@ -48,18 +56,6 @@
         "up": {"uv": [0, 13.5, 2, 14], "texture": "#atlas"},
         "north": {"uv": [2, 13, 0, 11], "texture": "#atlas"},
         "south": {"uv": [2.25, 11, 4.25, 13], "texture": "#atlas"}
-      }
-    },
-    {
-      "from": [7, 9, -2],
-      "to": [9, 11, 3],
-      "rotation": {"angle": -45, "axis": "y", "origin": [8, 10, 3]},
-      "faces": {
-        "down": {"uv": [5, 14, 4.5, 11.5], "texture": "#atlas"},
-        "east": {"uv": [4.5, 11.5, 5, 14], "texture": "#atlas", "rotation": 90},
-        "up": {"uv": [4.5, 11.5, 5, 14], "texture": "#atlas"},
-        "west": {"uv": [5, 14, 4.5, 11.5], "texture": "#atlas", "rotation": 90},
-        "north": {"uv": [5.75, 12.5, 5.25, 11.5], "texture": "#atlas"}
       }
     },
     {

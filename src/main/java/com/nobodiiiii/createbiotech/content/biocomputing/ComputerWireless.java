@@ -80,8 +80,14 @@ final class ComputerWireless {
 
 	void flushOutputs() {
 		if (computer.getLevel() instanceof ServerLevel level) {
-			for (Radio radio : channelRadios)
+			boolean receiving = false;
+			boolean transmitting = false;
+			for (Radio radio : channelRadios) {
 				radio.publish(level);
+				receiving |= radio.externalInput;
+				transmitting |= radio.publishedPower > 0;
+			}
+			computer.updateWirelessLights(receiving, transmitting);
 		}
 	}
 
@@ -126,6 +132,7 @@ final class ComputerWireless {
 			radio.frequency = EMPTY_PAIR;
 			radio.key = null;
 			radio.input = 0;
+			radio.externalInput = false;
 			radio.setOutput(0, 0);
 			if (!hasName.test(slot))
 				continue;
@@ -161,6 +168,7 @@ final class ComputerWireless {
 		@Nullable
 		private Couple<Frequency> publishedKey;
 		private int input;
+		private boolean externalInput;
 		private int output;
 		private int publishedPower;
 		private long pulseUntil;
@@ -202,6 +210,7 @@ final class ComputerWireless {
 		}
 
 		int sample(@Nullable Level level) {
+			externalInput = false;
 			if (key == null || !(level instanceof ServerLevel))
 				return 0;
 			Set<IRedstoneLinkable> network = Create.REDSTONE_LINK_NETWORK_HANDLER.networksIn(level).get(key);
@@ -211,8 +220,12 @@ final class ComputerWireless {
 			for (IRedstoneLinkable source : network) {
 				if (!RedstoneLinkNetworkHandler.withinRange(this, source) || !source.isAlive())
 					continue;
-				max = Math.max(max, source.getTransmittedStrength());
-				if (max >= 15)
+				int power = source.getTransmittedStrength();
+				// Programs can read their own transmissions. Only other transmitters light the input tube.
+				if (power > 0 && !(source instanceof Radio && source.getLocation().equals(getLocation())))
+					externalInput = true;
+				max = Math.max(max, power);
+				if (max >= 15 && externalInput)
 					return 15;
 			}
 			return max;

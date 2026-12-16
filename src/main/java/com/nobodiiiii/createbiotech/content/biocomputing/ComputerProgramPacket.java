@@ -25,7 +25,7 @@ import net.minecraft.world.entity.player.Player;
 
 public record ComputerProgramPacket(int menuId, Action action, long expectedRevision, long catalogRevision, Optional<ComputerProgram> program) {
 	public enum Action { SAVE, RUN, STOP }
-	public enum EditResult { SYNC, ACCEPTED, CONFLICT, REJECTED, LIBRARY_LOCKED, INCOMPLETE, STOCK_LINK_REQUIRED }
+	public enum EditResult { SYNC, ACCEPTED, CONFLICT, REJECTED, LIBRARY_LOCKED, INCOMPLETE, STOCK_LINK_REQUIRED, BLOCK_LIMIT }
 
 	public ComputerProgramPacket(RegistryFriendlyByteBuf buffer) {
 		this(
@@ -52,10 +52,13 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 	}
 
 	public record ProgramState(long revision, long catalogRevision, ComputerProgram saved,
-		@Nullable ComputerProgram execution, ComputerLibrary.LibrarySet libraries) {
+		@Nullable ComputerProgram execution, ComputerLibrary.LibrarySet libraries, int computers, int index, boolean differentPrograms) {
+		public int blockLimit() { return ComputerProgram.blockLimit(computers); }
+
 		ProgramState(RegistryFriendlyByteBuf buffer) {
 			this(buffer.readVarLong(), buffer.readVarLong(), ComputerProgramWire.read(buffer, ComputerCatalog.client()),
-				buffer.readBoolean() ? ComputerProgramWire.read(buffer, ComputerCatalog.client()) : null, readLibraries(buffer));
+				buffer.readBoolean() ? ComputerProgramWire.read(buffer, ComputerCatalog.client()) : null, readLibraries(buffer),
+				buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean());
 		}
 
 		private static ComputerLibrary.LibrarySet readLibraries(RegistryFriendlyByteBuf buffer) {
@@ -69,7 +72,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 
 		ProgramState rebind(ComputerCatalog catalog) {
 			return new ProgramState(revision, catalogRevision, saved.rebind(catalog),
-				execution == null ? null : execution.rebind(catalog), libraries);
+				execution == null ? null : execution.rebind(catalog), libraries, computers, index, differentPrograms);
 		}
 
 		void write(RegistryFriendlyByteBuf buffer) {
@@ -83,6 +86,9 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			buffer.writeVarInt(libraries.ids().size());
 			for (var id : libraries.ids())
 				buffer.writeUtf(id.toString(), ComputerBlockDefinition.MAX_ID);
+			buffer.writeVarInt(computers);
+			buffer.writeVarInt(index);
+			buffer.writeBoolean(differentPrograms);
 		}
 	}
 
@@ -119,6 +125,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				buffer.writeVarInt(diagnostic.blockIndex());
 			}
 
+			buffer.writeVarInt(snapshot.channels().size() / Channel.VALUES.length);
 			buffer.writeVarInt(snapshot.output().size());
 			for (Component line : snapshot.output())
 				ComponentSerialization.STREAM_CODEC.encode(buffer, line);
@@ -129,14 +136,12 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				ComponentSerialization.STREAM_CODEC.encode(buffer, variable.value());
 			}
 
-			buffer.writeVarInt(snapshot.channels().size());
 			for (ChannelState channel : snapshot.channels()) {
 				buffer.writeUtf(channel.first(), ComputerRuntime.MAX_VALUE_LENGTH);
 				buffer.writeUtf(channel.second(), ComputerRuntime.MAX_VALUE_LENGTH);
 				buffer.writeByte(channel.input());
 				buffer.writeByte(channel.output());
 			}
-			buffer.writeByte(snapshot.boundStockSlots());
 			for (String name : snapshot.wirelessNames())
 				buffer.writeUtf(name, ComputerRuntime.MAX_VALUE_LENGTH);
 			for (String name : snapshot.stockNames())
@@ -157,7 +162,9 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				? new Diagnostic(buffer.readEnum(Problem.class), Math.clamp(buffer.readVarInt(), -1, ComputerProgram.MAX_BLOCKS - 1))
 				: null;
 
-			int lineCount = ComputerProgramWire.readCount(buffer, ComputerRuntime.MAX_OUTPUT_LINES);
+			// Even unbound channels require two string lengths and two signal bytes on the wire.
+			int computers = ComputerProgramWire.readCount(buffer, buffer.readableBytes() / (Channel.VALUES.length * 4));
+			int lineCount = ComputerProgramWire.readCount(buffer, computers * ComputerIO.OUTPUT_LINES);
 			List<Component> lines = new ArrayList<>(lineCount);
 			for (int i = 0; i < lineCount; i++)
 				lines.add(ComponentSerialization.STREAM_CODEC.decode(buffer));
@@ -168,26 +175,26 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				variables.add(new Variable(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH),
 					ComponentSerialization.STREAM_CODEC.decode(buffer)));
 
-			int channelCount = ComputerProgramWire.readCount(buffer, Channel.VALUES.length);
+			int channelCount = computers * Channel.VALUES.length;
 			List<ChannelState> channels = new ArrayList<>(channelCount);
 			for (int i = 0; i < channelCount; i++)
 				channels.add(new ChannelState(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH),
 					buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH), Math.clamp(buffer.readByte(), 0, 15),
 					Math.clamp(buffer.readByte(), 0, 15)));
-			int boundStockSlots = buffer.readUnsignedByte();
-			List<String> wirelessNames = new ArrayList<>(Channel.VALUES.length);
-			for (int i = 0; i < Channel.VALUES.length; i++)
+			List<String> wirelessNames = new ArrayList<>(channelCount);
+			for (int i = 0; i < channelCount; i++)
 				wirelessNames.add(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH));
-			List<String> stockNames = new ArrayList<>(ComputerIO.STOCK_NETWORK_SLOTS);
-			for (int i = 0; i < ComputerIO.STOCK_NETWORK_SLOTS; i++)
+			int stockCount = computers * ComputerIO.STOCK_NETWORK_SLOTS;
+			List<String> stockNames = new ArrayList<>(stockCount);
+			for (int i = 0; i < stockCount; i++)
 				stockNames.add(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH));
 
-			int portCount = ComputerProgramWire.readCount(buffer, ComputerIO.INPUT_PORTS);
+			int portCount = ComputerProgramWire.readCount(buffer, computers * ComputerIO.INPUT_PORTS);
 			List<InputPortInfo> ports = new ArrayList<>(portCount);
 			for (int i = 0; i < portCount; i++)
-				ports.add(new InputPortInfo(1 + ComputerProgramWire.readCount(buffer, ComputerIO.INPUT_PORTS - 1),
+				ports.add(new InputPortInfo(1 + ComputerProgramWire.readCount(buffer, computers * ComputerIO.INPUT_PORTS - 1),
 					buffer.readBlockPos(), ComputerProgramWire.readCount(buffer, ComputerRuntime.MAX_ENTRIES)));
-			return new Snapshot(status, activeBlockIndex, diagnostic, lines, variables, channels, ports, boundStockSlots, wirelessNames, stockNames);
+			return new Snapshot(status, activeBlockIndex, diagnostic, lines, variables, channels, ports, wirelessNames, stockNames);
 		}
 
 		public void handle(Player player) {

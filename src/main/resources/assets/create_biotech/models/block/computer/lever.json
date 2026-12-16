@@ -1,0 +1,22 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "particle": "create:block/brass_casing",
+    "atlas": "create_biotech:block/computer/atlas"
+  },
+  "elements": [
+    {
+      "from": [7, 9, -2],
+      "to": [9, 11, 3],
+      "rotation": {"angle": -45, "axis": "y", "origin": [8, 10, 3]},
+      "faces": {
+        "down": {"uv": [5, 14, 4.5, 11.5], "texture": "#atlas"},
+        "east": {"uv": [4.5, 11.5, 5, 14], "texture": "#atlas", "rotation": 90},
+        "up": {"uv": [4.5, 11.5, 5, 14], "texture": "#atlas"},
+        "west": {"uv": [5, 14, 4.5, 11.5], "texture": "#atlas", "rotation": 90},
+        "north": {"uv": [5.75, 12.5, 5.25, 11.5], "texture": "#atlas"}
+      }
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import java.util.List;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerLeverInteraction;
 import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.nobodiiiii.createbiotech.registry.CBItems;
@@ -59,21 +60,17 @@ public final class ComputerBlock extends BaseEntityBlock implements IWrenchable,
 	public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
 	public static final EnumProperty<DoubleBlockHalf> HALF = BlockStateProperties.DOUBLE_BLOCK_HALF;
 
+	private static final VoxelShape LEVER_BASE = box(4, 8, 2, 12, 12, 3);
+	private static final VoxelShaper LEVER_SHAPES = VoxelShaper.forHorizontal(LEVER_BASE, Direction.NORTH);
 	private static final VoxelShaper LOWER_SHAPES = VoxelShaper.forHorizontal(Shapes.or(
-		box(0, 0, 0, 16, 4, 16),
-		box(10, 4, 10, 13, 5, 11), box(10, 4, 5, 13, 5, 6),
-		box(3, 4, 10, 6, 5, 11), box(3, 4, 6, 4, 5, 10),
-		box(3, 4, 5, 6, 5, 6), box(12, 4, 6, 13, 5, 10),
-		box(3, 4, 13, 13, 13, 16), box(4, 13, 13, 12, 16, 16)), Direction.NORTH);
+		box(0, 0, 0, 16, 4, 16), // Base
+		box(3, 4, 13, 13, 16, 16) // Lower backplate
+	), Direction.NORTH);
 	private static final VoxelShaper UPPER_SHAPES = VoxelShaper.forHorizontal(Shapes.or(
-		// Rear column, head housing and front lever
-		box(4, 0, 13, 12, 2, 16), box(5, 2, 13, 11, 7, 16), box(4, 7, 13, 12, 13, 16),
-		box(3, 7, 3, 13, 13, 13), box(4, 8, 2, 12, 12, 3), box(7, 9, 0, 12, 11, 2),
-		// Tubes, antenna and top fittings
-		box(0, 8.5, 4.5, 3, 11.5, 7.5), box(0, 8.5, 8.5, 3, 11.5, 11.5),
-		box(13, 8.5, 5.5, 15, 11.5, 10.5), box(13.5, 11.5, 5.5, 14.5, 16, 10.5),
-		box(7, 13, 4, 12, 15, 8), box(4, 13, 4.5, 7, 16, 7.5),
-		box(5, 13, 9, 11, 15, 11)), Direction.NORTH);
+		LEVER_BASE,
+		box(3, 7, 3, 13, 13, 13), // Head housing
+		box(4, 0, 13, 12, 13, 16) // Upper backplate
+	), Direction.NORTH);
 
 	private final boolean creative;
 
@@ -113,6 +110,11 @@ public final class ComputerBlock extends BaseEntityBlock implements IWrenchable,
 			CompoundTag villager = new CompoundTag();
 			villager.putString("id", "minecraft:villager");
 			computer.installVillager(villager);
+		}
+		if (level instanceof ServerLevel server) {
+			ComputerNetwork.invalidateAround(server, pos);
+			if (placer instanceof ServerPlayer player && level.getBlockEntity(pos) instanceof ComputerBlockEntity computer)
+				computer.network().inheritOnPlacement(computer, player);
 		}
 	}
 
@@ -208,15 +210,26 @@ public final class ComputerBlock extends BaseEntityBlock implements IWrenchable,
 		if (player.isSpectator() || !hasPair(level, lowerPos, state.setValue(HALF, DoubleBlockHalf.LOWER))
 			|| !level.mayInteract(player, lowerPos))
 			return InteractionResult.PASS;
-		if (player instanceof ServerPlayer serverPlayer
-			&& level.getBlockEntity(lowerPos) instanceof ComputerBlockEntity computer) {
+		if (!(level.getBlockEntity(lowerPos) instanceof ComputerBlockEntity computer))
+			return InteractionResult.PASS;
+		boolean lever = !isLower(state) && hitsLeverBase(state.getValue(FACING), hit);
+		if (lever && level.isClientSide && player.isLocalPlayer())
+			ComputerLeverInteraction.begin(computer);
+		if (player instanceof ServerPlayer serverPlayer) {
 			if (!computer.mayEdit(player)) {
 				computer.showInteractionMessage(player, "stock_protected");
+			} else if (lever) {
+				computer.beginLeverPull(serverPlayer);
 			} else {
 				ComputerProgramMenu.open(serverPlayer, computer);
 			}
 		}
 		return InteractionResult.sidedSuccess(level.isClientSide);
+	}
+
+	public static boolean hitsLeverBase(Direction facing, BlockHitResult hit) {
+		return LEVER_SHAPES.get(facing).bounds().inflate(1e-5)
+			.contains(hit.getLocation().subtract(Vec3.atLowerCornerOf(hit.getBlockPos())));
 	}
 
 	@Override

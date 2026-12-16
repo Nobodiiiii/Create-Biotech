@@ -26,6 +26,7 @@ public final class ComputerDisplaySource extends DisplaySource {
 		if (!(context.level().getBlockEntity(anchor) instanceof ComputerBlockEntity computer))
 			return EMPTY;
 
+		computer.pulseDisplayLink();
 		List<Component> lines = computer.outputLinesSnapshot();
 		int lastNonEmpty = lines.size() - 1;
 		while (lastNonEmpty >= 0 && CommonComponents.EMPTY.equals(lines.get(lastNonEmpty)))

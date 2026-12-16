@@ -40,6 +40,10 @@ import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Pl
 final class ScratchDraft {
 	private static final int MAX_HISTORY = 24;
 
+	private int blockLimit = ComputerProgram.BLOCKS_PER_COMPUTER;
+	private long countRevision = -1;
+	private int cachedCount;
+
 	final List<Tile> commands = new ArrayList<>();
 	final List<CanvasStack> detachedStacks = new ArrayList<>();
 	final List<LooseData> looseData = new ArrayList<>();
@@ -76,10 +80,18 @@ final class ScratchDraft {
 		return cachedSnapshot;
 	}
 
+	void setBlockLimit(int limit) { blockLimit = limit; }
+	int blockLimit() { return blockLimit; }
+	boolean overLimit() { return looseData.size() > blockLimit || blockCount() > blockLimit; }
+
 	int blockCount() {
-		return commands.stream().mapToInt(Tile::count).sum()
-			+ detachedStacks.stream().flatMap(stack -> stack.tiles.stream()).mapToInt(Tile::count).sum()
-			+ looseData.stream().mapToInt(data -> data.element.count()).sum();
+		if (countRevision != revision) {
+			cachedCount = commands.stream().mapToInt(Tile::count).sum()
+				+ detachedStacks.stream().flatMap(stack -> stack.tiles.stream()).mapToInt(Tile::count).sum()
+				+ looseData.stream().mapToInt(data -> data.element.count()).sum();
+			countRevision = revision;
+		}
+		return cachedCount;
 	}
 
 	long layer(Object root) {
@@ -358,8 +370,8 @@ final class ScratchDraft {
 	private boolean fitsSelection(ScratchDraft selection) {
 		return !(selection.commands.isEmpty() && selection.detachedStacks.isEmpty() && selection.looseData.isEmpty())
 			&& selection.commands.stream().allMatch(tile -> tile.definition.isDeclaration() && tile.position != null)
-			&& looseData.size() + selection.looseData.size() <= ComputerProgram.MAX_BLOCKS
-			&& blockCount() + selection.blockCount() <= ComputerProgram.MAX_BLOCKS;
+			&& looseData.size() + selection.looseData.size() <= blockLimit
+			&& blockCount() + selection.blockCount() <= blockLimit;
 	}
 
 	List<Element> pasteSelection(ComputerProgram selection, int x, int y, Map<Tile, CanvasPosition> currentDeclarationPositions) {
@@ -436,7 +448,7 @@ final class ScratchDraft {
 		if (location != null && location.depth() > ComputerProgram.MAX_DEPTH)
 			return false;
 		int removedBlocks = replaced == null ? 0 : replaced.count();
-		return blockCount() - removedBlocks + 1 <= ComputerProgram.MAX_BLOCKS;
+		return blockCount() - removedBlocks + 1 <= blockLimit;
 	}
 
 	static Op nameFamily(Op op) {
@@ -545,7 +557,7 @@ final class ScratchDraft {
 		if (tile.op() != Op.IF_ELSE)
 			return false;
 		if (row < 0) {
-			if (blockCount() >= ComputerProgram.MAX_BLOCKS)
+			if (blockCount() >= blockLimit)
 				return false;
 			recordUndo();
 			tile.fields.add(Field.withDefault(tile.definition.slot(0)));
@@ -569,7 +581,7 @@ final class ScratchDraft {
 			if (list.fields.size() >= list.op().maxInputs())
 				return;
 			recordUndo();
-			int available = depth >= ComputerProgram.MAX_DEPTH ? 0 : ComputerProgram.MAX_BLOCKS - blockCount();
+			int available = depth >= ComputerProgram.MAX_DEPTH ? 0 : blockLimit - blockCount();
 			for (Slot slot : list.definition.slots()) {
 				Field field = Field.withDefault(slot);
 				if (field.value != null && field.value.count() > 0) {
@@ -620,12 +632,12 @@ final class ScratchDraft {
 		if (from != null && replaced != null && replaced.contains(from.owner()))
 			return false;
 		boolean addsLooseValue = to instanceof LoosePoint || (keepReplaced && replaced != null);
-		if (addsLooseValue && !(from instanceof LoosePoint) && looseData.size() >= ComputerProgram.MAX_BLOCKS)
+		if (addsLooseValue && !(from instanceof LoosePoint) && looseData.size() >= blockLimit)
 			return false;
 		if (from != null)
 			return true;
 		int removedBlocks = keepReplaced || replaced == null ? 0 : replaced.count();
-		return blockCount() - removedBlocks + element.count() <= ComputerProgram.MAX_BLOCKS;
+		return blockCount() - removedBlocks + element.count() <= blockLimit;
 	}
 
 	private static boolean fitsAt(Element element, Location to) {

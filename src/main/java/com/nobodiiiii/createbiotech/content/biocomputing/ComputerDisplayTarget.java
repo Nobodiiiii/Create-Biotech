@@ -22,15 +22,19 @@ public final class ComputerDisplayTarget extends DisplayTarget {
 	@Override
 	public void acceptText(int line, List<MutableComponent> text, DisplayLinkContext context) {
 		ComputerBlockEntity computer = resolveComputer(context.level(), context.getTargetPos());
-		if (computer == null || line < 0 || line >= ComputerIO.INPUT_PORTS)
+		if (computer == null || line < 0 || line >= computer.inputPortCount())
 			return;
+		computer.pulseDisplayLink();
 		// Create sends DisplaySource.EMPTY (one blank component) when a source has no rows.
-		computer.receiveInputPort(line, ComputerInputPort.receive(context.getSourcePos(), text == DisplaySource.EMPTY ? List.of() : text));
+		ComputerInputPort input = ComputerInputPort.receive(context.getSourcePos(), text == DisplaySource.EMPTY ? List.of() : text);
+		computer.network().receiveInputPort(line, input);
 	}
 
 	@Override
 	public DisplayTargetStats provideStats(DisplayLinkContext context) {
-		return new DisplayTargetStats(ComputerIO.INPUT_PORTS, ComputerRuntime.MAX_VALUE_LENGTH, this);
+		ComputerBlockEntity computer = resolveComputer(context.level(), context.getTargetPos());
+		int ports = computer == null ? ComputerIO.INPUT_PORTS : computer.inputPortCount();
+		return new DisplayTargetStats(ports, ComputerRuntime.MAX_VALUE_LENGTH, this);
 	}
 
 	@Override

@@ -12,6 +12,9 @@
         "atlas": "create_biotech:block/computer/creative_atlas"
       }
     },
+    "villager": {
+      "parent": "create_biotech:block/computer/creative_villager_upper"
+    },
     "glass": {
       "parent": "create_biotech:block/computer/upper_glass"
     }

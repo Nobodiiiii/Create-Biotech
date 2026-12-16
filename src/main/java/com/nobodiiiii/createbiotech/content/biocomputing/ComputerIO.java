@@ -18,11 +18,17 @@ public interface ComputerIO {
 	int INPUT_PORTS = 8;
 	int OUTPUT_LINES = 8;
 
-	int readRedstone(Channel channel);
+	int computerCount();
 
-	void writeRedstone(Channel channel, int power, int pulseTicks);
+	ComputerChannelNames wirelessNames();
 
-	void tuneRedstone(Channel channel, FrequencyPair frequency);
+	ComputerChannelNames stockNames();
+
+	int readRedstone(int slot);
+
+	void writeRedstone(int slot, int power, int pulseTicks);
+
+	void tuneRedstone(int slot, FrequencyPair frequency);
 
 	ComputerValue.ListValue readInputPort(int portIndex);
 
@@ -70,8 +76,6 @@ public interface ComputerIO {
 	boolean matchesStockFrequency(int slot, UUID frequency);
 
 	boolean matchesWirelessFrequency(int slot, FrequencyPair frequency);
-
-	void bindingNamesChanged();
 
 	ComputerOperations.Context operationContext(List<ComputerOperations.Value> inputs, Map<String, String> parameters);
 

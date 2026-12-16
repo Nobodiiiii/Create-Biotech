@@ -28,7 +28,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Shape;
 /** Bounded clipboard JSON import/export for sharing Scratch programs. */
 public final class ComputerProgramJson {
 	private static final String FORMAT_ID = "create_biotech.scratch";
-	// Includes explicit type keys and worst-case escaping for all literal slots.
+	// Keep a separate bound on clipboard parsing, independent of the number of connected machines.
 	private static final int MAX_JSON_LENGTH = 2 * 1024 * 1024;
 	private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 

@@ -20,15 +20,22 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 
 	static final int FORMAT_VERSION = 7;
 
-	static boolean canRead(int version) {
-		return version == FORMAT_VERSION || version == 6 || version == 4;
-	}
-	public static final int MAX_BLOCKS = 128;
+	public static final int BLOCKS_PER_COMPUTER = 128;
+	// Storage and packet readers accept a full workspace independently of the current network.
+	public static final int MAX_BLOCKS = 8192;
 	public static final int MAX_DEPTH = 10;
 	public static final int MAX_LITERAL_LENGTH = 48;
 	public static final int MAX_COLLECTION_ROWS = 8;
 	private static final String DEFAULT_NUMBER = "0";
 	public static final ComputerProgram EMPTY = new ComputerProgram(List.of(), Map.of(), List.of(), List.of());
+
+	static boolean canRead(int version) {
+		return version == FORMAT_VERSION || version == 6 || version == 4;
+	}
+
+	public static int blockLimit(int computers) {
+		return Math.clamp((long) computers * BLOCKS_PER_COMPUTER, BLOCKS_PER_COMPUTER, MAX_BLOCKS);
+	}
 
 	public record CanvasPosition(int x, int y) {}
 
@@ -65,6 +72,14 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		for (int index : declarationPositions.keySet())
 			if (index < 0 || index >= commands.size() || !commands.get(index).definition().isDeclaration())
 				throw new IllegalArgumentException("Only root declarations have canvas positions");
+		countBlocks(commands, detachedStacks, detachedValues);
+	}
+
+	public boolean fits(int blockLimit) {
+		return detachedValues.size() <= blockLimit && countBlocks(commands, detachedStacks, detachedValues) <= blockLimit;
+	}
+
+	private static int countBlocks(List<Block> commands, List<DetachedStack> detachedStacks, List<DetachedValue> detachedValues) {
 		int remaining = MAX_BLOCKS;
 		for (Block command : commands) {
 			requireCommand(command);
@@ -82,6 +97,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 				remaining--;
 			}
 		}
+		return MAX_BLOCKS - remaining;
 	}
 
 	Set<UUID> stockFrequencies() {

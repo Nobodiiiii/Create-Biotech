@@ -1,0 +1,405 @@
+package com.nobodiiiii.createbiotech.content.biocomputing;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+
+import org.jetbrains.annotations.Nullable;
+
+import com.nobodiiiii.createbiotech.api.biocomputing.ComputerOperations;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLibrary.LibrarySet;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.ChannelState;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.InputPortInfo;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerValue.ListValue;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+
+/** One interpreter over the hardware of a loaded horizontal component. Only the machines persist data. */
+final class ComputerNetwork implements ComputerIO {
+	private final List<ComputerBlockEntity> members;
+	private final ComputerChannelNames wirelessNames;
+	private final ComputerChannelNames stockNames;
+	private ComputerBlockEntity host;
+	private ComputerCatalog catalog;
+	private LibrarySet libraries;
+	private long lastTick = Long.MIN_VALUE;
+	private long ioVersion;
+	private boolean differentPrograms;
+	private int outputSize;
+
+	private ComputerNetwork(List<ComputerBlockEntity> members) {
+		this.members = members;
+		wirelessNames = new ComputerChannelNames(members.stream().map(member -> member.wirelessNames).toList());
+		stockNames = new ComputerChannelNames(members.stream().map(member -> member.stockNames).toList());
+		host = members.getFirst();
+	}
+
+	@Nullable
+	private static ComputerBlockEntity at(Level level, BlockPos pos) {
+		if (!level.isLoaded(pos) || !(level.getBlockState(pos).getBlock() instanceof ComputerBlock))
+			return null;
+		return level.getBlockEntity(pos) instanceof ComputerBlockEntity computer && !computer.isRemoved()
+			&& ComputerBlock.hasPair(level, pos, computer.getBlockState()) ? computer : null;
+	}
+
+	static void invalidateAround(Level level, BlockPos pos) {
+		for (Direction direction : Direction.Plane.HORIZONTAL) {
+			ComputerBlockEntity neighbour = at(level, pos.relative(direction));
+			if (neighbour != null)
+				neighbour.invalidateNetwork();
+		}
+	}
+
+	static ComputerNetwork connect(ComputerBlockEntity origin) {
+		Level level = origin.getLevel();
+		ComputerNetwork network = new ComputerNetwork(discover(origin, pos -> at(level, pos)));
+		network.attach();
+		return network;
+	}
+
+	private static List<ComputerBlockEntity> discover(ComputerBlockEntity origin, Function<BlockPos, ComputerBlockEntity> lookup) {
+		List<ComputerBlockEntity> members = new ArrayList<>();
+		Set<BlockPos> visited = new HashSet<>();
+		visited.add(origin.getBlockPos());
+		members.add(origin);
+		for (int i = 0; i < members.size(); i++) {
+			BlockPos pos = members.get(i).getBlockPos();
+			for (Direction direction : Direction.Plane.HORIZONTAL) {
+				BlockPos next = pos.relative(direction);
+				if (!visited.add(next))
+					continue;
+				ComputerBlockEntity neighbour = lookup.apply(next);
+				if (neighbour != null)
+					members.add(neighbour);
+			}
+		}
+		// BlockPos order is Z then X on one level. Port numbers never depend on which editor was opened.
+		members.sort(Comparator.comparing(ComputerBlockEntity::getBlockPos));
+		return members;
+	}
+
+	private void attach() {
+		int runningCount = 0;
+		for (ComputerBlockEntity member : members) {
+			member.invalidateNetwork();
+			if (member.hasExecution()) {
+				host = member;
+				runningCount++;
+			}
+		}
+		for (int i = 0; i < members.size(); i++)
+			members.get(i).attachNetwork(this, i);
+		// Never replay one machine's startup commands to resolve two independently running programs.
+		if (runningCount > 1)
+			stop();
+		refreshCatalog();
+		if (running()) {
+			for (ComputerBlockEntity member : members)
+				if (member.showingOutputError() && !host.showingOutputError())
+					member.clearOutputInternal();
+			host.runtime.connect(this);
+			setOperator(host.logistics.operator());
+		}
+		for (int i = 0; i < members.size(); i++) {
+			int rows = members.get(i).outputLines.size();
+			if (rows > 0)
+				outputSize = i * OUTPUT_LINES + rows;
+		}
+		syncRunning();
+	}
+
+	void invalidate() {
+		for (ComputerBlockEntity member : members)
+			member.detachNetwork();
+	}
+
+	void refreshCatalog() {
+		ComputerCatalog next = ComputerCatalog.server();
+		if (catalog == next)
+			return;
+		catalog = next;
+		libraries = LibrarySet.union(members.stream().map(member -> member.localLibraries(next)).toList());
+		for (ComputerBlockEntity member : members)
+			member.refreshProgram(next, this);
+		updateProgramAgreement();
+	}
+
+	LibrarySet libraries() { return libraries; }
+	int blockLimit() { return ComputerProgram.blockLimit(computerCount()); }
+	boolean running() { return host.hasExecution(); }
+	@Nullable ComputerProgram executionProgram() { return host.executionProgram(); }
+
+	boolean mayEdit(Player player) {
+		for (ComputerBlockEntity member : members)
+			if (!member.logistics.mayEdit(player) || !player.level().mayInteract(player, member.getBlockPos()))
+				return false;
+		return true;
+	}
+
+	boolean differentPrograms() { return differentPrograms; }
+
+	private void updateProgramAgreement() {
+		ComputerProgram first = members.getFirst().program();
+		differentPrograms = members.stream().anyMatch(member -> !first.equals(member.program()));
+	}
+
+	void save(ComputerProgram program) {
+		// Always visit the peers, even if the editor resubmitted its own unchanged copy.
+		for (ComputerBlockEntity member : members)
+			member.saveProgram(program);
+		differentPrograms = false;
+	}
+
+	void inheritOnPlacement(ComputerBlockEntity placed, Player player) {
+		if (!placed.program().equals(ComputerProgram.EMPTY) || !mayEdit(player))
+			return;
+		ComputerProgram candidate = null;
+		for (ComputerBlockEntity member : members) {
+			ComputerProgram program = member.program();
+			if (program.equals(ComputerProgram.EMPTY))
+				continue;
+			if (candidate != null && !candidate.equals(program))
+				return;
+			candidate = program;
+		}
+		if (candidate != null) {
+			placed.saveProgram(candidate);
+			updateProgramAgreement();
+		}
+	}
+
+	void run(ComputerBlockEntity source, ComputerProgram program, UUID operator) {
+		save(program);
+		stop();
+		// Preserve a monotonically increasing status version when moving execution to another member.
+		ioVersion += host.runtime.version() - source.runtime.version();
+		host = source;
+		setOperator(operator);
+		resetDisplay();
+		host.startExecution(program, this);
+		syncRunning();
+	}
+
+	private void setOperator(@Nullable UUID operator) {
+		for (ComputerBlockEntity member : members)
+			member.logistics.setOperator(operator);
+	}
+
+	void stop() {
+		for (ComputerBlockEntity member : members)
+			member.stopExecution();
+		syncRunning();
+	}
+
+	void acknowledgeLeverResult() {
+		for (ComputerBlockEntity member : members)
+			member.acknowledgeLeverResult();
+	}
+
+	private void syncRunning() {
+		for (ComputerBlockEntity member : members)
+			member.syncRunning(running());
+		ioVersion++;
+	}
+
+	void tick(ServerLevel level) {
+		long now = level.getGameTime();
+		if (lastTick == now)
+			return;
+		lastTick = now;
+		for (ComputerBlockEntity member : members)
+			if (member.wireless.tickInputs(level, now))
+				ioVersion++;
+		if (running()) {
+			host.tickProgram(this, now);
+			if (!running()) {
+				boolean success = host.runtime.finishedSuccessfully();
+				for (ComputerBlockEntity member : members)
+					member.finishExecution(success);
+				syncRunning();
+			}
+		}
+		for (ComputerBlockEntity member : members) {
+			member.wireless.flushOutputs();
+			member.tickDisplayOutput();
+		}
+	}
+
+	void ioChanged() { ioVersion++; }
+	long syncVersion() { return host.runtime.version() + ioVersion; }
+
+	ComputerRuntime.Snapshot snapshot() {
+		List<InputPortInfo> ports = new ArrayList<>();
+		List<Component> output = new ArrayList<>(outputSize);
+		List<ChannelState> channels = new ArrayList<>(wirelessNames.size());
+		for (int i = 0; i < members.size(); i++) {
+			ComputerBlockEntity member = members.get(i);
+			for (int slot = 0; slot < INPUT_PORTS; slot++) {
+				ComputerInputPort port = member.inputPorts.get(slot);
+				if (port.source() != null)
+					ports.add(new InputPortInfo(i * INPUT_PORTS + slot + 1, port.source(), port.lines().entries().size()));
+			}
+			if (!member.outputLines.isEmpty()) {
+				while (output.size() < i * OUTPUT_LINES)
+					output.add(CommonComponents.EMPTY);
+				output.addAll(member.outputLines);
+			}
+			channels.addAll(member.wireless.snapshot());
+		}
+		return host.runtime.snapshot(output, channels, ports, this);
+	}
+
+	@Override public int computerCount() { return members.size(); }
+	@Override public ComputerChannelNames wirelessNames() { return wirelessNames; }
+	@Override public ComputerChannelNames stockNames() { return stockNames; }
+
+	void receiveInputPort(int index, ComputerInputPort incoming) {
+		if (index < 0 || index >= computerCount() * INPUT_PORTS)
+			return;
+		ComputerBlockEntity member = members.get(index / INPUT_PORTS);
+		if (member.receiveInputPort(index % INPUT_PORTS, incoming))
+			host.runtime.inputPortChanged(index);
+	}
+
+	@Override
+	public ListValue readInputPort(int index) {
+		return members.get(index / INPUT_PORTS).inputPorts.get(index % INPUT_PORTS).lines();
+	}
+
+	@Override
+	public void setOutputLine(int index, Component text) {
+		if (host.showingOutputError())
+			return;
+		members.get(index / OUTPUT_LINES).setOutputLine(index % OUTPUT_LINES, text);
+		outputSize = Math.max(outputSize, index + 1);
+	}
+
+	@Override
+	public void appendOutput(Component text) {
+		if (host.showingOutputError())
+			return;
+		if (outputSize < members.size() * OUTPUT_LINES) {
+			setOutputLine(outputSize, text);
+			return;
+		}
+		// Scroll from the last page backwards, carrying each displaced row across the boundary.
+		for (int i = members.size() - 1; i >= 0; i--)
+			text = members.get(i).scrollOutput(text);
+	}
+
+	void resetDisplay() {
+		for (ComputerBlockEntity member : members)
+			member.clearOutputInternal();
+		outputSize = 0;
+	}
+
+	@Override
+	public void clearOutput() {
+		if (!host.showingOutputError())
+			resetDisplay();
+	}
+
+	@Override
+	public void showError() {
+		for (ComputerBlockEntity member : members)
+			member.showError();
+		outputSize = members.size() * OUTPUT_LINES;
+	}
+
+	@Override
+	public void updateDisplay() {
+		for (ComputerBlockEntity member : members)
+			member.requestDisplayUpdate();
+	}
+
+	private ComputerBlockEntity radio(int slot) { return members.get(slot / Channel.VALUES.length); }
+	private Channel channel(int slot) { return Channel.VALUES[slot % Channel.VALUES.length]; }
+
+	@Override
+	public int readRedstone(int slot) {
+		return radio(slot).wireless.read(channel(slot));
+	}
+
+	@Override
+	public void writeRedstone(int slot, int power, int pulseTicks) {
+		ComputerBlockEntity member = radio(slot);
+		if (member.wireless.write(channel(slot), power, pulseTicks, gameTick()))
+			member.markIoChanged();
+	}
+
+	@Override
+	public void tuneRedstone(int slot, FrequencyPair frequency) {
+		ComputerBlockEntity member = radio(slot);
+		if (member.wireless.tune(channel(slot), frequency))
+			member.markIoChanged();
+	}
+
+	@Override
+	public boolean matchesWirelessFrequency(int slot, FrequencyPair frequency) {
+		return radio(slot).wireless.matches(slot % Channel.VALUES.length, frequency);
+	}
+
+	private ComputerBlockEntity stock(int slot) { return members.get(slot / STOCK_NETWORK_SLOTS); }
+
+	@Override
+	public boolean setStockFrequency(int slot, @Nullable UUID network) {
+		ComputerBlockEntity member = stock(slot);
+		return libraries.includesLogistics() && member.logistics.bind(slot % STOCK_NETWORK_SLOTS, network, member::markIoChanged);
+	}
+
+	@Override
+	public long stockCount(int slot, List<String> filters) {
+		return libraries.includesLogistics() ? stock(slot).logistics.count(slot % STOCK_NETWORK_SLOTS, filters) : 0;
+	}
+
+	@Override
+	public @Nullable Map<String, Long> stockDetails(int slot, List<String> items) {
+		return libraries.includesLogistics() ? stock(slot).logistics.details(slot % STOCK_NETWORK_SLOTS, items) : null;
+	}
+
+	@Override
+	public long stockTotal(int slot) {
+		return libraries.includesLogistics() ? stock(slot).logistics.total(slot % STOCK_NETWORK_SLOTS) : 0;
+	}
+
+	@Override
+	public int stockTypes(int slot) {
+		return libraries.includesLogistics() ? stock(slot).logistics.types(slot % STOCK_NETWORK_SLOTS) : 0;
+	}
+
+	@Override
+	public boolean isItem(String reference, boolean allowColor) {
+		return !ComputerItemReference.read(reference, allowColor).isEmpty();
+	}
+
+	@Override
+	public OrderResult orderStock(int slot, String address, List<OrderEntry> items) {
+		ComputerBlockEntity member = stock(slot);
+		return libraries.includesLogistics()
+			? member.logistics.order(slot % STOCK_NETWORK_SLOTS, address.strip(), items, gameTick(), member::setChanged, member::pulseStockRequest)
+			: OrderResult.NETWORK_UNAVAILABLE;
+	}
+
+	@Override
+	public boolean matchesStockFrequency(int slot, UUID frequency) {
+		return stock(slot).logistics.matches(slot % STOCK_NETWORK_SLOTS, frequency);
+	}
+
+	@Override
+	public ComputerOperations.Context operationContext(List<ComputerOperations.Value> inputs, Map<String, String> parameters) {
+		return new ComputerOperations.Context((ServerLevel) host.getLevel(), host.getBlockPos(), host.logistics.operator(), inputs, parameters);
+	}
+
+	@Override public long gameTick() { return host.currentGameTick(); }
+}

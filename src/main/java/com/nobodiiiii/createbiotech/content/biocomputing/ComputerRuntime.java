@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.content.biocomputing;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -21,7 +22,6 @@ import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.api.biocomputing.ComputerOperations;
 import com.nobodiiiii.createbiotech.api.biocomputing.ComputerOperations.Value;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.Channel;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.FrequencyPair;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderEntry;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
@@ -38,16 +38,12 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerValue.Scalar;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 
 /** Deterministic tick-driven Scratch interpreter with bounded budgets and decoupled I/O. */
 public final class ComputerRuntime {
 	static final int MAX_VARIABLES = 24;
-	static final int MAX_OUTPUT_LINES = ComputerIO.OUTPUT_LINES;
 	static final int MAX_VALUE_LENGTH = 128;
-	private static final int MAX_STEPS_PER_TICK = ComputerProgram.MAX_BLOCKS * 4;
-	private static final int MAX_EVALS_PER_TICK = ComputerProgram.MAX_BLOCKS * 4;
 	private static final int MAX_WAIT_TICKS = 20 * 60 * 60;
 	private static final int MAX_EXECUTION_FRAMES = 32;
 	static final int MAX_ENTRIES = 64;
@@ -60,9 +56,10 @@ public final class ComputerRuntime {
 	private final Map<Block, ValueCell> inlineCollections = new IdentityHashMap<>();
 	private final Map<Block, Long> cooldowns = new IdentityHashMap<>();
 	private final Random random = new Random();
-	private final int[] previousSignals = new int[Channel.VALUES.length];
-	private final int[] sampledSignals = new int[Channel.VALUES.length];
-	private int changedInputPorts;
+	private int[] previousSignals = new int[0];
+	private int[] sampledSignals = new int[0];
+	private final BitSet changedInputPorts = new BitSet();
+	private int blockLimit = ComputerProgram.BLOCKS_PER_COMPUTER;
 	private Map<Block, Integer> blockIndices = Map.of();
 	@Nullable private Block currentBlock;
 	private Status status = Status.READY;
@@ -76,30 +73,23 @@ public final class ComputerRuntime {
 	private int stepBudget;
 	private int evalBudget;
 	private long version;
-	private final ComputerChannelNames wirelessNames = new ComputerChannelNames(Channel.VALUES.length);
-	private final ComputerChannelNames stockNames = new ComputerChannelNames(ComputerIO.STOCK_NETWORK_SLOTS);
 
-	void saveBindingNames(CompoundTag tag) {
-		tag.put("WirelessNames", wirelessNames.save());
-		tag.put("StockNames", stockNames.save());
+	/** Refresh the physical slot map without replaying startup commands. */
+	void connect(ComputerIO io) {
+		blockLimit = ComputerProgram.blockLimit(io.computerCount());
+		changedInputPorts.clear();
+		reserveBindingNames(io);
+		sampledSignals = new int[io.wirelessNames().size()];
+		previousSignals = new int[sampledSignals.length];
+		if (isRunning())
+			sampleInitialSignals(io);
 	}
 
-	void loadBindingNames(CompoundTag tag) {
-		wirelessNames.load(tag.getList("WirelessNames", Tag.TAG_STRING));
-		stockNames.load(tag.getList("StockNames", Tag.TAG_STRING));
-	}
-
-	boolean hasWirelessName(int slot) {
-		return wirelessNames.hasName(slot);
-	}
-
-	boolean hasStockName(int slot) {
-		return stockNames.hasName(slot);
-	}
-
-	void retainBoundNames(int wirelessMask, int stockMask) {
-		wirelessNames.retainBound(wirelessMask);
-		stockNames.retainBound(stockMask);
+	private void sampleInitialSignals(ComputerIO io) {
+		for (int slot = 0; slot < sampledSignals.length; slot++) {
+			sampledSignals[slot] = io.readRedstone(slot);
+			previousSignals[slot] = sampledSignals[slot];
+		}
 	}
 
 	void start(ComputerProgram program, ComputerIO io) {
@@ -115,10 +105,9 @@ public final class ComputerRuntime {
 		nextScript = 0;
 		activeBlockIndex = -1;
 		lastOrder = OrderResult.NONE;
-		evalBudget = MAX_EVALS_PER_TICK;
+		connect(io);
+		evalBudget = blockLimit * 4;
 		timerStartTick = io.gameTick();
-		changedInputPorts = 0;
-		reserveBindingNames();
 		List<Block> startup = new ArrayList<>();
 		List<Block> scriptDeclarations = new ArrayList<>();
 		for (Block command : program.commands()) {
@@ -130,11 +119,7 @@ public final class ComputerRuntime {
 			} else
 				scriptDeclarations.add(command);
 		}
-		for (Channel channel : Channel.VALUES) {
-			int slot = channel.ordinal();
-			sampledSignals[slot] = io.readRedstone(channel);
-			previousSignals[slot] = sampledSignals[slot];
-		}
+		sampleInitialSignals(io);
 		for (Block command : scriptDeclarations)
 			if (!loadDeclaration(command, io))
 				return;
@@ -151,7 +136,9 @@ public final class ComputerRuntime {
 		}
 	}
 
-	private void reserveBindingNames() {
+	private void reserveBindingNames(ComputerIO io) {
+		ComputerChannelNames wirelessNames = io.wirelessNames();
+		ComputerChannelNames stockNames = io.stockNames();
 		wirelessNames.beginProgram();
 		stockNames.beginProgram();
 		for (Block block : blockIndices.keySet()) {
@@ -262,12 +249,16 @@ public final class ComputerRuntime {
 		return status == Status.RUNNING;
 	}
 
+	boolean finishedSuccessfully() {
+		return status == Status.FINISHED && diagnostic == null;
+	}
+
 	void tick(ComputerIO io) {
 		if (status != Status.RUNNING)
 			return;
 		long now = io.gameTick();
-		stepBudget = MAX_STEPS_PER_TICK;
-		evalBudget = MAX_EVALS_PER_TICK;
+		stepBudget = blockLimit * 4;
+		evalBudget = blockLimit * 4;
 		try {
 			detectEvents(io);
 		} catch (ComputerValue.LimitExceeded ignored) {
@@ -294,16 +285,14 @@ public final class ComputerRuntime {
 	}
 
 	void inputPortChanged(int portIndex) {
-		changedInputPorts |= 1 << portIndex;
+		changedInputPorts.set(portIndex);
 	}
 
 	private void detectEvents(ComputerIO io) {
 		System.arraycopy(sampledSignals, 0, previousSignals, 0, sampledSignals.length);
-		for (Channel channel : Channel.VALUES)
-			sampledSignals[channel.ordinal()] = io.readRedstone(channel);
+		for (int slot = 0; slot < sampledSignals.length; slot++)
+			sampledSignals[slot] = io.readRedstone(slot);
 
-		int portChanges = changedInputPorts;
-		changedInputPorts = 0;
 		for (Script script : scripts) {
 			Event event = script.event;
 			if (event == null)
@@ -311,10 +300,10 @@ public final class ComputerRuntime {
 			currentBlock = event.declaration();
 			try {
 				script.pending |= switch (event.op()) {
-					case WHEN_SIGNAL_CHANGED -> signalChange(event.declaration()).changed();
-					case WHEN_SIGNAL_RISES -> signalChange(event.declaration()).rising();
-					case WHEN_SIGNAL_FALLS -> signalChange(event.declaration()).falling();
-					case WHEN_INPUT_PORT_CHANGED -> inputPortChanged(event.declaration(), io, portChanges);
+					case WHEN_SIGNAL_CHANGED -> signalChange(event.declaration(), io).changed();
+					case WHEN_SIGNAL_RISES -> signalChange(event.declaration(), io).rising();
+					case WHEN_SIGNAL_FALLS -> signalChange(event.declaration(), io).falling();
+					case WHEN_INPUT_PORT_CHANGED -> inputPortChanged(event.declaration(), io);
 					case ON_BROADCAST -> script.broadcast;
 					default -> false;
 				};
@@ -325,17 +314,18 @@ public final class ComputerRuntime {
 			}
 			script.broadcast = false;
 		}
+		changedInputPorts.clear();
 	}
 
-	private boolean inputPortChanged(Block block, ComputerIO io, int changedPorts) {
+	private boolean inputPortChanged(Block block, ComputerIO io) {
 		ComputerValue port = value(block, 0, io);
-		return port != Missing.INSTANCE && (changedPorts & (1 << index(port, ComputerIO.INPUT_PORTS, Problem.INPUT_PORT))) != 0;
+		return port != Missing.INSTANCE && changedInputPorts.get(index(port, io.computerCount() * ComputerIO.INPUT_PORTS, Problem.INPUT_PORT));
 	}
 
 	private void tickScript(Script script, ComputerIO io, long now) {
 		boolean executedThisTick = false;
 		Deque<Frame> frames = script.frames;
-		for (int steps = 0; steps < ComputerProgram.MAX_BLOCKS * 2 && stepBudget > 0 && evalBudget > 0
+		for (int steps = 0; steps < blockLimit * 2 && stepBudget > 0 && evalBudget > 0
 			&& !frames.isEmpty() && now >= script.wakeTick && status == Status.RUNNING; steps++, stepBudget--) {
 			Frame frame = frames.getFirst();
 			currentBlock = frame.loop;
@@ -546,11 +536,11 @@ public final class ComputerRuntime {
 			case SET_REDSTONE -> writeRedstone(block, power(block, io), 0, io);
 			case PULSE_REDSTONE -> writeRedstone(block, power(block, io),
 				block.definition().timeUnit().duration(requireNumber(value(block, 2, io), Problem.DURATION), MAX_WAIT_TICKS), io);
-			case SET_LINE -> io.setOutputLine(index(block, io, ComputerIO.OUTPUT_LINES, Problem.OUTPUT_LINE),
+			case SET_LINE -> io.setOutputLine(index(block, io, io.computerCount() * ComputerIO.OUTPUT_LINES, Problem.OUTPUT_LINE),
 				value(block, 1, io).asDisplayLine());
 			case DISPLAY -> io.appendOutput(value(block, 0, io).asDisplayLine());
 			case DISPLAY_LINES, DISPLAY_ITEM_LIST -> value(block, 0, io)
-				.asDisplayLines(MAX_OUTPUT_LINES, block.op() == Op.DISPLAY_ITEM_LIST)
+				.asDisplayLines(io.computerCount() * ComputerIO.OUTPUT_LINES, block.op() == Op.DISPLAY_ITEM_LIST)
 				.forEach(io::appendOutput);
 			case CLEAR_OUTPUT -> io.clearOutput();
 			case RESET_TIMER -> timerStartTick = now;
@@ -568,14 +558,14 @@ public final class ComputerRuntime {
 		String name = firstName(block);
 		String frequency = ((Literal) block.inputs().get(1)).text();
 		UUID network = frequency.isEmpty() ? null : UUID.fromString(frequency);
+		ComputerChannelNames stockNames = io.stockNames();
 		int slot = network == null ? stockNames.find(name) : stockNames.slotToBind(name, i -> io.matchesStockFrequency(i, network));
 		if (slot < 0 && !frequency.isEmpty())
 			throw new InvalidInput(Problem.STOCK_NAME_LIMIT);
 		if (slot >= 0) {
 			if (!io.setStockFrequency(slot, network))
 				throw new InvalidInput(Problem.STOCK_NETWORK);
-			if (stockNames.set(slot, frequency.isEmpty() ? "" : name))
-				io.bindingNamesChanged();
+			stockNames.set(slot, frequency.isEmpty() ? "" : name);
 		}
 	}
 
@@ -650,8 +640,8 @@ public final class ComputerRuntime {
 			case MAP_LENGTH -> numeric(map(block, io).size());
 			case READ_REDSTONE -> numeric(readRedstone(block, io));
 			case HAS_REDSTONE -> bool(readRedstone(block, io) > 0);
-			case RISING_EDGE -> bool(signalChange(block).rising());
-			case FALLING_EDGE -> bool(signalChange(block).falling());
+			case RISING_EDGE -> bool(signalChange(block, io).rising());
+			case FALLING_EDGE -> bool(signalChange(block, io).falling());
 			case READ_INPUT_PORT -> inputPort(block, io);
 			case READ_INPUT_LINE -> {
 				List<ComputerValue> lines = inputPort(block, io).entries();
@@ -660,17 +650,17 @@ public final class ComputerRuntime {
 			}
 			case TIMER -> numeric(block.definition().timeUnit().elapsed(Math.max(0L, io.gameTick() - timerStartTick)));
 			case STOCK_COUNT -> {
-				int slot = stockSlot(block);
+				int slot = stockSlot(block, io);
 				List<String> filters = stockFilters(list(block, io));
 				yield numeric(slot < 0 ? 0 : io.stockCount(slot, filters));
 			}
 			case HAS_STOCK -> {
-				int slot = stockSlot(block);
+				int slot = stockSlot(block, io);
 				List<String> filters = stockFilters(list(block, io));
 				yield bool(!filters.isEmpty() && (slot < 0 ? 0 : io.stockCount(slot, filters)) >= number(block, 1, io));
 			}
 			case STOCK_TOTAL, STOCK_TYPES -> {
-				int slot = stockSlot(block);
+				int slot = stockSlot(block, io);
 				if (slot < 0)
 					yield numeric(0);
 				yield numeric(block.op() == Op.STOCK_TOTAL ? io.stockTotal(slot) : io.stockTypes(slot));
@@ -900,15 +890,15 @@ public final class ComputerRuntime {
 				second = entries.get(1).asText().strip();
 		}
 		FrequencyPair pair = frequencyPair(first, second, io);
+		ComputerChannelNames wirelessNames = io.wirelessNames();
 		int slot = pair.isEmpty() ? wirelessNames.find(name) : wirelessNames.slotToBind(name, i -> io.matchesWirelessFrequency(i, pair));
 		if (slot < 0) {
 			if (pair.isEmpty())
 				return;
 			throw new InvalidInput(Problem.WIRELESS_NAME_LIMIT);
 		}
-		io.tuneRedstone(Channel.VALUES[slot], pair);
-		if (wirelessNames.set(slot, pair.isEmpty() ? "" : name))
-			io.bindingNamesChanged();
+		io.tuneRedstone(slot, pair);
+		wirelessNames.set(slot, pair.isEmpty() ? "" : name);
 	}
 
 	private static List<String> stockFilters(List<ComputerValue> entries) {
@@ -920,8 +910,8 @@ public final class ComputerRuntime {
 		return filters;
 	}
 
-	private int stockSlot(Block block) {
-		return stockNames.find(literalName(block.inputs().getLast()));
+	private int stockSlot(Block block, ComputerIO io) {
+		return io.stockNames().find(literalName(block.inputs().getLast()));
 	}
 
 	private MapValue stockDetails(Block block, ComputerIO io) {
@@ -932,7 +922,7 @@ public final class ComputerRuntime {
 				throw new InvalidInput(Problem.ITEM);
 			items.add(id);
 		}
-		int slot = stockSlot(block);
+		int slot = stockSlot(block, io);
 		Map<String, Long> counts = slot < 0 ? null : io.stockDetails(slot, items);
 		if (counts == null)
 			throw new InvalidInput(Problem.STOCK_NETWORK);
@@ -945,7 +935,7 @@ public final class ComputerRuntime {
 	}
 
 	private OrderResult order(Block block, ComputerIO io) {
-		int slot = stockSlot(block);
+		int slot = stockSlot(block, io);
 		String address = input(block, block.op() == Op.ORDER_ITEM ? 2 : 1, io);
 		if (address.isBlank())
 			throw new InvalidInput(Problem.ADDRESS);
@@ -997,8 +987,8 @@ public final class ComputerRuntime {
 	}
 
 	private int readRedstone(Block block, ComputerIO io) {
-		int slot = wirelessNames.find(firstName(block));
-		return slot < 0 ? 0 : io.readRedstone(Channel.VALUES[slot]);
+		int slot = io.wirelessNames().find(firstName(block));
+		return slot < 0 ? 0 : io.readRedstone(slot);
 	}
 
 	private static FrequencyPair frequencyPair(String first, String second, ComputerIO io) {
@@ -1008,18 +998,18 @@ public final class ComputerRuntime {
 	}
 
 	private void writeRedstone(Block block, int power, int duration, ComputerIO io) {
-		int slot = wirelessNames.find(firstName(block));
+		int slot = io.wirelessNames().find(firstName(block));
 		if (slot >= 0)
-			io.writeRedstone(Channel.VALUES[slot], power, duration);
+			io.writeRedstone(slot, power, duration);
 	}
 
-	private SignalChange signalChange(Block block) {
-		int slot = wirelessNames.find(firstName(block));
+	private SignalChange signalChange(Block block, ComputerIO io) {
+		int slot = io.wirelessNames().find(firstName(block));
 		return slot < 0 ? SignalChange.NONE : new SignalChange(previousSignals[slot], sampledSignals[slot]);
 	}
 
 	private ListValue inputPort(Block block, ComputerIO io) {
-		return io.readInputPort(index(block, io, ComputerIO.INPUT_PORTS, Problem.INPUT_PORT));
+		return io.readInputPort(index(block, io, io.computerCount() * ComputerIO.INPUT_PORTS, Problem.INPUT_PORT));
 	}
 
 	private int index(Block block, ComputerIO io, int range, Problem problem) {
@@ -1184,10 +1174,10 @@ public final class ComputerRuntime {
 
 	long version() { return version; }
 
-	Snapshot snapshot(List<Component> output, List<ChannelState> channels, List<InputPortInfo> inputPorts, int boundStockSlots) {
+	Snapshot snapshot(List<Component> output, List<ChannelState> channels, List<InputPortInfo> inputPorts, ComputerIO io) {
 		return new Snapshot(status, activeBlockIndex, diagnostic, output,
 			variables.entrySet().stream().map(entry -> new Variable(entry.getKey(), entry.getValue().value.asDisplay())).toList(),
-			channels, inputPorts, boundStockSlots, wirelessNames.snapshot(), stockNames.snapshot());
+			channels, inputPorts, io.wirelessNames().snapshot(), io.stockNames().snapshot());
 	}
 
 	static String clampValue(String value) {
@@ -1267,8 +1257,15 @@ public final class ComputerRuntime {
 	}
 
 	public record Diagnostic(Problem problem, int blockIndex) {
-		public Component message() {
-			return Component.translatable("create_biotech.biocomputing.scratch.problem." + problem.name().toLowerCase(Locale.ROOT));
+		public Component message(int computers) {
+			String key = "create_biotech.biocomputing.scratch.problem." + problem.name().toLowerCase(Locale.ROOT);
+			return switch (problem) {
+				case INPUT_PORT -> Component.translatable(key, computers * ComputerIO.INPUT_PORTS);
+				case OUTPUT_LINE -> Component.translatable(key, computers * ComputerIO.OUTPUT_LINES);
+				case WIRELESS_NAME_LIMIT -> Component.translatable(key, computers * ComputerIO.Channel.VALUES.length);
+				case STOCK_NAME_LIMIT -> Component.translatable(key, computers * ComputerIO.STOCK_NETWORK_SLOTS);
+				default -> Component.translatable(key);
+			};
 		}
 	}
 
@@ -1286,14 +1283,12 @@ public final class ComputerRuntime {
 		List<Variable> variables,
 		List<ChannelState> channels,
 		List<InputPortInfo> inputPorts,
-		int boundStockSlots,
 		List<String> wirelessNames,
 		List<String> stockNames
 	) {
 		static final Snapshot EMPTY = new Snapshot(
 			Status.READY, -1, null, List.of(), List.of(), List.of(),
-			List.of(), 0,
-			Collections.nCopies(Channel.VALUES.length, ""), Collections.nCopies(ComputerIO.STOCK_NETWORK_SLOTS, "")
+			List.of(), List.of(), List.of()
 		);
 
 		public Snapshot {

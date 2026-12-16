@@ -53,10 +53,10 @@ public final class ComputerModel extends BakedModelWrapper<BakedModel> {
 	public static void register(ModelEvent.ModifyBakingResult event) {
 		event.getModels().computeIfPresent(ModelResourceLocation.inventory(CBItems.COMPUTER.getId()),
 			(location, model) -> new ComputerItemModel(model, () -> villagers));
-		for (var block : List.of(CBBlocks.COMPUTER.get(), CBBlocks.CREATIVE_COMPUTER.get()))
-			for (BlockState state : block.getStateDefinition().getPossibleStates())
-				event.getModels().computeIfPresent(BlockModelShaper.stateToModelLocation(state),
-					(location, model) -> new ComputerModel(model));
+		// The creative variant already includes its fixed villager in the block and item JSON.
+		for (BlockState state : CBBlocks.COMPUTER.get().getStateDefinition().getPossibleStates())
+			event.getModels().computeIfPresent(BlockModelShaper.stateToModelLocation(state),
+				(location, model) -> new ComputerModel(model));
 	}
 
 	public static void reload(ResourceManager resources) {

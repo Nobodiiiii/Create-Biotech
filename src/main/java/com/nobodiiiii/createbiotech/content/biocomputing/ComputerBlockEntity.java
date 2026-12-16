@@ -3,19 +3,17 @@ package com.nobodiiiii.createbiotech.content.biocomputing;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
 import com.google.gson.JsonParseException;
-import com.nobodiiiii.createbiotech.api.biocomputing.ComputerOperations;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.Channel;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.InputPortInfo;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerValue.ListValue;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
+import com.simibubi.create.AllSoundEvents;
+import com.simibubi.create.content.logistics.packagerLink.WiFiParticle;
 import com.simibubi.create.content.redstone.displayLink.DisplayLinkBlock;
 import com.simibubi.create.foundation.blockEntity.SyncedBlockEntity;
 
@@ -31,6 +29,8 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.npc.VillagerData;
 import net.minecraft.world.entity.npc.VillagerProfession;
@@ -39,21 +39,30 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import net.neoforged.neoforge.client.model.data.ModelProperty;
 
 public final class ComputerBlockEntity extends SyncedBlockEntity {
 	public static final ModelProperty<VillagerAppearance> VILLAGER = new ModelProperty<>();
 	private static final int DISPLAY_NOTIFY_COOLDOWN = 5;
+	private static final int STOCK_REQUEST_EVENT = 1;
+	private static final int DISPLAY_PULSE_EVENT = 2;
+	private static final int RECEIVING = 1;
+	private static final int TRANSMITTING = 2;
 
 	private static final String KEY_PROGRAM = "Program";
 	private static final String KEY_AUTO_RUN = "AutoRun";
 	private static final String KEY_RUNNING_PROGRAM = "RunningProgram";
+	private static final String KEY_COMPUTERS = "ComputerCount";
+	private static final String KEY_RUNNING = "Running";
+	private static final String KEY_LEVER_RESULT = "LeverResult";
 	private static final String KEY_INPUT_PORTS = "InputPorts";
 	private static final String KEY_OUTPUT_COMPONENTS = "OutputComponents";
 	private static final String KEY_OUTPUT_ERROR = "OutputError";
 	private static final String KEY_DIAGNOSTIC = "Diagnostic";
 	private static final String KEY_WIRELESS = "WirelessChannels";
+	private static final String KEY_WIRELESS_LIGHTS = "WirelessLights";
 	private static final String KEY_LOGISTICS = "Logistics";
 	private static final String LEGACY_VILLAGER_BOX = "VillagerBox";
 	private static final String KEY_VILLAGER = "Villager";
@@ -66,153 +75,34 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private String profession = "";
 	@Nullable
 	private ComputerProgram restartProgram;
-	private final ComputerRuntime runtime = new ComputerRuntime();
-	private final ComputerWireless wireless = new ComputerWireless(this);
-	private final ComputerLogistics logistics = new ComputerLogistics();
+	final ComputerRuntime runtime = new ComputerRuntime();
+	final ComputerWireless wireless = new ComputerWireless(this);
+	final ComputerLogistics logistics = new ComputerLogistics();
 	@Nullable
 	private CompoundTag villager;
 	private ComputerLibrary.LibrarySet villagerLibraries = ComputerLibrary.LibrarySet.CORE_ONLY;
 	@Nullable
 	private VillagerAppearance villagerAppearance;
-	private final List<ComputerInputPort> inputPorts = new ArrayList<>(Collections.nCopies(ComputerIO.INPUT_PORTS, ComputerInputPort.EMPTY));
-	private final List<Component> outputLines = new ArrayList<>();
+	final List<ComputerInputPort> inputPorts = new ArrayList<>(Collections.nCopies(ComputerIO.INPUT_PORTS, ComputerInputPort.EMPTY));
+	final List<Component> outputLines = new ArrayList<>();
 	private boolean showingOutputError;
 	private boolean pendingAutoStart;
 	private boolean displayDirty;
 	private int displayCooldown;
-	private long ioVersion;
-
-	private final ComputerIO io = new ComputerIO() {
-		@Override
-		public int readRedstone(Channel channel) {
-			return wireless.read(channel);
-		}
-
-		@Override
-		public void writeRedstone(Channel channel, int power, int pulseTicks) {
-			if (wireless.write(channel, power, pulseTicks, currentGameTick()))
-				markIoChanged();
-		}
-
-		@Override
-		public void tuneRedstone(Channel channel, FrequencyPair frequency) {
-			if (wireless.tune(channel, frequency))
-				markIoChanged();
-		}
-
-		@Override
-		public ListValue readInputPort(int portIndex) {
-			return inputPorts.get(portIndex).lines();
-		}
-
-		@Override
-		public void setOutputLine(int lineIndex, Component text) {
-			if (showingOutputError || lineIndex < 0 || lineIndex >= ComputerIO.OUTPUT_LINES)
-				return;
-			boolean changed = false;
-			while (outputLines.size() <= lineIndex) {
-				outputLines.add(CommonComponents.EMPTY);
-				changed = true;
-			}
-			if (!text.equals(outputLines.get(lineIndex))) {
-				outputLines.set(lineIndex, text);
-				changed = true;
-			}
-			if (changed)
-				markOutputChanged();
-		}
-
-		@Override
-		public void appendOutput(Component text) {
-			if (showingOutputError)
-				return;
-			if (outputLines.size() == ComputerIO.OUTPUT_LINES)
-				outputLines.removeFirst();
-			outputLines.add(text);
-			markOutputChanged();
-		}
-
-		@Override
-		public void clearOutput() {
-			if (!showingOutputError)
-				clearOutputInternal();
-		}
-
-		@Override
-		public void showError() {
-			if (!showingOutputError) {
-				fillErrorOutput();
-				markOutputChanged();
-			}
-		}
-
-		@Override
-		public void updateDisplay() {
-			displayDirty = true;
-		}
-
-		@Override
-		public boolean setStockFrequency(int slot, @Nullable UUID network) {
-			return libraries().includesLogistics() && logistics.bind(slot, network, ComputerBlockEntity.this::markIoChanged);
-		}
-
-		@Override
-		public long stockCount(int slot, List<String> filters) {
-			return libraries().includesLogistics() ? logistics.count(slot, filters) : 0;
-		}
-
-		@Override
-		public @Nullable Map<String, Long> stockDetails(int slot, List<String> items) {
-			return libraries().includesLogistics() ? logistics.details(slot, items) : null;
-		}
-
-		@Override
-		public long stockTotal(int slot) {
-			return libraries().includesLogistics() ? logistics.total(slot) : 0;
-		}
-
-		@Override
-		public int stockTypes(int slot) {
-			return libraries().includesLogistics() ? logistics.types(slot) : 0;
-		}
-
-		@Override
-		public boolean isItem(String reference, boolean allowColor) {
-			return !ComputerItemReference.read(reference, allowColor).isEmpty();
-		}
-
-		@Override
-		public OrderResult orderStock(int slot, String address, List<OrderEntry> items) {
-			return libraries().includesLogistics()
-				? logistics.order(slot, address.strip(), items, currentGameTick(), ComputerBlockEntity.this::setChanged)
-				: OrderResult.NETWORK_UNAVAILABLE;
-		}
-
-		@Override
-		public boolean matchesStockFrequency(int slot, UUID frequency) {
-			return logistics.matches(slot, frequency);
-		}
-
-		@Override
-		public boolean matchesWirelessFrequency(int slot, FrequencyPair frequency) {
-			return wireless.matches(slot, frequency);
-		}
-
-		@Override
-		public void bindingNamesChanged() {
-			markIoChanged();
-		}
-
-		@Override
-		public ComputerOperations.Context operationContext(List<ComputerOperations.Value> inputs, Map<String, String> parameters) {
-			return new ComputerOperations.Context((ServerLevel) level, worldPosition, logistics.operator(), inputs, parameters);
-		}
-
-		@Override
-		public long gameTick() {
-			return currentGameTick();
-		}
-	};
+	private long displayPulseTick = -1;
+	private byte wirelessLights;
+	@Nullable
+	private UUID leverUser;
+	private boolean leverResult;
+	private boolean networkRunning;
+	private float leverReturnFrom;
+	private long leverReturnTick;
+	final ComputerChannelNames.Bank wirelessNames = new ComputerChannelNames.Bank(Channel.VALUES.length, this::markIoChanged);
+	final ComputerChannelNames.Bank stockNames = new ComputerChannelNames.Bank(ComputerIO.STOCK_NETWORK_SLOTS, this::markIoChanged);
+	@Nullable private ComputerNetwork network;
+	private int computerCount = 1;
+	private int networkIndex;
+	private long lastExecutionTick = Long.MIN_VALUE;
 
 	public ComputerBlockEntity(BlockPos pos, BlockState state) {
 		super(CBBlockEntityTypes.COMPUTER.get(), pos, state);
@@ -223,29 +113,52 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	@Nullable ComputerProgram executionProgram() {
 		return restartProgram != null ? restartProgram : runtime.executionProgram();
 	}
-	long syncVersion() { return runtime.version() + ioVersion; }
 
-	ComputerRuntime.Snapshot snapshot() {
-		List<InputPortInfo> ports = new ArrayList<>();
-		for (int i = 0; i < inputPorts.size(); i++) {
-			ComputerInputPort port = inputPorts.get(i);
-			if (port.source() != null)
-				ports.add(new InputPortInfo(i + 1, port.source(), port.lines().entries().size()));
+	ComputerNetwork network() {
+		if (network == null)
+			return ComputerNetwork.connect(this);
+		network.refreshCatalog();
+		return network;
+	}
+
+	void invalidateNetwork() {
+		if (network != null)
+			network.invalidate();
+	}
+
+	void detachNetwork() {
+		network = null;
+		if (!hasExecution())
+			logistics.setOperator(null);
+	}
+
+	void attachNetwork(ComputerNetwork network, int index) {
+		this.network = network;
+		networkIndex = index;
+		if (computerCount != network.computerCount()) {
+			computerCount = network.computerCount();
+			sendData();
 		}
-		return runtime.snapshot(outputLines, wireless.snapshot(), ports, logistics.boundSlots());
+	}
+
+	int networkIndex() { return networkIndex; }
+	int inputPortCount() {
+		return (level != null && level.isClientSide ? computerCount : network().computerCount()) * ComputerIO.INPUT_PORTS;
 	}
 
 	public List<Component> outputLinesSnapshot() {
 		return List.copyOf(outputLines);
 	}
 
-	ComputerLibrary.LibrarySet libraries() {
+	ComputerLibrary.LibrarySet localLibraries(ComputerCatalog next) {
+		if (catalog != next)
+			villagerLibraries = next.forProfession(profession);
 		return getBlockState().getBlock() instanceof ComputerBlock block && block.isCreative()
 			? ComputerLibrary.LibrarySet.ALL : villagerLibraries;
 	}
 
 	boolean mayEdit(Player player) {
-		return logistics.mayEdit(player);
+		return network().mayEdit(player);
 	}
 
 	boolean hasVillager() {
@@ -259,6 +172,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	void installVillager(CompoundTag entityData) {
 		setVillager(entityData);
+		invalidateNetwork();
 		markIoChanged();
 		sendData();
 	}
@@ -287,120 +201,221 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		player.displayClientMessage(Component.translatable("create_biotech.biocomputing." + key), true);
 	}
 
-	void receiveInputPort(int portIndex, ComputerInputPort incoming) {
+	boolean receiveInputPort(int portIndex, ComputerInputPort incoming) {
 		ComputerInputPort previous = inputPorts.get(portIndex);
 		boolean contentChanged = !previous.lines().equals(incoming.lines());
-		if (!contentChanged && Objects.equals(incoming.source(), previous.source()))
-			return;
-		inputPorts.set(portIndex, incoming);
-		if (contentChanged)
-			runtime.inputPortChanged(portIndex);
-		markIoChanged();
+		if (contentChanged || !Objects.equals(incoming.source(), previous.source())) {
+			inputPorts.set(portIndex, incoming);
+			markIoChanged();
+		}
+		return contentChanged;
 	}
+
+	void setOutputLine(int lineIndex, Component text) {
+		if (showingOutputError || lineIndex < 0 || lineIndex >= ComputerIO.OUTPUT_LINES)
+			return;
+		boolean changed = false;
+		while (outputLines.size() <= lineIndex) {
+			outputLines.add(CommonComponents.EMPTY);
+			changed = true;
+		}
+		if (!text.equals(outputLines.get(lineIndex))) {
+			outputLines.set(lineIndex, text);
+			changed = true;
+		}
+		if (changed)
+			markOutputChanged();
+	}
+
+	Component scrollOutput(Component text) {
+		while (outputLines.size() < ComputerIO.OUTPUT_LINES)
+			outputLines.add(CommonComponents.EMPTY);
+		Component displaced = outputLines.removeFirst();
+		outputLines.add(text);
+		markOutputChanged();
+		return displaced;
+	}
+
+	void showError() {
+		if (!showingOutputError) {
+			fillErrorOutput();
+			markOutputChanged();
+		}
+		// An event script can report an error while its other handlers keep running.
+		leverResult = true;
+		sendData();
+	}
+
+	boolean showingOutputError() { return showingOutputError; }
+	void requestDisplayUpdate() { displayDirty = true; }
+	void pulseStockRequest() { sendLinkEvent(STOCK_REQUEST_EVENT); }
 
 	void saveProgram(ComputerProgram newProgram) {
 		if (!this.program.equals(newProgram)) {
+			leverUser = null;
 			this.program = newProgram;
 			programRevision++;
 			setChanged();
 		}
 	}
 
-	void run(ComputerProgram newProgram, UUID operator) {
-		saveProgram(newProgram);
-		this.restartProgram = newProgram.commands().isEmpty() ? null : newProgram;
-		this.pendingAutoStart = false;
-		clearOutputInternal();
-		if (wireless.resetOutputs())
-			markIoChanged();
-		logistics.setOperator(operator);
-		runtime.start(newProgram, io);
+	void beginLeverPull(ServerPlayer player) {
+		if (!network().running())
+			leverUser = player.getUUID();
+	}
+
+	void acknowledgeLeverResult() {
+		if (!leverResult)
+			return;
+		// Only acknowledge the light. Keep the failing block and output available in the editor.
+		leverResult = false;
+		setChanged();
+		sendData();
+	}
+
+	void finishLeverPull(ServerPlayer player, boolean pulled) {
+		// A release can only complete a real use of this machine's lever base.
+		if (!player.getUUID().equals(leverUser))
+			return;
+		leverUser = null;
+		if (!pulled || player.isSpectator() || !player.isAlive()
+			|| !player.canInteractWithBlock(worldPosition.above(), 0)
+			|| !level.mayInteract(player, worldPosition) || !level.mayInteract(player, worldPosition.above())
+			|| !ComputerBlock.hasPair(level, worldPosition, getBlockState()))
+			return;
+
+		ComputerNetwork group = network();
+		if (group.running())
+			return;
+		var unavailable = program.firstUnavailableBlock(group.libraries());
+		if (!group.mayEdit(player))
+			showInteractionMessage(player, "stock_protected");
+		else if (program.commands().isEmpty())
+			showInteractionMessage(player, "no_program");
+		else if (!program.fits(group.blockLimit()))
+			showInteractionMessage(player, "scratch.block_limit");
+		else if (unavailable != null)
+			showInteractionMessage(player, unavailable.definition().missing()
+				? "scratch.status.missing_block" : "scratch.status.library_locked");
+		else if (program.hasEmptyInputs())
+			showInteractionMessage(player, "scratch.fill_inputs");
+		else {
+			group.run(this, program, player.getUUID());
+			return;
+		}
+		sendData();
+	}
+
+	boolean hasExecution() { return restartProgram != null; }
+
+	void syncRunning(boolean running) {
+		if (networkRunning != running) {
+			networkRunning = running;
+			sendData();
+		}
+	}
+
+	void startExecution(ComputerProgram submitted, ComputerNetwork io) {
+		restartProgram = submitted.commands().isEmpty() ? null : submitted;
+		pendingAutoStart = false;
+		runtime.start(submitted, io);
 		setChanged();
 	}
 
-	void stopProgram() {
-		this.restartProgram = null;
-		this.pendingAutoStart = false;
+	void stopExecution() {
+		leverUser = null;
+		leverResult = false;
+		restartProgram = null;
+		pendingAutoStart = false;
 		runtime.stop();
 		if (wireless.resetOutputs())
 			markIoChanged();
 		logistics.setOperator(null);
 		setChanged();
+		sendData();
+	}
+
+	void finishExecution(boolean success) {
+		leverResult = showingOutputError || success;
+		logistics.setOperator(null);
+		setChanged();
+		sendData();
 	}
 
 	void serverTick() {
-		if (!(level instanceof ServerLevel serverLevel))
-			return;
-		refreshCatalog();
-		if (wireless.tickInputs(serverLevel, serverLevel.getGameTime()))
-			ioVersion++;
-		tickProgram();
-		wireless.flushOutputs();
-		tickDisplayOutput();
+		if (level instanceof ServerLevel serverLevel)
+			network().tick(serverLevel);
 	}
 
-	void refreshCatalog() {
-		ComputerCatalog next = ComputerCatalog.server();
-		if (catalog == next)
-			return;
-		catalog = next;
-		villagerLibraries = next.forProfession(profession);
+	void refreshProgram(ComputerCatalog next, ComputerNetwork io) {
+		boolean rebind = catalog != next;
 		boolean runningSavedProgram = restartProgram == program;
-		program = program.rebind(next);
+		if (rebind) {
+			catalog = next;
+			program = program.rebind(next);
+		}
 		if (restartProgram == null)
 			return;
 		ComputerProgram previous = restartProgram;
-		ComputerProgram rebound = runningSavedProgram ? program : previous.rebind(next);
-		var unavailable = rebound.firstUnavailableBlock(libraries());
-		if (unavailable != null) {
-			stopProgram();
+		ComputerProgram rebound = previous;
+		if (rebind)
+			rebound = runningSavedProgram ? program : previous.rebind(next);
+		var unavailable = rebound.firstUnavailableBlock(io.libraries());
+		if (!rebound.fits(io.blockLimit())) {
+			io.stop();
+		} else if (unavailable != null) {
+			io.stop();
 			runtime.showUnavailable(rebound, unavailable, io);
-		} else if (rebound.hasEmptyInputs() || previous.indexBlocks().keySet().stream()
-			.anyMatch(block -> !next.sameExecution(block.definition()))) {
+		} else if (rebind && (rebound.hasEmptyInputs() || previous.indexBlocks().keySet().stream()
+			.anyMatch(block -> !next.sameExecution(block.definition())))) {
 			// Replaying startup commands could repeat an order, pulse or addon side effect.
-			stopProgram();
+			io.stop();
 			runtime.showDefinitionChanged(rebound, io);
 		} else {
 			restartProgram = rebound;
 		}
 	}
 
-	private void tickProgram() {
+	void tickProgram(ComputerNetwork io, long now) {
+		// The component can be rebuilt between two block entity ticks.
+		if (lastExecutionTick == now)
+			return;
+		lastExecutionTick = now;
 		if (pendingAutoStart) {
 			pendingAutoStart = false;
-			if (restartProgram != null) {
-				ComputerProgram running = restartProgram;
-				ComputerProgram.Block unavailable = running.firstUnavailableBlock(libraries());
-				if (unavailable == null) {
-					if (showingOutputError)
-						clearOutputInternal();
-					runtime.start(restartProgram, io);
-				} else {
-					stopProgram();
-					runtime.showUnavailable(running, unavailable, io);
-				}
-			}
+			if (showingOutputError)
+				io.resetDisplay();
+			runtime.start(restartProgram, io);
 		}
 		runtime.tick(io);
-		if (restartProgram != null && !runtime.isRunning()) {
+		if (!runtime.isRunning())
 			restartProgram = null;
-			setChanged();
+	}
+
+	@Override
+	public void onLoad() {
+		super.onLoad();
+		if (level instanceof ServerLevel serverLevel) {
+			invalidateNetwork();
+			ComputerNetwork.invalidateAround(serverLevel, worldPosition);
 		}
 	}
 
 	@Override
 	public void onChunkUnloaded() {
+		invalidateNetwork();
 		wireless.disconnect();
 		super.onChunkUnloaded();
 	}
 
 	@Override
 	public void setRemoved() {
+		invalidateNetwork();
 		wireless.disconnect();
 		super.setRemoved();
 	}
 
-	private void tickDisplayOutput() {
+	void tickDisplayOutput() {
 		if (displayCooldown > 0)
 			displayCooldown--;
 		if (displayDirty && displayCooldown == 0) {
@@ -415,6 +430,75 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		DisplayLinkBlock.sendToGatherers(level, sourcePos, (link, source) -> link.tickSource(), ComputerDisplaySource.class);
 	}
 
+	void updateWirelessLights(boolean receiving, boolean transmitting) {
+		byte next = (byte) ((receiving ? RECEIVING : 0) | (transmitting ? TRANSMITTING : 0));
+		if (wirelessLights == next)
+			return;
+		wirelessLights = next;
+		sendData();
+	}
+
+	public boolean receivingRedstone() { return (wirelessLights & RECEIVING) != 0; }
+	public boolean transmittingRedstone() { return (wirelessLights & TRANSMITTING) != 0; }
+
+	public boolean clientRunning() { return networkRunning; }
+	public boolean leverLit() { return networkRunning || leverResult; }
+	public boolean leverError() { return leverResult && showingOutputError; }
+
+	public void releaseLever(float from, boolean submitted) {
+		leverReturnFrom = from;
+		// Keep the handle seated while waiting for the server, with a fallback for rejected uses.
+		leverReturnTick = currentGameTick() + (submitted ? 10 : 0);
+	}
+
+	public float leverPosition(float partialTick) {
+		if (networkRunning)
+			return 1;
+		float elapsed = currentGameTick() - leverReturnTick + partialTick;
+		return leverReturnFrom * Mth.square(1 - Mth.clamp(elapsed / 3, 0, 1));
+	}
+
+	void pulseDisplayLink() {
+		sendLinkEvent(DISPLAY_PULSE_EVENT);
+	}
+
+	private void sendLinkEvent(int id) {
+		// Identical block events coalesce, including the two reads for a flap display.
+		if (level instanceof ServerLevel server)
+			server.blockEvent(worldPosition, getBlockState().getBlock(), id, 0);
+	}
+
+	@Override
+	public boolean triggerEvent(int id, int param) {
+		if (id != STOCK_REQUEST_EVENT && id != DISPLAY_PULSE_EVENT)
+			return super.triggerEvent(id, param);
+		if (level == null || !level.isClientSide)
+			return true;
+		if (id == DISPLAY_PULSE_EVENT) {
+			displayPulseTick = level.getGameTime();
+			return true;
+		}
+
+		BlockPos upper = worldPosition.above();
+		// The antenna is at (14, 16.5, 8) facing north. WiFiParticle adds a block of height.
+		Vec3 origin = Vec3.atCenterOf(upper)
+			.relative(getBlockState().getValue(ComputerBlock.FACING).getClockWise(), 6 / 16d)
+			.add(0, 1 / 16d, 0);
+		level.addParticle(new WiFiParticle.Data(), origin.x, origin.y, origin.z, 1, 1, 1);
+		AllSoundEvents.STOCK_LINK.playAt(level, upper, .75f, 1.25f, false);
+		return true;
+	}
+
+	public float displayGlow(float partialTick) {
+		if (displayPulseTick < 0)
+			return 0;
+		// LinkWithBulbBlockEntity starts at 2 and halves each tick, interpolating between ticks.
+		long age = currentGameTick() - displayPulseTick;
+		if (age < 0 || age > 4)
+			return 0;
+		return Math.scalb(2f - partialTick, -(int) age);
+	}
+
 	private void fillErrorOutput() {
 		showingOutputError = true;
 		outputLines.clear();
@@ -422,7 +506,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 			Component.translatable("create_biotech.biocomputing.scratch.output_error")));
 	}
 
-	private void clearOutputInternal() {
+	void clearOutputInternal() {
 		showingOutputError = false;
 		if (!outputLines.isEmpty()) {
 			outputLines.clear();
@@ -430,17 +514,18 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		}
 	}
 
-	private void markOutputChanged() {
+	void markOutputChanged() {
 		displayDirty = true;
 		markIoChanged();
 	}
 
-	private void markIoChanged() {
-		ioVersion++;
+	void markIoChanged() {
+		if (network != null)
+			network.ioChanged();
 		setChanged();
 	}
 
-	private long currentGameTick() {
+	long currentGameTick() {
 		return level == null ? 0L : level.getGameTime();
 	}
 
@@ -455,6 +540,11 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	@Override
 	public CompoundTag writeClient(CompoundTag tag, HolderLookup.Provider registries) {
+		tag.putBoolean(KEY_RUNNING, networkRunning);
+		tag.putInt(KEY_COMPUTERS, computerCount);
+		tag.putBoolean(KEY_LEVER_RESULT, leverResult);
+		tag.putBoolean(KEY_OUTPUT_ERROR, showingOutputError);
+		tag.putByte(KEY_WIRELESS_LIGHTS, wirelessLights);
 		if (villager != null) {
 			CompoundTag data = villager.getCompound(KEY_VILLAGER_DATA);
 			CompoundTag appearance = new CompoundTag();
@@ -469,6 +559,15 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	@Override
 	public void readClient(CompoundTag tag, HolderLookup.Provider registries) {
+		computerCount = Math.max(1, tag.getInt(KEY_COMPUTERS));
+		boolean running = tag.getBoolean(KEY_RUNNING);
+		// A one-tick program can finish before the first running packet is flushed.
+		if (!running && (networkRunning || leverReturnTick > currentGameTick()))
+			releaseLever(1, false);
+		networkRunning = running;
+		leverResult = tag.getBoolean(KEY_LEVER_RESULT);
+		showingOutputError = tag.getBoolean(KEY_OUTPUT_ERROR);
+		wirelessLights = tag.getByte(KEY_WIRELESS_LIGHTS);
 		CompoundTag appearance = tag.getCompound(KEY_VILLAGER_APPEARANCE);
 		VillagerAppearance next = appearance.isEmpty() ? null
 			: VillagerAppearance.read(appearance, appearance.getBoolean("baby"));
@@ -505,13 +604,15 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 			outputList.add(StringTag.valueOf(Component.Serializer.toJson(line, registries)));
 		tag.put(KEY_OUTPUT_COMPONENTS, outputList);
 		tag.putBoolean(KEY_OUTPUT_ERROR, showingOutputError);
+		tag.putBoolean(KEY_LEVER_RESULT, leverResult);
 		CompoundTag diagnostic = runtime.saveError();
 		if (diagnostic != null)
 			tag.put(KEY_DIAGNOSTIC, diagnostic);
 
 		tag.put(KEY_WIRELESS, wireless.save());
-		tag.put(KEY_LOGISTICS, logistics.save());
-		runtime.saveBindingNames(tag);
+		tag.put(KEY_LOGISTICS, logistics.save(hasExecution()));
+		tag.put("WirelessNames", wirelessNames.save());
+		tag.put("StockNames", stockNames.save());
 		if (villager != null)
 			tag.put(KEY_VILLAGER, villager.copy());
 	}
@@ -519,6 +620,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	@Override
 	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.loadAdditional(tag, registries);
+		invalidateNetwork();
 		catalog = ComputerCatalog.server();
 		ComputerProgram savedProgram = tag.contains(KEY_PROGRAM, Tag.TAG_COMPOUND)
 			? ComputerProgramNbt.read(tag.getCompound(KEY_PROGRAM))
@@ -541,6 +643,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 		outputLines.clear();
 		showingOutputError = tag.getBoolean(KEY_OUTPUT_ERROR);
+		leverResult = !pendingAutoStart && (tag.contains(KEY_LEVER_RESULT) ? tag.getBoolean(KEY_LEVER_RESULT) : showingOutputError);
 		if (showingOutputError) {
 			fillErrorOutput();
 		} else {
@@ -549,10 +652,12 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 				outputLines.add(readOutputComponent(outputList.getString(i), registries));
 		}
 
-		runtime.loadBindingNames(tag);
-		wireless.load(tag.getList(KEY_WIRELESS, Tag.TAG_COMPOUND), runtime::hasWirelessName);
-		logistics.load(tag.getCompound(KEY_LOGISTICS), runtime::hasStockName);
-		runtime.retainBoundNames(wireless.boundSlots(), logistics.boundSlots());
+		wirelessNames.load(tag.getList("WirelessNames", Tag.TAG_STRING));
+		stockNames.load(tag.getList("StockNames", Tag.TAG_STRING));
+		wireless.load(tag.getList(KEY_WIRELESS, Tag.TAG_COMPOUND), wirelessNames::hasName);
+		logistics.load(tag.getCompound(KEY_LOGISTICS), stockNames::hasName);
+		wirelessNames.retainBound(wireless.boundSlots());
+		stockNames.retainBound(logistics.boundSlots());
 		if (tag.contains(KEY_VILLAGER, Tag.TAG_COMPOUND)) {
 			setVillager(tag.getCompound(KEY_VILLAGER));
 		} else if (tag.contains(LEGACY_VILLAGER_BOX, Tag.TAG_COMPOUND)) {
@@ -564,7 +669,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 		displayDirty = true;
 		displayCooldown = 0;
-		ioVersion++;
 	}
 
 	/** Immutable model data. Ignore clothing and badge variants that vanilla never displays. */

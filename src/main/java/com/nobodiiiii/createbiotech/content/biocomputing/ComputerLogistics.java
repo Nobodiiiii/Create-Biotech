@@ -152,7 +152,7 @@ final class ComputerLogistics {
 			.filter(entries -> entries.stream().anyMatch(entry -> entry.count > 0)).count();
 	}
 
-	OrderResult order(int slot, String address, List<OrderEntry> items, long now, Runnable markChanged) {
+	OrderResult order(int slot, String address, List<OrderEntry> items, long now, Runnable markChanged, Runnable onDispatch) {
 		UUID network = networks[slot];
 		if (!mayUseNetwork(network))
 			return OrderResult.NETWORK_UNAVAILABLE;
@@ -208,6 +208,7 @@ final class ComputerLogistics {
 			if (packages > MAX_PACKAGES_PER_PACKAGER)
 				return OrderResult.ORDER_TOO_LARGE;
 		}
+		onDispatch.run();
 		LogisticsManager.performPackageRequests(requests);
 		int remaining = requests.values().stream().mapToInt(PackagingRequest::getCount).sum();
 		if (remaining == 0)
@@ -316,12 +317,12 @@ final class ComputerLogistics {
 
 	private record TagOrder(TagKey<Item> tag, int count) {}
 
-	CompoundTag save() {
+	CompoundTag save(boolean executionHost) {
 		CompoundTag tag = new CompoundTag();
 		for (int slot = 0; slot < networks.length; slot++)
 			if (networks[slot] != null)
 				tag.putUUID("Network" + (slot + 1), networks[slot]);
-		if (operator != null)
+		if (executionHost && operator != null)
 			tag.putUUID("Operator", operator);
 		tag.putLong("NextOrderTick", nextOrderTick);
 		return tag;

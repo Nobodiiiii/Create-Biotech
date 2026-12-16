@@ -4,6 +4,7 @@ import java.util.Map;
 
 import com.nobodiiiii.createbiotech.content.automaticfishreleasemachine.AutomaticFishReleaseMachineRenderer;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerModel;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerRenderer;
 import com.nobodiiiii.createbiotech.content.bionicmechanism.BionicMechanismItemRenderer;
 import com.nobodiiiii.createbiotech.content.experience.ExperiencePumpRenderer;
 import com.nobodiiiii.createbiotech.content.boneratchet.BoneRatchetRenderer;
@@ -62,6 +63,7 @@ final class CBClientModelRegistration {
 		ComputerModel.registerTemplates(event);
 		java.util.function.Consumer<net.minecraft.resources.ResourceLocation> register = location ->
 			event.register(new ModelResourceLocation(location, ModelResourceLocation.STANDALONE_VARIANT));
+		register.accept(ComputerRenderer.LEVER.modelLocation());
 		MachineCreatureModels.allPartials()
 			.forEach(partial -> register.accept(partial.modelLocation()));
 		GiantFrogBeltExtension.registerModels(register);

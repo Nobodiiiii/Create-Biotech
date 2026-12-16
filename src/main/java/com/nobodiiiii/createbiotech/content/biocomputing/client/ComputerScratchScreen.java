@@ -181,6 +181,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		super(menu, inventory, title);
 		ProgramState programs = menu.programState();
 		draft = new ScratchDraft(programs.saved());
+		draft.setBlockLimit(programs.blockLimit());
 		draftBaseRevision = programs.revision();
 		libraries = programs.libraries();
 	}
@@ -490,6 +491,11 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			return;
 		if (input != null)
 			finishInput();
+		if (draft.overLimit()) {
+			closeRequested = false;
+			flashStatus(text("block_limit"), 0xffff8983);
+			return;
+		}
 		var blocked = action == Action.SAVE ? lockedBlock() : unavailableBlock();
 		if (blocked != null) {
 			closeRequested = false;
@@ -515,7 +521,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	}
 
 	private boolean canReload() {
-		return hasConflict() || (unavailableBlock() != null && draft.isDirty());
+		return hasConflict() || ((draft.overLimit() || unavailableBlock() != null) && draft.isDirty());
 	}
 
 	private void reloadProgram() {
@@ -549,6 +555,10 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			return;
 		Optional<ComputerProgram> parsed = ComputerProgramJson.fromJson(minecraft.keyboardHandler.getClipboard());
 		if (parsed.isPresent()) {
+			if (!parsed.get().fits(draft.blockLimit())) {
+				flashStatus(text("block_limit"), 0xffff8983);
+				return;
+			}
 			Block blocked = parsed.get().firstUnavailableBlock(libraries, true);
 			if (blocked != null) {
 				flashStatus(libraryRequired(blocked.definition()), 0xffff8983);
@@ -702,6 +712,11 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			rejectionReason = null;
 			rebuildWidgets();
 		}
+		if (draft.blockLimit() != menu.programState().blockLimit()) {
+			draft.setBlockLimit(menu.programState().blockLimit());
+			contextActions = null;
+			rejectionReason = null;
+		}
 		if (!libraries.equals(menu.programState().libraries())) {
 			libraries = menu.programState().libraries();
 			contextActions = null;
@@ -714,6 +729,10 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		ProgramUpdate response = menu.takeEditResponse();
 		if (response != null && pendingAction != null)
 			onEditResponse(response);
+		// Follow saves from another member, but never replace a local edit in progress.
+		if (hasConflict() && pendingAction == null && input == null && drag == null && inventoryPick == null
+			&& nameDropdown == null && contextActions == null && !draft.isDirty())
+			reloadProgram();
 	}
 
 	private void onEditResponse(ProgramUpdate response) {
@@ -724,6 +743,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		if (response.result() != EditResult.ACCEPTED) {
 			Component reason = switch (response.result()) {
 				case CONFLICT -> text("edit_conflict");
+				case BLOCK_LIMIT -> text("block_limit");
 				case LIBRARY_LOCKED -> libraryRequired(unavailableBlock());
 				case STOCK_LINK_REQUIRED -> text("stock_link_required");
 				case INCOMPLETE -> text("fill_inputs");
@@ -778,6 +798,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			super.onClose();
 		} else if (hasConflict()) {
 			confirmDiscard(text("edit_conflict"));
+		} else if (draft.overLimit()) {
+			confirmDiscard(text("block_limit"));
 		} else if (lockedBlock() != null) {
 			confirmDiscard(libraryRequired(lockedBlock()));
 		} else if (rejectedRevision == draft.revision() && rejectionReason != null) {
@@ -811,7 +833,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-		boolean canSubmit = drag == null && pendingAction == null && !hasConflict()
+		boolean canSubmit = drag == null && pendingAction == null && !hasConflict() && !draft.overLimit()
 			&& catalog.revision() == menu.programState().catalogRevision();
 		run.active = canSubmit && unavailableBlock() == null;
 		save.active = canSubmit && lockedBlock() == null;
@@ -918,9 +940,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private void drawWorkspaceHeader(GuiGraphics graphics) {
 		Rect header = new Rect(workspaceArea.x() + 2, workspaceArea.y() + 2, workspaceArea.width() - 4, WORKSPACE_HEADER_HEIGHT);
 		int blocks = draft.blockCount();
-		String count = blocks + "/" + ComputerProgram.MAX_BLOCKS;
-		int countColor = blocks >= ComputerProgram.MAX_BLOCKS ? 0xffff8983
-			: blocks >= ComputerProgram.MAX_BLOCKS * 4 / 5 ? 0xffffd17a : 0xffb7b0a3;
+		String count = blocks + "/" + draft.blockLimit();
+		int countColor = blocks >= draft.blockLimit() ? 0xffff8983
+			: blocks >= draft.blockLimit() * 4 / 5 ? 0xffffd17a : 0xffb7b0a3;
 		int countX = header.right() - 26 - font.width(count);
 		int labelX = header.x() + 6;
 		int y = header.y() + (header.height() - font.lineHeight) / 2;
@@ -1083,12 +1105,18 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		} else if (statusFlash != null) {
 			statusMessage = statusFlash;
 			statusColor = statusFlashColor;
+		} else if (draft.overLimit()) {
+			statusMessage = text("block_limit");
+			statusColor = 0xffff8983;
 		} else if (unavailableBlock() != null) {
 			statusMessage = libraryRequired(unavailableBlock());
 			statusColor = 0xffff8983;
 		} else if (snapshot.diagnostic() != null) {
-			statusMessage = text("status." + snapshot.status().name().toLowerCase(Locale.ROOT)).append(" · ").append(snapshot.diagnostic().message());
+			statusMessage = text("status." + snapshot.status().name().toLowerCase(Locale.ROOT)).append(" · ").append(snapshot.diagnostic().message(menu.programState().computers()));
 			statusColor = 0xffff8983;
+		} else if (menu.programState().differentPrograms() && !snapshot.status().isError()) {
+			statusMessage = text("different_programs");
+			statusColor = 0xffffd17a;
 		} else {
 			Status status = snapshot.status();
 			statusMessage = text("status." + status.name().toLowerCase(Locale.ROOT));
@@ -1198,6 +1226,13 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	private List<Component> formatIoLines(Snapshot snapshot) {
 		List<Component> lines = new ArrayList<>(2 + snapshot.channels().size() + snapshot.inputPorts().size());
+		ProgramState programs = menu.programState();
+		if (programs.computers() > 1) {
+			int first = programs.index() * ComputerIO.OUTPUT_LINES + 1;
+			lines.add(text("io.network", programs.computers(), programs.index() + 1, first, first + ComputerIO.OUTPUT_LINES - 1));
+			lines.add(text("io.capacity", programs.computers() * ComputerIO.INPUT_PORTS, programs.computers() * ComputerIO.Channel.VALUES.length,
+				programs.computers() * ComputerIO.STOCK_NETWORK_SLOTS));
+		}
 		lines.add(text("io.library", libraries.label(catalog)));
 		for (int i = 0; i < snapshot.channels().size(); i++) {
 			ChannelState state = snapshot.channels().get(i);
@@ -1206,15 +1241,11 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		}
 		if (snapshot.wirelessNames().stream().allMatch(String::isEmpty))
 			lines.add(text("io.channel_unbound"));
-		if (libraries.includesLogistics() || snapshot.boundStockSlots() != 0) {
-			if (snapshot.boundStockSlots() == 0)
-				lines.add(text("io.stock_unbound"));
-			for (int slot = 0; slot < ComputerIO.STOCK_NETWORK_SLOTS; slot++) {
-				boolean bound = (snapshot.boundStockSlots() & (1 << slot)) != 0;
-				if (bound)
-					lines.add(text("io.stock_bound", snapshot.stockNames().get(slot)));
-			}
-		}
+		if (libraries.includesLogistics() && snapshot.stockNames().stream().allMatch(String::isEmpty))
+			lines.add(text("io.stock_unbound"));
+		for (String name : snapshot.stockNames())
+			if (!name.isEmpty())
+				lines.add(text("io.stock_bound", name));
 		if (snapshot.inputPorts().isEmpty())
 			lines.add(text("io.no_input_ports"));
 		for (InputPortInfo port : snapshot.inputPorts())
@@ -1402,7 +1433,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		if (control != null) {
 			if (control.tile().op() == Op.IF_ELSE) {
 				if (!draft.editElseIf(control.tile(), control.row()))
-					flashStatus(text("else_if_limit", ComputerProgram.MAX_BLOCKS), 0xffff8983);
+					flashStatus(text("else_if_limit", draft.blockLimit()), 0xffff8983);
 			} else {
 				draft.editCollection(control.tile(), control.row(), picked.location().depth());
 			}

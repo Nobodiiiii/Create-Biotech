@@ -1,5 +1,6 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -45,6 +46,18 @@ public record ComputerLibrary(ResourceLocation id, Component label, int order, L
 
 		public LibrarySet {
 			ids = Set.copyOf(ids);
+		}
+
+		static LibrarySet union(List<LibrarySet> members) {
+			if (members.size() == 1)
+				return members.getFirst();
+			Set<ResourceLocation> combined = new HashSet<>();
+			for (LibrarySet member : members) {
+				if (member.all)
+					return ALL;
+				combined.addAll(member.ids);
+			}
+			return combined.isEmpty() ? CORE_ONLY : new LibrarySet(false, combined);
 		}
 
 		public boolean allows(ComputerBlockDefinition block) {

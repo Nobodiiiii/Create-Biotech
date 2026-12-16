@@ -1,7 +1,33 @@
 {
-  "parent": "create_biotech:block/computer/lower",
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:composite",
   "textures": {
-    "particle": "create:block/creative_casing",
-    "atlas": "create_biotech:block/computer/creative_atlas"
+    "particle": "create:block/creative_casing"
+  },
+  "children": {
+    "frame": {
+      "parent": "create_biotech:block/computer/lower",
+      "textures": {
+        "particle": "create:block/creative_casing",
+        "atlas": "create_biotech:block/computer/creative_atlas"
+      }
+    },
+    "villager": {
+      "parent": "create_biotech:block/computer/creative_villager_lower"
+    },
+    "arms": {
+      "parent": "create_biotech:block/computer/villager_arms",
+      "render_type": "minecraft:cutout",
+      "textures": {
+        "skin": "minecraft:entity/villager/type/plains"
+      },
+      "transform": {
+        "matrix": [
+          [0.84375, 0, 0, 0.078125],
+          [0, 0.61736248, -0.57513270, 0.79129762],
+          [0, 0.57513270, 0.61736248, -0.43654832]
+        ]
+      }
+    }
   }
 }

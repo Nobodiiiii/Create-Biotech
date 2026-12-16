@@ -1,0 +1,41 @@
+{
+  "ambientocclusion": false,
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "robe": "minecraft:entity/villager/type/plains",
+    "particle": "#robe"
+  },
+  "elements": [
+    {
+      "name": "jacket",
+      "from": [4.203125, 4, 5.046875],
+      "to": [11.796875, 16, 10.953125],
+      "faces": {
+        "east": {"uv": [0, 12.380071, 1.5, 15.766314], "texture": "#robe"},
+        "north": {"uv": [1.5, 12.380071, 3.5, 15.766314], "texture": "#robe"},
+        "west": {"uv": [3.5, 12.380071, 5, 15.766314], "texture": "#robe"},
+        "south": {"uv": [5, 12.380071, 7, 15.766314], "texture": "#robe"}
+      }
+    },
+    {
+      "name": "right_leg",
+      "from": [8, 4, 6.3125],
+      "to": [11.375, 10.34375, 9.6875],
+      "faces": {
+        "east": {"uv": [0, 6.5, 1, 8.37963], "texture": "#robe"},
+        "north": {"uv": [1, 6.5, 2, 8.37963], "texture": "#robe"},
+        "south": {"uv": [3, 6.5, 4, 8.37963], "texture": "#robe"}
+      }
+    },
+    {
+      "name": "left_leg",
+      "from": [4.625, 4, 6.3125],
+      "to": [8, 10.34375, 9.6875],
+      "faces": {
+        "west": {"uv": [1, 6.5, 0, 8.37963], "texture": "#robe"},
+        "north": {"uv": [2, 6.5, 1, 8.37963], "texture": "#robe"},
+        "south": {"uv": [4, 6.5, 3, 8.37963], "texture": "#robe"}
+      }
+    }
+  ]
+}
