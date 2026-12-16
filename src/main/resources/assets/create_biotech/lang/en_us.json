@@ -185,6 +185,7 @@
   "block.create_biotech.creative_biocomputer": "Creative Intelligent Artificer",
   "create_biotech.alias.biocomputer": "Biocomputer",
   "create_biotech.alias.empty_biocomputer": "Empty Biocomputer",
+  "create_biotech.alias.creative_biocomputer": "Creative Biocomputer",
   "create_biotech.biocomputing.villager_installed": "Villager installed · %s",
   "create_biotech.biocomputing.villager_occupied": "This Intelligent Artificer already contains a villager.",
   "create_biotech.biocomputing.stock_protected": "The stock network is locked by its owner.",

@@ -57,8 +57,6 @@ public final class ComputerRenderer extends SafeBlockEntityRenderer<ComputerBloc
 			.light(LevelRenderer.getLightColor(computer.getLevel(), computer.getBlockPos().above()))
 			.renderInto(pose, buffers.getBuffer(RenderType.cutout()));
 
-		if (computer.leverLit())
-			renderLeverLight(computer, partialTick, pose, buffers);
 		if (glow >= .125f)
 			renderDisplayBulb(state, pose, buffers, glow);
 		if (computer.receivingRedstone())
@@ -66,21 +64,6 @@ public final class ComputerRenderer extends SafeBlockEntityRenderer<ComputerBloc
 		if (computer.transmittingRedstone())
 			renderRedstoneTube(state, pose, buffers, 10);
 		pose.popPose();
-	}
-
-	private static void renderLeverLight(ComputerBlockEntity computer, float partialTick, PoseStack pose,
-		MultiBufferSource buffers) {
-		float phase = (computer.getLevel().getGameTime() % 40 + partialTick) * Mth.TWO_PI / 40;
-		float brightness = .6f - .4f * Mth.cos(phase);
-		boolean error = computer.leverError();
-		int red = (int) ((error ? 255 : 32) * brightness);
-		int green = (int) ((error ? 32 : 235) * brightness);
-		int blue = (int) ((error ? 16 : 76) * brightness);
-		// The recessed strip on the fixed base is 6 x 2 pixels. Keep the brass rim and handle unlit.
-		CachedBuffers.partial(AllPartialModels.SIGNAL_WHITE_CUBE, computer.getBlockState())
-			.translate(.5, 10 / 16d, 2 / 16d).scale(6, 2, 1 / 16f)
-			.light(LightTexture.FULL_BRIGHT).disableDiffuse().color(red, green, blue, 255)
-			.renderInto(pose, buffers.getBuffer(RenderTypes.additive()));
 	}
 
 	private static void renderDisplayBulb(BlockState state, PoseStack pose, MultiBufferSource buffers, float glow) {

@@ -13,7 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.level.block.state.BlockState;
 
-/** Exposes the Biocomputer's 8-line output buffer to Create Display Links (Display Boards, Nixie Tubes, Signs). */
+/** Exposes this computer's local output lines to Create Display Links. */
 public final class ComputerDisplaySource extends DisplaySource {
 
 	@Override

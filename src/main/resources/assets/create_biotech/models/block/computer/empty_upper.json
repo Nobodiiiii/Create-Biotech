@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:composite",
+  "textures": {
+    "particle": "create:block/brass_casing"
+  },
+  "children": {
+    "frame": { "parent": "create_biotech:block/computer/upper_frame" },
+    "lever": { "parent": "create_biotech:block/computer/lever" },
+    "glass": { "parent": "create_biotech:block/computer/upper_glass" }
+  }
+}

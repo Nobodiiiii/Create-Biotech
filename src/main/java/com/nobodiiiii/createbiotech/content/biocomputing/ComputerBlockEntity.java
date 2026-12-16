@@ -10,6 +10,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.google.gson.JsonParseException;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.Channel;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerLeverInteraction;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.simibubi.create.AllSoundEvents;
@@ -44,7 +45,12 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 import net.neoforged.neoforge.client.model.data.ModelProperty;
 
 public final class ComputerBlockEntity extends SyncedBlockEntity {
+	public enum LeverLight { OFF, GREEN, RED }
+
 	public static final ModelProperty<VillagerAppearance> VILLAGER = new ModelProperty<>();
+	public static final ModelProperty<LeverLight> LEVER_LIGHT = new ModelProperty<>();
+	private static final int LEVER_TRAVEL_TICKS = 3;
+	private static final int LEVER_ACK_TIMEOUT = 10;
 	private static final int DISPLAY_NOTIFY_COOLDOWN = 5;
 	private static final int STOCK_REQUEST_EVENT = 1;
 	private static final int DISPLAY_PULSE_EVENT = 2;
@@ -53,11 +59,13 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	private static final String KEY_PROGRAM = "Program";
 	private static final String KEY_AUTO_RUN = "AutoRun";
+	private static final String KEY_REDSTONE_POWERED = "RedstonePowered";
 	private static final String KEY_FINISH_AT = "FinishAt";
 	private static final String KEY_RUNNING_PROGRAM = "RunningProgram";
 	private static final String KEY_COMPUTERS = "ComputerCount";
 	private static final String KEY_MERGE_ENABLED = "MergeEnabled";
 	private static final String KEY_RUNNING = "Running";
+	private static final String KEY_RUN_SEQUENCE = "RunSequence";
 	private static final String KEY_LEVER_RESULT = "LeverResult";
 	private static final String KEY_INPUT_PORTS = "InputPorts";
 	private static final String KEY_OUTPUT_COMPONENTS = "OutputComponents";
@@ -89,6 +97,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	final List<OutputLine> outputLines = new ArrayList<>();
 	private boolean showingOutputError;
 	private boolean pendingAutoStart;
+	private boolean redstonePowered;
+	private boolean checkRedstoneOnLoad;
 	private boolean displayDirty;
 	private int displayCooldown;
 	private long displayPulseTick = -1;
@@ -97,8 +107,11 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private UUID leverUser;
 	private boolean leverResult;
 	private boolean networkRunning;
-	private float leverReturnFrom;
-	private long leverReturnTick;
+	private int runSequence;
+	private boolean receivedRunState;
+	private float leverFrom;
+	private double leverMotionStart;
+	private boolean leverTap;
 	final ComputerChannelNames.Bank wirelessNames = new ComputerChannelNames.Bank(Channel.VALUES.length, this::markIoChanged);
 	final ComputerChannelNames.Bank stockNames = new ComputerChannelNames.Bank(ComputerIO.STOCK_NETWORK_SLOTS, this::markIoChanged);
 	@Nullable private ComputerNetwork network;
@@ -186,7 +199,10 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	@Override
 	public ModelData getModelData() {
-		return villagerAppearance == null ? ModelData.EMPTY : ModelData.of(VILLAGER, villagerAppearance);
+		var data = ModelData.builder().with(LEVER_LIGHT, leverLight());
+		if (villagerAppearance != null)
+			data.with(VILLAGER, villagerAppearance);
+		return data.build();
 	}
 
 	void installVillager(CompoundTag entityData) {
@@ -317,23 +333,43 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		ComputerNetwork group = network();
 		if (group.running())
 			return;
-		var unavailable = program.firstUnavailableBlock(group.libraries());
-		if (!group.mayEdit(player))
-			showInteractionMessage(player, "stock_protected");
-		else if (program.commands().isEmpty())
-			showInteractionMessage(player, "no_program");
-		else if (!program.fits(group.blockLimit()))
-			showInteractionMessage(player, "scratch.block_limit");
-		else if (unavailable != null)
-			showInteractionMessage(player, unavailable.definition().missing()
-				? "scratch.status.missing_block" : "scratch.status.library_locked");
-		else if (program.hasEmptyInputs())
-			showInteractionMessage(player, "scratch.fill_inputs");
-		else {
-			group.run(this, program, player.getUUID());
+		String error = group.mayEdit(player) ? savedProgramError(group) : "stock_protected";
+		if (error != null) {
+			showInteractionMessage(player, error);
+			sendData();
 			return;
 		}
-		sendData();
+		group.run(this, program, player.getUUID());
+	}
+
+	@Nullable
+	private String savedProgramError(ComputerNetwork group) {
+		if (program.commands().isEmpty())
+			return "no_program";
+		if (!program.fits(group.blockLimit()))
+			return "scratch.block_limit";
+		var unavailable = program.firstUnavailableBlock(group.libraries());
+		if (unavailable != null)
+			return unavailable.definition().missing() ? "scratch.status.missing_block" : "scratch.status.library_locked";
+		return program.hasEmptyInputs() ? "scratch.fill_inputs" : null;
+	}
+
+	boolean redstonePowered() { return redstonePowered; }
+
+	void updateRedstoneInput(ServerLevel server) {
+		if (!ComputerBlock.hasPair(server, worldPosition, getBlockState()))
+			return;
+		boolean powered = server.hasNeighborSignal(worldPosition) || server.hasNeighborSignal(worldPosition.above());
+		if (powered == redstonePowered)
+			return;
+		// Consume the edge even if the network is busy or the saved script cannot run.
+		redstonePowered = powered;
+		setChanged();
+		if (!powered)
+			return;
+		ComputerNetwork group = network();
+		if (!group.running() && !group.poweredByOther(this) && savedProgramError(group) == null)
+			group.run(this, program, null);
 	}
 
 	boolean hasExecution() { return restartProgram != null; }
@@ -341,6 +377,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	void syncRunning(boolean running) {
 		if (networkRunning != running) {
 			networkRunning = running;
+			if (running)
+				runSequence++;
 			sendData();
 		}
 	}
@@ -352,9 +390,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		setChanged();
 	}
 
-	void finishExecution(boolean success) {
+	void finishExecution() {
 		leverUser = null;
-		leverResult = showingOutputError || success;
 		restartProgram = null;
 		pendingAutoStart = false;
 		releaseOutputs();
@@ -371,8 +408,13 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	}
 
 	void serverTick() {
-		if (level instanceof ServerLevel serverLevel)
-			network().tick(serverLevel);
+		if (!(level instanceof ServerLevel serverLevel))
+			return;
+		if (checkRedstoneOnLoad) {
+			checkRedstoneOnLoad = false;
+			updateRedstoneInput(serverLevel);
+		}
+		network().tick(serverLevel);
 	}
 
 	void refreshProgram(ComputerCatalog next, ComputerNetwork io) {
@@ -425,6 +467,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	public void onLoad() {
 		super.onLoad();
 		if (level instanceof ServerLevel serverLevel) {
+			checkRedstoneOnLoad = true;
 			invalidateNetwork();
 			if (mergeEnabled)
 				ComputerNetwork.invalidateAround(serverLevel, worldPosition);
@@ -476,20 +519,64 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	public boolean transmittingRedstone() { return (wirelessLights & TRANSMITTING) != 0; }
 
 	public boolean clientRunning() { return networkRunning; }
-	public boolean leverLit() { return networkRunning || leverResult; }
-	public boolean leverError() { return leverResult && showingOutputError; }
+
+	private LeverLight leverLight() {
+		if (leverResult && showingOutputError)
+			return LeverLight.RED;
+		return networkRunning ? LeverLight.GREEN : LeverLight.OFF;
+	}
 
 	public void releaseLever(float from, boolean submitted) {
-		leverReturnFrom = from;
+		leverFrom = from;
+		leverTap = false;
 		// Keep the handle seated while waiting for the server, with a fallback for rejected uses.
-		leverReturnTick = currentGameTick() + (submitted ? 10 : 0);
+		leverMotionStart = leverTime() + (submitted && !networkRunning ? LEVER_ACK_TIMEOUT : 0);
+	}
+
+	private double leverTime() {
+		double partialTick = level != null && level.isClientSide ? ComputerLeverInteraction.partialTick() : 0;
+		return currentGameTick() + partialTick;
+	}
+
+	private void receiveRunState(boolean running, int sequence) {
+		// The initial chunk snapshot describes an existing pose, not a new start.
+		if (!receivedRunState) {
+			receivedRunState = true;
+			runSequence = sequence;
+			networkRunning = running;
+			leverFrom = running ? 1 : 0;
+			return;
+		}
+		// A start and stop can share one block update.
+		boolean tap = sequence != runSequence && !networkRunning && !running;
+		runSequence = sequence;
+		double now = leverTime();
+		if (running == networkRunning && !tap && leverMotionStart <= now)
+			return;
+		// Sample before changing the target so a reversal never snaps to an end stop.
+		leverFrom = leverPositionAt(now);
+		leverMotionStart = now;
+		leverTap = (tap && leverFrom < 1) || (networkRunning && !running && leverFrom == 0);
+		networkRunning = running;
 	}
 
 	public float leverPosition(float partialTick) {
-		if (networkRunning)
-			return 1;
-		float elapsed = currentGameTick() - leverReturnTick + partialTick;
-		return leverReturnFrom * Mth.square(1 - Mth.clamp(elapsed / 3, 0, 1));
+		return leverPositionAt(currentGameTick() + (double) partialTick);
+	}
+
+	private float leverPositionAt(double time) {
+		double progress = (time - leverMotionStart) / LEVER_TRAVEL_TICKS;
+		if (progress <= 0)
+			return leverFrom;
+		if (progress >= 1)
+			return networkRunning ? 1 : 0;
+		if (leverTap) {
+			// Fit the whole stroke into one travel interval for a script that already finished.
+			progress *= 2;
+			if (progress > 1)
+				return (float) Mth.smoothstep(2 - progress);
+		}
+		return Mth.lerp((float) Mth.smoothstep(progress), leverFrom, networkRunning || leverTap ? 1 : 0);
 	}
 
 	void pulseDisplayLink() {
@@ -583,6 +670,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	@Override
 	public CompoundTag writeClient(CompoundTag tag, HolderLookup.Provider registries) {
 		tag.putBoolean(KEY_RUNNING, networkRunning);
+		tag.putInt(KEY_RUN_SEQUENCE, runSequence);
 		tag.putInt(KEY_COMPUTERS, computerCount);
 		tag.putBoolean(KEY_LEVER_RESULT, leverResult);
 		tag.putBoolean(KEY_OUTPUT_ERROR, showingOutputError);
@@ -601,25 +689,24 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	@Override
 	public void readClient(CompoundTag tag, HolderLookup.Provider registries) {
+		LeverLight previousLight = leverLight();
 		computerCount = Math.max(1, tag.getInt(KEY_COMPUTERS));
-		boolean running = tag.getBoolean(KEY_RUNNING);
-		// A one-tick program can finish before the first running packet is flushed.
-		if (!running && (networkRunning || leverReturnTick > currentGameTick()))
-			releaseLever(1, false);
-		networkRunning = running;
+		receiveRunState(tag.getBoolean(KEY_RUNNING), tag.getInt(KEY_RUN_SEQUENCE));
 		leverResult = tag.getBoolean(KEY_LEVER_RESULT);
 		showingOutputError = tag.getBoolean(KEY_OUTPUT_ERROR);
 		wirelessLights = tag.getByte(KEY_WIRELESS_LIGHTS);
 		CompoundTag appearance = tag.getCompound(KEY_VILLAGER_APPEARANCE);
 		VillagerAppearance next = appearance.isEmpty() ? null
 			: VillagerAppearance.read(appearance, appearance.getBoolean("baby"));
-		if (Objects.equals(villagerAppearance, next))
+		boolean appearanceChanged = !Objects.equals(villagerAppearance, next);
+		if (!appearanceChanged && previousLight == leverLight())
 			return;
 		villagerAppearance = next;
 		if (level == null || !level.isClientSide)
 			return;
 		requestModelDataUpdate();
-		level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+		if (appearanceChanged)
+			level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
 		// The upper half reads the lower half's model data, even across a render-section boundary.
 		BlockPos above = worldPosition.above();
 		BlockState upper = level.getBlockState(above);
@@ -633,6 +720,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		tag.putBoolean(KEY_MERGE_ENABLED, mergeEnabled);
 		tag.put(KEY_PROGRAM, ComputerProgramNbt.write(program));
 		tag.putBoolean(KEY_AUTO_RUN, restartProgram != null);
+		tag.putBoolean(KEY_REDSTONE_POWERED, redstonePowered);
 		if (runtime.finishAt() != 0)
 			tag.putLong(KEY_FINISH_AT, runtime.finishAt());
 		ComputerProgram execution = executionProgram();
@@ -667,6 +755,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		super.loadAdditional(tag, registries);
 		invalidateNetwork();
 		mergeEnabled = tag.getBoolean(KEY_MERGE_ENABLED);
+		redstonePowered = tag.getBoolean(KEY_REDSTONE_POWERED);
 		catalog = ComputerCatalog.server();
 		ComputerProgram savedProgram = tag.contains(KEY_PROGRAM, Tag.TAG_COMPOUND)
 			? ComputerProgramNbt.read(tag.getCompound(KEY_PROGRAM))
@@ -694,7 +783,9 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 		outputLines.clear();
 		showingOutputError = tag.getBoolean(KEY_OUTPUT_ERROR);
-		leverResult = !pendingAutoStart && (tag.contains(KEY_LEVER_RESULT) ? tag.getBoolean(KEY_LEVER_RESULT) : showingOutputError);
+		// Older saves also latched successful runs. Only unacknowledged errors persist now.
+		leverResult = showingOutputError && !pendingAutoStart
+			&& (!tag.contains(KEY_LEVER_RESULT) || tag.getBoolean(KEY_LEVER_RESULT));
 		ListTag outputList = tag.getList(KEY_OUTPUT_COMPONENTS, Tag.TAG_STRING);
 		if (showingOutputError && !outputList.isEmpty()) {
 			fillErrorOutput();

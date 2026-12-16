@@ -83,7 +83,7 @@ tools/, test.py, publish.py # 资源与维护脚本、quickPlay 启动脚本、�
 - **特殊传送带与跨维度物流**（`slimebelt/`、`magmabelt/`、`beltsurface/`、`shulkerpackager/`、`shulkerteleporter/`、`allay/`、`wirelessterminal/`）—— 支持翻面爬墙的史莱姆传送带、附带烧炼的岩浆怪传送带、支持多目标轮询的潜影打包机、消耗传送液按地址传送实体与物品的潜影传送站、支持站点/`@玩家`/通配地址跨维度派送的悦灵驿站与悦灵快递员、跨维度无距访问仓储的末影无线终端。
 - **加工、附魔、动态结构与趣味装置**（`spiderassemblytable/`、`creeperblastchamber/`、`explosionproofitemvault/`、`experience/`、`squidprinter/`、`evokerenchantingchamber/`、`ghasthotairballoon/`、`bufferpad/`、`smartglue/`、`sonicdogcannon/`、`dingdongchicken/`、`decoration/`、`tablecloth/`）—— 八足蜘蛛装配台、苦力怕爆破室与防爆基础设施、接入标准流体的经验泵与四阶段经验母岩/经验簇、可定制配方的鱿鱼打印机、唤魔者附魔室、恶魂热气球与驾驶台/缓冲垫（支持可选 Sable 子空间）、可锻造改装的大狗音波炮、叮咚鸡，以及皓蓝与生化系列材料/装饰。
 - **流体**（`fluid/`、`buttercat/fluid/`、`registry/CBFluids.java`）—— 液态活体史莱姆（含瓶装）、虚拟经验流体、从下界传送门抽取的传送液、奶油。
-- **开发中 / 实验性模块**（`slimemimic/` 绿图、`giantfrog/`、`frogportal/`、`slimeculturechamber/`、`biocomputing/`、`endermanstockkeeper/`、`honeycombgauge/`）—— 绿图与绿图桌（`.nbt` 拟态快照导入导出）、巨型青蛙与独立胃袋空间，以及尚未进入生存流程的在研方块（史莱姆培养仓、生物计算机、末影人仓库管理员、蜂巢仪表集群）。
+- **开发中 / 实验性模块**（`slimemimic/` 绿图、`giantfrog/`、`frogportal/`、`slimeculturechamber/`、`biocomputing/`、`endermanstockkeeper/`、`honeycombgauge/`）—— 绿图与绿图桌（`.nbt` 拟态快照导入导出）、巨型青蛙与独立胃袋空间，以及尚未进入生存流程的在研方块（史莱姆培养仓、能工智人、末影人仓库管理员、蜂巢仪表集群）。
 
 打开 [src/main/java/com/nobodiiiii/createbiotech/content/](src/main/java/com/nobodiiiii/createbiotech/content/)，对照子文件夹名称就能快速找到对应特性。
 

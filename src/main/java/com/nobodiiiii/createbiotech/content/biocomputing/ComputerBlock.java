@@ -21,6 +21,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
@@ -45,7 +46,8 @@ public final class ComputerBlock extends ComputerChamberBlock implements EntityB
 	private final boolean creative;
 
 	public ComputerBlock(boolean creative, Properties properties) {
-		super(properties);
+		// One villager column from the base to the hood, split at the block boundary.
+		super(properties, box(4, 4, 5, 12, 16, 11), box(4, 0, 5, 12, 7, 11));
 		this.creative = creative;
 	}
 
@@ -53,6 +55,18 @@ public final class ComputerBlock extends ComputerChamberBlock implements EntityB
 
 	@Override
 	protected MapCodec<ComputerBlock> codec() { return CODEC; }
+
+	@Override
+	public boolean canConnectRedstone(BlockState state, BlockGetter level, BlockPos pos, Direction side) {
+		return side != null;
+	}
+
+	@Override
+	protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block neighbor, BlockPos neighborPos, boolean moving) {
+		if (level instanceof ServerLevel server
+			&& level.getBlockEntity(getMultiBlockAnchor(pos, state)) instanceof ComputerBlockEntity computer)
+			computer.updateRedstoneInput(server);
+	}
 
 	@Override
 	public void setPlacedBy(Level level, BlockPos pos, BlockState state, LivingEntity placer, ItemStack stack) {

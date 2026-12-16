@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.nobodiiiii.createbiotech.compat.jei.ComputerChamberJeiRenderer;
 import com.nobodiiiii.createbiotech.compat.jei.CuteCatOnShaftJeiRenderer;
 import com.nobodiiiii.createbiotech.compat.jei.MechanicalArmJeiRenderer;
 import com.simibubi.create.content.kinetics.deployer.ItemApplicationRecipe;
@@ -21,7 +22,8 @@ public abstract class ItemApplicationCategoryMixin {
 		require = 0)
 	private void createBiotech$drawCustomPreview(ItemApplicationRecipe recipe, IRecipeSlotsView recipeSlotsView,
 		GuiGraphics graphics, double mouseX, double mouseY, CallbackInfo ci) {
-		if (MechanicalArmJeiRenderer.render(graphics, recipeSlotsView)) {
+		if (ComputerChamberJeiRenderer.render(graphics, recipeSlotsView)
+			|| MechanicalArmJeiRenderer.render(graphics, recipeSlotsView)) {
 			ci.cancel();
 			return;
 		}

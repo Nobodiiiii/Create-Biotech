@@ -39,8 +39,8 @@ public final class ComputerConversionHandler {
 			return;
 		Level level = event.getLevel();
 		BlockState state = level.getBlockState(event.getPos());
-		ComputerBlock block = CBBlocks.COMPUTER.get();
-		if (!state.is(block))
+		ComputerChamberBlock chamber = CBBlocks.EMPTY_COMPUTER.get();
+		if (!state.is(chamber) && !state.is(CBBlocks.COMPUTER.get()))
 			return;
 		var recipe = RecipeBackedItemApplication.find(level, RECIPE_ID, state,
 			CBItems.EMPTY_COMPUTER.get().getDefaultInstance(), held);
@@ -50,26 +50,34 @@ public final class ComputerConversionHandler {
 		event.setCanceled(true);
 		event.setCancellationResult(InteractionResult.FAIL);
 		Player player = event.getEntity();
-		BlockPos anchor = block.getMultiBlockAnchor(event.getPos(), state);
+		BlockPos anchor = chamber.getMultiBlockAnchor(event.getPos(), state);
+		BlockState lower = state.setValue(ComputerChamberBlock.HALF, DoubleBlockHalf.LOWER);
 		if (player.isSpectator() || !player.mayBuild() || !level.mayInteract(player, anchor)
-			|| !ComputerBlock.hasPair(level, anchor, state.setValue(ComputerBlock.HALF, DoubleBlockHalf.LOWER))
-			|| !(level.getBlockEntity(anchor) instanceof ComputerBlockEntity computer))
+			|| !level.mayInteract(player, anchor.above()) || !ComputerChamberBlock.hasPair(level, anchor, lower))
 			return;
 
-		if (!level.isClientSide) {
-			if (!computer.mayEdit(player)) {
-				computer.showInteractionMessage(player, "stock_protected");
-				return;
-			}
-			if (computer.hasVillager()) {
+		if (!state.is(chamber)) {
+			if (!level.isClientSide && level.getBlockEntity(anchor) instanceof ComputerBlockEntity computer)
 				computer.showInteractionMessage(player, "villager_occupied");
-				return;
-			}
+			return;
+		}
+		if (!level.isClientSide) {
 			CompoundTag villager = CapturedEntityBoxHelper.getCapturedEntityData(held, EntityType.VILLAGER);
 			if (villager == null)
 				return;
-			// Apply in place so both halves, the running program and network bindings survive.
+			// Keep the same facing and defer neighbour notifications until the machine is complete.
+			BlockState filled = CBBlocks.COMPUTER.get().withPropertiesOf(lower);
+			int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+			if (!level.setBlock(anchor, filled, flags))
+				return;
+			if (!(level.getBlockEntity(anchor) instanceof ComputerBlockEntity computer)
+				|| !level.setBlock(anchor.above(), filled.setValue(ComputerBlock.HALF, DoubleBlockHalf.UPPER), flags)) {
+				level.setBlock(anchor, lower, Block.UPDATE_ALL);
+				return;
+			}
 			computer.installVillager(villager);
+			level.updateNeighborsAt(anchor, filled.getBlock());
+			level.updateNeighborsAt(anchor.above(), filled.getBlock());
 			recipe.get().rollResults(level.random).forEach(stack -> Block.popResource(level, anchor, stack));
 			RecipeBackedItemApplication.consumeHeldItem(recipe.get(), player, event.getHand(), held);
 			level.playSound(null, anchor, SoundEvents.COPPER_BREAK, SoundSource.PLAYERS, 1, 1.45f);

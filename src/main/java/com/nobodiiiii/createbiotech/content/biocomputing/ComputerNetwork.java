@@ -157,6 +157,13 @@ final class ComputerNetwork implements ComputerIO {
 	boolean running() { return host.hasExecution(); }
 	@Nullable ComputerProgram executionProgram() { return host.executionProgram(); }
 
+	boolean poweredByOther(ComputerBlockEntity source) {
+		for (ComputerBlockEntity member : members)
+			if (member != source && member.redstonePowered())
+				return true;
+		return false;
+	}
+
 	boolean mayEdit(Player player) {
 		for (ComputerBlockEntity member : members)
 			if (!member.logistics.mayEdit(player) || !player.level().mayInteract(player, member.getBlockPos()))
@@ -178,8 +185,10 @@ final class ComputerNetwork implements ComputerIO {
 		differentPrograms = false;
 	}
 
-	void run(ComputerBlockEntity source, ComputerProgram program, UUID operator) {
-		save(program);
+	void run(ComputerBlockEntity source, ComputerProgram program, @Nullable UUID operator) {
+		// Only a player can authorize replacing other members' saved programs.
+		if (operator != null)
+			save(program);
 		abort();
 		// Preserve a monotonically increasing status version when moving execution to another member.
 		ioVersion += host.runtime.version() - source.runtime.version();
@@ -199,7 +208,7 @@ final class ComputerNetwork implements ComputerIO {
 		if (!running())
 			return;
 		host.runtime.stop();
-		finish(host.runtime.finishedSuccessfully());
+		finish();
 		// The editor can stop the group outside the block entity tick.
 		for (ComputerBlockEntity member : members)
 			member.flushDisplayOutput();
@@ -209,12 +218,12 @@ final class ComputerNetwork implements ComputerIO {
 	void abort() {
 		for (ComputerBlockEntity member : members)
 			member.runtime.stop();
-		finish(false);
+		finish();
 	}
 
-	private void finish(boolean success) {
+	private void finish() {
 		for (ComputerBlockEntity member : members)
-			member.finishExecution(success);
+			member.finishExecution();
 		outputSize = 0;
 		syncRunning();
 	}
@@ -241,7 +250,7 @@ final class ComputerNetwork implements ComputerIO {
 		if (running()) {
 			host.tickProgram(this, now);
 			if (!host.runtime.isRunning())
-				finish(host.runtime.finishedSuccessfully());
+				finish();
 		}
 		for (ComputerBlockEntity member : members) {
 			member.wireless.flushOutputs();

@@ -2,7 +2,7 @@
   "type": "create:item_application",
   "ingredients": [
     {
-      "item": "create_biotech:empty_computer"
+      "item": "create_biotech:empty_biocomputer"
     },
     {
       "type": "create_biotech:captured_entity_box",
@@ -11,7 +11,7 @@
   ],
   "results": [
     {
-      "id": "create_biotech:computer"
+      "id": "create_biotech:biocomputer"
     }
   ]
 }

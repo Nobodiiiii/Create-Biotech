@@ -1,0 +1,91 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:composite",
+  "textures": {
+    "particle": "create:block/creative_casing"
+  },
+  "children": {
+    "lower": {
+      "parent": "create_biotech:block/computer/creative_lower"
+    },
+    "frame": {
+      "parent": "create_biotech:block/computer/upper_frame",
+      "textures": {
+        "particle": "create:block/creative_casing",
+        "atlas": "create_biotech:block/computer/creative_atlas"
+      },
+      "transform": {
+        "translation": [
+          0,
+          1,
+          0
+        ]
+      }
+    },
+    "villager": {
+      "parent": "create_biotech:block/computer/creative_villager_upper",
+      "transform": {
+        "translation": [0, 1, 0]
+      }
+    },
+    "lever": {
+      "parent": "create_biotech:block/computer/lever",
+      "transform": {
+        "translation": [0, 1, 0]
+      }
+    },
+    "glass": {
+      "parent": "create_biotech:block/computer/upper_glass",
+      "transform": {
+        "translation": [
+          0,
+          1,
+          0
+        ]
+      }
+    }
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        -2,
+        0
+      ],
+      "scale": [
+        0.41,
+        0.41,
+        0.41
+      ]
+    },
+    "ground": {
+      "translation": [
+        0,
+        1,
+        0
+      ],
+      "scale": [
+        0.2,
+        0.2,
+        0.2
+      ]
+    },
+    "fixed": {
+      "translation": [
+        0,
+        -3.5,
+        0
+      ],
+      "scale": [
+        0.42,
+        0.42,
+        0.42
+      ]
+    }
+  }
+}

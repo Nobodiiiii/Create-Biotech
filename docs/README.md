@@ -10,7 +10,7 @@
 
 ## 开发与发布
 
-- [生物计算机积木、数据包与扩展](biocomputing.zh-CN.md) · [可安装示例](../examples/biocomputing/README.zh-CN.md)
+- [能工智人积木、数据包与扩展](biocomputing.zh-CN.md) · [可安装示例](../examples/biocomputing/README.zh-CN.md)
 - 仿生系统维护。[拟态诊断](mimic-debugging.zh-CN.md)、[手术台与仿生生物存档兼容](surgical-save-compatibility.zh-CN.md)
 - [资源排布与资源包升级](resource-layout.zh-CN.md)、[生物机器方块模型](machine-creature-models.zh-CN.md)
 - [蜘蛛装配台附属器械适配方案（#2）](compat/02-spider-assembly-addon-support.zh-CN.md)

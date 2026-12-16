@@ -173,6 +173,9 @@ public class CBCreativeModeTabs {
 			visible(CBItems.GHAST_HELM.get())));
 		addBufferPads(devicesAndEquipment);
 		devicesAndEquipment.addAll(List.of(
+				visible(CBItems.EMPTY_COMPUTER.get()),
+				visible(CBItems.COMPUTER.get()),
+				visible(CBItems.CREATIVE_COMPUTER.get()),
 				visible(CBItems.CREEPER_BLAST_CHAMBER.get()),
 				visible(CBItems.EXPLOSION_PROOF_CASING.get()),
 				visible(CBItems.EXPLOSION_PROOF_ITEM_VAULT.get()),
@@ -220,11 +223,11 @@ public class CBCreativeModeTabs {
 
 		sections.add(section(CBCreativeTabSection.MATERIALS_AND_DECORATION,
 			visible(CBItems.BIONIC_MECHANISM.get()),
+			visible(CBItems.BIO_ELECTRODE.get()),
 			visible(CBItems.ASURINE_ALLOY.get()),
 			visible(CBItems.CARBON_POWDER.get()),
 			visible(CBItems.GRAPHITE.get()),
 			visible(CBItems.ZINC_SHEET.get()),
-			visible(CBItems.BIO_ELECTRODE.get()),
 			visible(CBItems.BUTTER.get()),
 			visible(CBItems.SUPER_BUTTER.get()),
 			visible(CBItems.BUTTER_BLOCK.get()),
@@ -241,8 +244,6 @@ public class CBCreativeModeTabs {
 			visible(CBItems.DING_DONG_CHICKEN_SPAWN_EGG.get())));
 
 		sections.add(section(CBCreativeTabSection.WORK_IN_PROGRESS,
-			visible(CBItems.EMPTY_COMPUTER.get()),
-			visible(CBItems.COMPUTER.get()),
 			visible(CBItems.GREENPRINT.get()),
 			visible(CBItems.GREENPRINT_TABLE.get())));
 

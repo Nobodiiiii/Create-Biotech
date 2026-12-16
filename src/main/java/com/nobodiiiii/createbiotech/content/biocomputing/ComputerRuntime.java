@@ -271,10 +271,6 @@ public final class ComputerRuntime {
 		return status == Status.RUNNING;
 	}
 
-	boolean finishedSuccessfully() {
-		return status == Status.FINISHED && diagnostic == null;
-	}
-
 	void tick(ComputerIO io) {
 		if (status != Status.RUNNING)
 			return;

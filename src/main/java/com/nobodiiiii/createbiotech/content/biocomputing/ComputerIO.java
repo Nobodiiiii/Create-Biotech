@@ -15,8 +15,8 @@ import net.minecraft.network.chat.Component;
 /** Connects the interpreter to Create's Redstone Links, Display Links and Stock Links. */
 public interface ComputerIO {
 	int STOCK_NETWORK_SLOTS = 4;
-	int INPUT_PORTS = 8;
-	int OUTPUT_LINES = 8;
+	int INPUT_PORTS = 4;
+	int OUTPUT_LINES = 4;
 	int MIN_OUTPUT_TICKS = 20;
 
 	int computerCount();

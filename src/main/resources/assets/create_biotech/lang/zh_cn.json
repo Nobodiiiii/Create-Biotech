@@ -185,6 +185,7 @@
   "block.create_biotech.creative_biocomputer": "创造能工智人",
   "create_biotech.alias.biocomputer": "生物计算机",
   "create_biotech.alias.empty_biocomputer": "空的生物计算机",
+  "create_biotech.alias.creative_biocomputer": "创造生物计算机",
   "create_biotech.biocomputing.villager_installed": "已装入村民 · %s",
   "create_biotech.biocomputing.villager_occupied": "这台能工智人已装入村民。",
   "create_biotech.biocomputing.stock_protected": "仓储网络已被所有者锁定。",
