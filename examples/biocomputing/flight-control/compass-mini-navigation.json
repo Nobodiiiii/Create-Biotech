@@ -9,7 +9,7 @@
         },
         {
           "op":"create_biotech:data/define_variable","shape":"command",
-          "inputs":[{"type":"text","value":"放行高度档"},{"type":"number","value":"8"}]
+          "inputs":[{"type":"text","value":"放行高度档"},{"type":"number","value":"7"}]
         },
         {
           "op":"create_biotech:data/define_variable","shape":"command",
@@ -46,10 +46,6 @@
             },
             {
               "op":"create_biotech:data/define_variable","shape":"command",
-              "inputs":[{"type":"text","value":"允许时刻"},{"type":"number","value":"110"}]
-            },
-            {
-              "op":"create_biotech:data/define_variable","shape":"command",
               "inputs":[{"type":"text","value":"上次距离"},{"type":"number","value":"0"}]
             },
             {
@@ -69,6 +65,22 @@
               "inputs":[{"type":"text","value":"下次修正"},{"type":"number","value":"0"}]
             }
           ]]
+        },
+        {
+          "op":"create_biotech:data/define_variable","shape":"command","inputs":[
+            {"type":"text","value":"最低高度档"},
+            {
+              "op":"create_biotech:operators/min","mode":"max","shape":"reporter","inputs":[
+                {"type":"number","value":"1"},
+                {
+                  "op":"create_biotech:operators/subtract","shape":"reporter","inputs":[
+                    {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"放行高度档"}]},
+                    {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"接管"}]}
+                  ]
+                }
+              ]
+            }
+          ]
         },
         {
           "op":"create_biotech:data/define_variable","shape":"command","inputs":[
@@ -162,17 +174,6 @@
             }
           ],
           "bodies":[[
-            {
-              "op":"create_biotech:data/set","shape":"command","inputs":[
-                {"type":"text","value":"允许时刻"},
-                {
-                  "op":"create_biotech:operators/add","shape":"reporter","inputs":[
-                    {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"时刻"}]},
-                    {"type":"number","value":"110"}
-                  ]
-                }
-              ]
-            },
             {"op":"create_biotech:data/set","shape":"command","inputs":[{"type":"text","value":"状态"},{"type":"text","value":"等待指南针"}]},
             {
               "op":"create_biotech:flow/if","shape":"command","inputs":[
@@ -213,7 +214,7 @@
             {
               "op":"create_biotech:operators/equals","shape":"boolean","mode":"less","inputs":[
                 {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"高度读数"}]},
-                {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"放行高度档"}]}
+                {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"最低高度档"}]}
               ]
             }
           ],
@@ -323,25 +324,15 @@
                     {
                       "op":"create_biotech:operators/equals","shape":"boolean","mode":"greater_equal","inputs":[
                         {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"高度读数"}]},
-                        {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"放行高度档"}]}
+                        {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"最低高度档"}]}
                       ]
                     }
                   ]
                 },
                 {
-                  "op":"create_biotech:operators/and","shape":"boolean","inputs":[
-                    {
-                      "op":"create_biotech:operators/equals","shape":"boolean","mode":"greater_equal","inputs":[
-                        {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"时刻"}]},
-                        {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"允许时刻"}]}
-                      ]
-                    },
-                    {
-                      "op":"create_biotech:operators/equals","shape":"boolean","mode":"greater","inputs":[
-                        {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"距离"}]},
-                        {"type":"number","value":"0"}
-                      ]
-                    }
+                  "op":"create_biotech:operators/equals","shape":"boolean","mode":"greater","inputs":[
+                    {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"距离"}]},
+                    {"type":"number","value":"0"}
                   ]
                 }
               ]
@@ -608,54 +599,6 @@
                   ]
                 },
                 {
-                  "op":"create_biotech:data/define_variable","shape":"command",
-                  "inputs":[{"type":"text","value":"限速档"},{"type":"number","value":"14"}]
-                },
-                {
-                  "op":"create_biotech:flow/if","shape":"command","inputs":[
-                    {
-                      "op":"create_biotech:operators/equals","shape":"boolean","inputs":[
-                        {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"距离"}]},
-                        {
-                          "op":"create_biotech:operators/add","shape":"reporter","inputs":[
-                            {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"停推半径"}]},
-                            {"type":"number","value":"116"}
-                          ]
-                        }
-                      ],
-                      "mode":"less"
-                    }
-                  ],
-                  "bodies":[[
-                    {
-                      "op":"create_biotech:data/set","shape":"command",
-                      "inputs":[{"type":"text","value":"限速档"},{"type":"number","value":"8"}]
-                    }
-                  ]]
-                },
-                {
-                  "op":"create_biotech:flow/if","shape":"command","inputs":[
-                    {
-                      "op":"create_biotech:operators/equals","shape":"boolean","inputs":[
-                        {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"距离"}]},
-                        {
-                          "op":"create_biotech:operators/add","shape":"reporter","inputs":[
-                            {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"停推半径"}]},
-                            {"type":"number","value":"56"}
-                          ]
-                        }
-                      ],
-                      "mode":"less"
-                    }
-                  ],
-                  "bodies":[[
-                    {
-                      "op":"create_biotech:data/set","shape":"command",
-                      "inputs":[{"type":"text","value":"限速档"},{"type":"number","value":"3"}]
-                    }
-                  ]]
-                },
-                {
                   "op":"create_biotech:flow/if","shape":"command","inputs":[
                     {
                       "op":"create_biotech:operators/and","shape":"boolean","inputs":[
@@ -722,8 +665,13 @@
                                 },
                                 {
                                   "op":"create_biotech:operators/equals","shape":"boolean","inputs":[
-                                    {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"限速档"}]},
-                                    {"type":"number","value":"9"}
+                                    {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"距离"}]},
+                                    {
+                                      "op":"create_biotech:operators/add","shape":"reporter","inputs":[
+                                        {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"停推半径"}]},
+                                        {"type":"number","value":"116"}
+                                      ]
+                                    }
                                   ],
                                   "mode":"less"
                                 }
@@ -752,22 +700,11 @@
                 {
                   "op":"create_biotech:flow/if","shape":"command","inputs":[
                     {
-                      "op":"create_biotech:operators/and","shape":"boolean","inputs":[
-                        {
-                          "op":"create_biotech:operators/equals","shape":"boolean","inputs":[
-                            {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"偏差档"}]},
-                            {"type":"number","value":"4"}
-                          ],
-                          "mode":"less_equal"
-                        },
-                        {
-                          "op":"create_biotech:operators/equals","shape":"boolean","inputs":[
-                            {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"航速读数"}]},
-                            {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"限速档"}]}
-                          ],
-                          "mode":"less"
-                        }
-                      ]
+                      "op":"create_biotech:operators/equals","shape":"boolean","inputs":[
+                        {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"偏差档"}]},
+                        {"type":"number","value":"4"}
+                      ],
+                      "mode":"less_equal"
                     }
                   ],
                   "bodies":[[
@@ -788,14 +725,25 @@
                 {
                   "op":"create_biotech:flow/if","shape":"command","inputs":[
                     {
-                      "op":"create_biotech:operators/equals","shape":"boolean","inputs":[
+                      "op":"create_biotech:operators/and","shape":"boolean","inputs":[
                         {
-                          "op":"create_biotech:operators/abs","shape":"reporter",
-                          "inputs":[{"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"舵量"}]}]
+                          "op":"create_biotech:operators/equals","shape":"boolean","inputs":[
+                            {"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"偏差档"}]},
+                            {"type":"number","value":"0"}
+                          ],
+                          "mode":"greater"
                         },
-                        {"type":"number","value":"1.8"}
-                      ],
-                      "mode":"greater_equal"
+                        {
+                          "op":"create_biotech:operators/equals","shape":"boolean","inputs":[
+                            {
+                              "op":"create_biotech:operators/abs","shape":"reporter",
+                              "inputs":[{"op":"create_biotech:data/variable","shape":"reporter","inputs":[{"type":"text","value":"舵量"}]}]
+                            },
+                            {"type":"number","value":"1.8"}
+                          ],
+                          "mode":"greater_equal"
+                        }
+                      ]
                     }
                   ],
                   "bodies":[[
