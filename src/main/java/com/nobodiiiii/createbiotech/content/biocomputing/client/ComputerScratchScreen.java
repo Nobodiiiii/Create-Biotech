@@ -138,9 +138,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	// The last eight rows of Create's inventory sprite taper to the two pixels at x=51 and x=52.
 	private static final int INVENTORY_ARROW_CENTER = 52;
 	private static final int CONSOLE_HEIGHT = 100;
-	// Four compact tabs (icon-only when narrow) plus status text, reload and their margins.
-	private static final int CONSOLE_CONTROLS_WIDTH = 44;
-	private static final int MIN_CONSOLE_WIDTH = ScratchTerminal.Mode.values().length * 22 + CONSOLE_CONTROLS_WIDTH;
+	// Leave room for four full-width characters and an ellipsis without moving tabs as the status changes.
+	private static final int CONSOLE_CONTROLS_WIDTH = 60;
+	private static final int MIN_CONSOLE_WIDTH = ScratchTerminal.Mode.values().length * 18 + CONSOLE_CONTROLS_WIDTH;
 	// Both layouts keep the complete palette beside the terminal and inventory.
 	private static final int MIN_WORKSPACE_WIDTH = MIN_CONSOLE_WIDTH + PANE_GAP + INVENTORY_WIDTH;
 	private static final int MIN_LAYOUT_WIDTH = minLayoutWidth(NARROW_CATEGORY_COLUMNS);
@@ -428,15 +428,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		else
 			paletteScroll = Math.min(paletteScroll, paletteLimit());
 
-		int cx = consoleArea.x() + 5;
-		int tabWidth = Math.min(CONSOLE_TAB_WIDTH, (consoleArea.width() - CONSOLE_CONTROLS_WIDTH) / consoleTabs.length);
-		for (PanelButton tab : consoleTabs) {
-			placeButton(tab, cx, consoleArea.y() + CONSOLE_HEADER_HEIGHT - CONSOLE_TAB_HEIGHT, tabWidth);
-			syncOverflowTooltip(tab);
-			cx += tabWidth;
-		}
 		reload.visible = canReload();
 		placeButton(reload, consoleArea.right() - 4 - BUTTON_SIZE, consoleArea.y() + 2);
+		layoutConsoleTabs();
 		placeButton(reset, canvasArea.right() - BUTTON_SIZE - 4, canvasArea.bottom() - BUTTON_SIZE - 4);
 		int y = toolbarY + (TOOLBAR_HEIGHT - BUTTON_SIZE) / 2;
 		placeButton(help, left, y);
@@ -451,6 +445,17 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		// Create's filter footer leaves five pixels before the divider and four after it.
 		placeButton(merge, dividerX() - 5 - BUTTON_SIZE, y);
 		placeButton(independent, merge.panelBounds.x() - BUTTON_SIZE, y);
+	}
+
+	private void layoutConsoleTabs() {
+		int cx = consoleArea.x() + 5;
+		int available = consoleArea.width() - CONSOLE_CONTROLS_WIDTH - (reload.visible ? BUTTON_SIZE + 2 : 0);
+		int tabWidth = Math.clamp(available / consoleTabs.length, ScratchPanelArt.CONSOLE_ICON_SIZE + 4, CONSOLE_TAB_WIDTH);
+		for (PanelButton tab : consoleTabs) {
+			placeButton(tab, cx, consoleArea.y() + CONSOLE_HEADER_HEIGHT - CONSOLE_TAB_HEIGHT, tabWidth);
+			syncOverflowTooltip(tab);
+			cx += tabWidth;
+		}
 	}
 
 	private int layoutLowerPanels(int consoleX, int right, int toolbarY) {
@@ -949,7 +954,11 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		independent.active = merge.active = pendingAction == null && drag == null;
 		stop.active = (pendingAction == null || !pendingAction.changesMerge()) && (running
 			|| menu.snapshot().channels().stream().anyMatch(channel -> channel.output() > 0));
-		reload.visible = canReload();
+		boolean showReload = canReload();
+		if (reload.visible != showReload) {
+			reload.visible = showReload;
+			layoutConsoleTabs();
+		}
 		reload.active = pendingAction == null;
 		// Container events and screen widgets use the original screen pose and mouse coordinates.
 		super.render(graphics, mouseX, mouseY, partialTick);

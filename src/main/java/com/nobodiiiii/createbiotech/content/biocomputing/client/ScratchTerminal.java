@@ -34,6 +34,7 @@ import com.nobodiiiii.createbiotech.registry.CBBlocks;
 import com.simibubi.create.AllBlocks;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -45,6 +46,7 @@ import net.minecraft.world.item.Items;
 
 /** Player-facing terminal rendered inside the biocomputer editor's lower-left console area. */
 final class ScratchTerminal {
+	private static final int MIN_STATUS_CHARACTERS = 4;
 	private static final int SCROLL_STEP = 14;
 	private static final int BANNER_HEIGHT = 14;
 	private static final int ROW_HEIGHT = 12;
@@ -161,13 +163,25 @@ final class ScratchTerminal {
 
 	void renderHeaderStatus(GuiGraphics graphics, Font font, Rect area,
 		State state, int mouseX, int mouseY, Consumer<Component> setTooltip) {
-		String label = ScratchCanvas.shorten(font, state.statusShort().getString(), area.width());
-		int width = font.width(label);
+		String raw = state.statusShort().getString();
+		String label = ScratchCanvas.shorten(font, raw, area.width());
+		// The ellipsis added by shorten does not count toward the four visible characters.
+		if (!label.equals(raw) && label.codePointCount(0, label.length()) <= MIN_STATUS_CHARACTERS) {
+			int end = Util.offsetByCodepoints(raw, 0, MIN_STATUS_CHARACTERS);
+			label = end == raw.length() ? raw : raw.substring(0, end) + "…";
+		}
+		int textWidth = font.width(label);
+		int width = Math.min(area.width(), textWidth);
 		statusBadge = new Rect(area.right() - width, area.y(), width, area.height());
 		boolean hovered = state.allowTooltips() && statusBadge.contains(mouseX, mouseY);
 		if (hovered && state.canLocateProblem())
 			ScratchPanelArt.fill(graphics, statusBadge.inflate(1), HOVER_FILL);
-		graphics.drawString(font, label, statusBadge.x(), statusBadge.centeredTextY(font), state.statusColor(), true);
+		graphics.pose().pushPose();
+		graphics.pose().translate(statusBadge.x(), statusBadge.centeredTextY(font), 0);
+		if (textWidth > width)
+			graphics.pose().scale(width / (float) textWidth, 1, 1);
+		graphics.drawString(font, label, 0, 0, state.statusColor(), true);
+		graphics.pose().popPose();
 		if (hovered) {
 			MutableComponent tip = state.statusFull().copy();
 			if (state.canLocateProblem())
