@@ -119,8 +119,9 @@ final class ComputerNetwork implements ComputerIO {
 				runningCount++;
 			}
 		}
+		boolean countChanged = false;
 		for (int i = 0; i < members.size(); i++)
-			members.get(i).attachNetwork(this, i);
+			countChanged |= members.get(i).attachNetwork(this, i);
 		// Never replay one machine's startup commands to resolve two independently running programs.
 		if (runningCount > 1)
 			abort();
@@ -133,6 +134,7 @@ final class ComputerNetwork implements ComputerIO {
 			setOperator(host.logistics.operator());
 		} else {
 			// A detached member has no interpreter left to clear its display or transmitter.
+			rememberOutput();
 			for (ComputerBlockEntity member : members)
 				member.releaseOutputs();
 		}
@@ -141,6 +143,8 @@ final class ComputerNetwork implements ComputerIO {
 			if (rows > 0)
 				outputSize = i * OUTPUT_LINES + rows;
 		}
+		if (countChanged)
+			updateDisplay();
 		syncRunning();
 	}
 
@@ -262,9 +266,13 @@ final class ComputerNetwork implements ComputerIO {
 	}
 
 	private void finish() {
+		boolean hadOutput = outputSize > 0;
+		rememberOutput();
 		for (ComputerBlockEntity member : members)
 			member.finishExecution();
 		outputSize = 0;
+		if (hadOutput)
+			updateDisplay();
 		syncRunning();
 	}
 
@@ -312,9 +320,56 @@ final class ComputerNetwork implements ComputerIO {
 		return units;
 	}
 
+	private boolean hasOutputText() {
+		return hasOutputTextExcept(-1);
+	}
+
+	private boolean hasOutputTextExcept(int excludedLine) {
+		for (int i = 0; i < members.size(); i++) {
+			List<OutputLine> lines = members.get(i).outputLines;
+			for (int row = 0; row < lines.size(); row++)
+				if (i * OUTPUT_LINES + row != excludedLine && !CommonComponents.EMPTY.equals(lines.get(row).text()))
+					return true;
+		}
+		return false;
+	}
+
+	// Capture the entire group together, including pages emptied by a shorter run.
+	private void rememberOutput() {
+		if (!hasOutputText())
+			return;
+		for (ComputerBlockEntity member : members)
+			member.rememberOutput();
+	}
+
+	private void rememberBeforeBlanking(int index) {
+		List<OutputLine> lines = members.get(index / OUTPUT_LINES).outputLines;
+		int row = index % OUTPUT_LINES;
+		if (row < lines.size() && !CommonComponents.EMPTY.equals(lines.get(row).text()) && !hasOutputTextExcept(index))
+			rememberOutput();
+	}
+
+	List<Component> outputLinesSnapshot() {
+		return outputLinesSnapshot(false);
+	}
+
+	private List<Component> outputLinesSnapshot(boolean previous) {
+		List<Component> output = new ArrayList<>(outputSize);
+		for (int i = 0; i < members.size(); i++) {
+			ComputerBlockEntity member = members.get(i);
+			List<OutputLine> lines = previous ? member.lastOutputLines() : member.outputLines;
+			if (!lines.isEmpty()) {
+				while (output.size() < i * OUTPUT_LINES)
+					output.add(CommonComponents.EMPTY);
+				for (OutputLine line : lines)
+					output.add(line.text());
+			}
+		}
+		return output;
+	}
+
 	ComputerRuntime.Snapshot snapshot() {
 		List<InputPortInfo> ports = new ArrayList<>();
-		List<Component> output = new ArrayList<>(outputSize);
 		List<ChannelState> channels = new ArrayList<>(wirelessNames.size());
 		List<StockStatus> stockStatuses = new ArrayList<>(stockNames.size());
 		boolean running = running();
@@ -331,17 +386,13 @@ final class ComputerNetwork implements ComputerIO {
 					ports.add(new InputPortInfo(i * INPUT_PORTS + slot + 1, port.source(), sourceName, portLines));
 				}
 			}
-			if (!member.outputLines.isEmpty()) {
-				while (output.size() < i * OUTPUT_LINES)
-					output.add(CommonComponents.EMPTY);
-				for (OutputLine line : member.outputLines)
-					output.add(line.text());
-			}
 			channels.addAll(member.wireless.snapshot());
 			for (int slot = 0; slot < STOCK_NETWORK_SLOTS; slot++)
 				stockStatuses.add(member.logistics.status(slot, running));
 		}
-		return host.runtime.snapshot(output, channels, ports, stockStatuses, host.logistics.operator() != null, this);
+		boolean liveOutput = hasOutputText();
+		return host.runtime.snapshot(outputLinesSnapshot(!liveOutput), liveOutput, channels, ports, stockStatuses,
+			host.logistics.operator() != null, this);
 	}
 
 	@Override public int computerCount() { return members.size(); }
@@ -363,10 +414,14 @@ final class ComputerNetwork implements ComputerIO {
 
 	@Override
 	public void setOutputLine(int index, Component text) {
-		if (host.showingOutputError())
+		if (host.showingOutputError() || index < 0 || index >= members.size() * OUTPUT_LINES)
 			return;
-		members.get(index / OUTPUT_LINES).setOutputLine(index % OUTPUT_LINES, text);
+		if (CommonComponents.EMPTY.equals(text))
+			rememberBeforeBlanking(index);
+		boolean changed = members.get(index / OUTPUT_LINES).setOutputLine(index % OUTPUT_LINES, text);
 		outputSize = Math.max(outputSize, index + 1);
+		if (changed)
+			updateDisplay();
 	}
 
 	@Override
@@ -378,6 +433,8 @@ final class ComputerNetwork implements ComputerIO {
 			return;
 		}
 		// Scroll from the last page backwards, carrying each displaced row across the boundary.
+		if (CommonComponents.EMPTY.equals(text))
+			rememberBeforeBlanking(0);
 		OutputLine line = OutputLine.written(text, gameTick());
 		for (int i = members.size() - 1; i >= 0; i--)
 			line = members.get(i).scrollOutput(line);
@@ -392,9 +449,13 @@ final class ComputerNetwork implements ComputerIO {
 	}
 
 	void resetDisplay() {
+		boolean hadOutput = outputSize > 0;
+		rememberOutput();
 		for (ComputerBlockEntity member : members)
 			member.clearOutputInternal();
 		outputSize = 0;
+		if (hadOutput)
+			updateDisplay();
 	}
 
 	@Override

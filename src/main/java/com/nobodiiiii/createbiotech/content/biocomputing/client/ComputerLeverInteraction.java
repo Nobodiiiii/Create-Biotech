@@ -5,6 +5,7 @@ import java.util.List;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlock;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockEntity;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLeverPacket;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLeverPacket.Action;
 import com.nobodiiiii.createbiotech.network.CBPackets;
 import com.simibubi.create.AllSoundEvents;
 import com.simibubi.create.foundation.blockEntity.behaviour.ValueSettingsBehaviour.ValueSettings;
@@ -35,21 +36,24 @@ public final class ComputerLeverInteraction extends ValueSettingsScreen {
 
 	private final ComputerBlockEntity computer;
 	private final Direction facing;
+	private final boolean stopping;
 	private int value;
 	private boolean atEndLastTick;
-	private boolean submitted;
+	private Action action = Action.CANCEL;
 	private boolean soundPlayed;
 
-	private ComputerLeverInteraction(ComputerBlockEntity computer) {
-		super(computer.getBlockPos(), BOARD, new ValueSettings(0, 0), ignored -> {}, 0);
+	private ComputerLeverInteraction(ComputerBlockEntity computer, int start) {
+		super(computer.getBlockPos(), BOARD, new ValueSettings(0, start), ignored -> {}, 0);
 		this.computer = computer;
 		facing = computer.getBlockState().getValue(ComputerBlock.FACING);
+		stopping = start == STEPS;
+		value = start;
 	}
 
 	public static void begin(ComputerBlockEntity computer) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.screen == null && mc.mouseHandler.isMouseGrabbed() && mc.options.keyUse.isDown() && !computer.clientRunning())
-			mc.setScreen(new ComputerLeverInteraction(computer));
+		if (mc.screen == null && mc.mouseHandler.isMouseGrabbed() && mc.options.keyUse.isDown())
+			mc.setScreen(new ComputerLeverInteraction(computer, computer.clientRunning() ? STEPS : 0));
 	}
 
 	public static float partialTick() {
@@ -65,7 +69,7 @@ public final class ComputerLeverInteraction extends ValueSettingsScreen {
 	private boolean valid(Minecraft mc) {
 		return mc.level != null && mc.level == computer.getLevel() && mc.player != null
 			&& mc.player.isAlive() && !mc.player.isSpectator() && mc.getOverlay() == null && mc.isWindowActive()
-			&& !computer.isRemoved() && !computer.clientRunning()
+			&& !computer.isRemoved() && computer.clientRunning() == stopping
 			&& computer.getBlockState().getValue(ComputerBlock.FACING) == facing
 			&& mc.player.canInteractWithBlock(computer.getBlockPos().above(), 0);
 	}
@@ -88,7 +92,8 @@ public final class ComputerLeverInteraction extends ValueSettingsScreen {
 
 	private boolean atEnd(double mouseX) {
 		// Test the actual travel, before Create rounds the pointer to the nearest notch.
-		return mouseX - getCoordinateOfValue(0, 0).x > TRAVEL * (1 - END_TOLERANCE);
+		double offset = mouseX - getCoordinateOfValue(0, 0).x;
+		return stopping ? offset < TRAVEL * END_TOLERANCE : offset > TRAVEL * (1 - END_TOLERANCE);
 	}
 
 	@Override
@@ -110,7 +115,11 @@ public final class ComputerLeverInteraction extends ValueSettingsScreen {
 		for (int i = 0; i <= STEPS; i += BOARD.milestoneInterval())
 			AllGuiTextures.VALUE_SETTINGS_MILESTONE.render(graphics, (int) getCoordinateOfValue(0, i).x - 3, top + 4);
 
-		int next = atEnd(pointerX()) ? STEPS : Math.min(STEPS - 1, getClosestCoordinate(mouseX, mouseY).value());
+		int next = getClosestCoordinate(mouseX, mouseY).value();
+		if (atEnd(pointerX()))
+			next = stopping ? 0 : STEPS;
+		else
+			next = stopping ? Math.max(1, next) : Math.min(STEPS - 1, next);
 		if (value != next && !soundPlayed) {
 			float pitch = Mth.lerp(next / (float) STEPS, 1.15f, 1.5f);
 			minecraft.getSoundManager().play(SimpleSoundInstance.forUI(AllSoundEvents.SCROLL_VALUE.getMainEvent(), pitch, .25f));
@@ -127,15 +136,18 @@ public final class ComputerLeverInteraction extends ValueSettingsScreen {
 	@Override
 	protected void saveAndClose(double mouseX, double mouseY) {
 		// Like the physics assembler, require the end stop both on the last tick and at release.
-		submitted = valid(minecraft) && atEndLastTick && atEnd(mouseX);
+		if (valid(minecraft) && atEndLastTick && atEnd(mouseX)) {
+			action = stopping ? Action.STOP : Action.START;
+			value = stopping ? 0 : STEPS;
+		}
 		onClose();
 	}
 
 	@Override
 	public void removed() {
 		super.removed();
-		computer.releaseLever(submitted ? 1 : value / (float) STEPS, submitted);
+		computer.releaseLever(value / (float) STEPS, action != Action.CANCEL);
 		if (minecraft.level == computer.getLevel() && !computer.isRemoved() && minecraft.getConnection() != null)
-			CBPackets.sendToServer(new ComputerLeverPacket(computer.getBlockPos(), submitted));
+			CBPackets.sendToServer(new ComputerLeverPacket(computer.getBlockPos(), action));
 	}
 }

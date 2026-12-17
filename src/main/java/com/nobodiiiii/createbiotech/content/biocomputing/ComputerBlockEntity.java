@@ -10,6 +10,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.google.gson.JsonParseException;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.Channel;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLeverPacket.Action;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerLeverInteraction;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
@@ -69,6 +70,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private static final String KEY_LEVER_RESULT = "LeverResult";
 	private static final String KEY_INPUT_PORTS = "InputPorts";
 	private static final String KEY_OUTPUT_COMPONENTS = "OutputComponents";
+	private static final String KEY_LAST_OUTPUT = "LastOutputComponents";
 	private static final String KEY_OUTPUT_ERROR = "OutputError";
 	private static final String KEY_DIAGNOSTIC = "Diagnostic";
 	private static final String KEY_WIRELESS = "WirelessChannels";
@@ -95,6 +97,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private VillagerAppearance villagerAppearance;
 	final List<ComputerInputPort> inputPorts = new ArrayList<>(Collections.nCopies(ComputerIO.INPUT_PORTS, ComputerInputPort.EMPTY));
 	final List<OutputLine> outputLines = new ArrayList<>();
+	private List<OutputLine> lastOutputLines = List.of();
 	private boolean showingOutputError;
 	private boolean pendingAutoStart;
 	private boolean redstonePowered;
@@ -164,13 +167,15 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 			logistics.setOperator(null);
 	}
 
-	void attachNetwork(ComputerNetwork network, int index) {
+	boolean attachNetwork(ComputerNetwork network, int index) {
 		this.network = network;
 		networkIndex = index;
 		if (computerCount != network.computerCount()) {
 			computerCount = network.computerCount();
 			sendData();
+			return true;
 		}
+		return false;
 	}
 
 	int networkIndex() { return networkIndex; }
@@ -178,8 +183,25 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		return (level != null && level.isClientSide ? computerCount : network().computerCount()) * ComputerIO.INPUT_PORTS;
 	}
 
+	public int outputLineCount() {
+		return (level != null && level.isClientSide ? computerCount : network().computerCount()) * ComputerIO.OUTPUT_LINES;
+	}
+
 	public List<Component> outputLinesSnapshot() {
 		return outputLines.stream().map(OutputLine::text).toList();
+	}
+
+	public List<Component> networkOutputLinesSnapshot() {
+		return level != null && !level.isClientSide ? network().outputLinesSnapshot() : outputLinesSnapshot();
+	}
+
+	List<OutputLine> lastOutputLines() { return lastOutputLines; }
+
+	void rememberOutput() {
+		if (outputLines.isEmpty() && lastOutputLines.isEmpty())
+			return;
+		lastOutputLines = List.copyOf(outputLines);
+		setChanged();
 	}
 
 	ComputerLibrary.LibrarySet localLibraries(ComputerCatalog next) {
@@ -267,15 +289,18 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		return deadline;
 	}
 
-	void setOutputLine(int lineIndex, Component text) {
+	boolean setOutputLine(int lineIndex, Component text) {
 		if (showingOutputError || lineIndex < 0 || lineIndex >= ComputerIO.OUTPUT_LINES)
-			return;
+			return false;
 		boolean added = lineIndex >= outputLines.size();
 		while (outputLines.size() <= lineIndex)
 			outputLines.add(OutputLine.EMPTY);
 		OutputLine previous = outputLines.set(lineIndex, OutputLine.written(text, currentGameTick()));
-		if (added || !text.equals(previous.text()))
+		if (added || !text.equals(previous.text())) {
 			markOutputChanged();
+			return true;
+		}
+		return false;
 	}
 
 	OutputLine scrollOutput(OutputLine line) {
@@ -311,8 +336,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	}
 
 	void beginLeverPull(ServerPlayer player) {
-		if (!network().running())
-			leverUser = player.getUUID();
+		leverUser = player.getUUID();
 	}
 
 	void acknowledgeLeverResult() {
@@ -324,21 +348,31 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		sendData();
 	}
 
-	void finishLeverPull(ServerPlayer player, boolean pulled) {
+	void finishLeverPull(ServerPlayer player, Action action) {
 		// A release can only complete a real use of this machine's lever base.
 		if (!player.getUUID().equals(leverUser))
 			return;
 		leverUser = null;
-		if (!pulled || player.isSpectator() || !player.isAlive()
+		if (action == Action.CANCEL || player.isSpectator() || !player.isAlive()
 			|| !player.canInteractWithBlock(worldPosition.above(), 0)
 			|| !level.mayInteract(player, worldPosition) || !level.mayInteract(player, worldPosition.above())
 			|| !ComputerBlock.hasPair(level, worldPosition, getBlockState()))
 			return;
 
 		ComputerNetwork group = network();
-		if (group.running())
+		// A delayed release must never turn a stop into a start, or vice versa.
+		if (group.running() != (action == Action.STOP))
 			return;
-		String error = group.mayEdit(player) ? savedProgramError(group) : "stock_protected";
+		if (!group.mayEdit(player)) {
+			showInteractionMessage(player, "stock_protected");
+			sendData();
+			return;
+		}
+		if (action == Action.STOP) {
+			group.stop();
+			return;
+		}
+		String error = savedProgramError(group);
 		if (error != null) {
 			showInteractionMessage(player, error);
 			sendData();
@@ -536,7 +570,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		leverFrom = from;
 		leverTap = false;
 		// Keep the handle seated while waiting for the server, with a fallback for rejected uses.
-		leverMotionStart = leverTime() + (submitted && !networkRunning ? LEVER_ACK_TIMEOUT : 0);
+		leverMotionStart = leverTime() + (submitted ? LEVER_ACK_TIMEOUT : 0);
 	}
 
 	private double leverTime() {
@@ -557,12 +591,15 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		boolean tap = sequence != runSequence && !networkRunning && !running;
 		runSequence = sequence;
 		double now = leverTime();
-		if (running == networkRunning && !tap && leverMotionStart <= now)
+		boolean waitingForServer = leverMotionStart > now;
+		// An unrelated light update while running must not pull a submitted stop back to the right.
+		if (running == networkRunning && !tap && (running || !waitingForServer))
 			return;
 		// Sample before changing the target so a reversal never snaps to an end stop.
 		leverFrom = leverPositionAt(now);
 		leverMotionStart = now;
-		leverTap = (tap && leverFrom < 1) || (networkRunning && !running && leverFrom == 0);
+		// A manually stopped handle is already at rest. Only replay an unseen automatic stroke.
+		leverTap = (tap && leverFrom < 1) || (networkRunning && !running && leverFrom == 0 && !waitingForServer);
 		networkRunning = running;
 	}
 
@@ -664,6 +701,22 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		return level == null ? 0L : level.getGameTime();
 	}
 
+	private static ListTag saveOutput(List<OutputLine> lines, HolderLookup.Provider registries) {
+		ListTag saved = new ListTag();
+		for (OutputLine line : lines)
+			saved.add(StringTag.valueOf(Component.Serializer.toJson(line.text(), registries)));
+		return saved;
+	}
+
+	private static List<OutputLine> loadOutput(ListTag saved, HolderLookup.Provider registries) {
+		if (saved.isEmpty())
+			return List.of();
+		List<OutputLine> lines = new ArrayList<>();
+		for (int i = 0; i < Math.min(saved.size(), ComputerIO.OUTPUT_LINES); i++)
+			lines.add(new OutputLine(readOutputComponent(saved.getString(i), registries), 0));
+		return lines;
+	}
+
 	private static Component readOutputComponent(String json, HolderLookup.Provider registries) {
 		try {
 			Component component = Component.Serializer.fromJson(json, registries);
@@ -738,10 +791,9 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 			ports.add(port.save());
 		tag.put(KEY_INPUT_PORTS, ports);
 
-		ListTag outputList = new ListTag();
-		for (OutputLine line : outputLines)
-			outputList.add(StringTag.valueOf(Component.Serializer.toJson(line.text(), registries)));
-		tag.put(KEY_OUTPUT_COMPONENTS, outputList);
+		tag.put(KEY_OUTPUT_COMPONENTS, saveOutput(outputLines, registries));
+		if (!lastOutputLines.isEmpty())
+			tag.put(KEY_LAST_OUTPUT, saveOutput(lastOutputLines, registries));
 		tag.putBoolean(KEY_OUTPUT_ERROR, showingOutputError);
 		tag.putBoolean(KEY_LEVER_RESULT, leverResult);
 		CompoundTag diagnostic = runtime.saveError();
@@ -793,12 +845,11 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		leverResult = showingOutputError && !pendingAutoStart
 			&& (!tag.contains(KEY_LEVER_RESULT) || tag.getBoolean(KEY_LEVER_RESULT));
 		ListTag outputList = tag.getList(KEY_OUTPUT_COMPONENTS, Tag.TAG_STRING);
-		if (showingOutputError && !outputList.isEmpty()) {
+		if (showingOutputError && !outputList.isEmpty())
 			fillErrorOutput();
-		} else {
-			for (int i = 0; i < Math.min(outputList.size(), ComputerIO.OUTPUT_LINES); i++)
-				outputLines.add(new OutputLine(readOutputComponent(outputList.getString(i), registries), 0));
-		}
+		else
+			outputLines.addAll(loadOutput(outputList, registries));
+		lastOutputLines = loadOutput(tag.getList(KEY_LAST_OUTPUT, Tag.TAG_STRING), registries);
 
 		wirelessNames.load(tag.getList("WirelessNames", Tag.TAG_STRING));
 		stockNames.load(tag.getList("StockNames", Tag.TAG_STRING));

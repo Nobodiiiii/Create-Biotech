@@ -35,15 +35,18 @@ final class ScratchPanelArt {
 	private static final ResourceLocation WORKSPACE = CreateBiotech.asResource("biocomputing/workspace");
 	private static final ResourceLocation CONSOLE = CreateBiotech.asResource("biocomputing/console");
 	private static final ResourceLocation CONSOLE_TAB = CreateBiotech.asResource("biocomputing/console_tab");
+	private static final ResourceLocation HELP = CreateBiotech.asResource("biocomputing/help");
+	static final ScreenElement HELP_ICON = (graphics, x, y) -> graphics.blitSprite(HELP, x, y, 16, 16);
 	static final int CONSOLE_BORDER = 2;
 	private static final int ITEM_SIZE = 12;
 	static final int LABEL_COLOR = 0xfff2ecdf;
 	private static final int BRASS_HIGHLIGHT = 0xffd4ad67;
+	private static final int BRASS_SHADOW = 0xff271e17;
 
 	private static final Finish HOVER = new Finish(0xff8892c9, 0xffffffff, 0xffafb6da, 0xff444964);
 	private static final Finish TAB = new Finish(0xff747474, 0xffe2e2e2, 0xffe2e2e2, 0xff000000);
-	private static final Finish SELECTED_TAB = new Finish(0xff72583a, BRASS_HIGHLIGHT, BRASS_HIGHLIGHT, 0xff48351f);
-	private static final Finish SELECTED_HOVER = new Finish(0xff916d40, 0xffffeb8c, 0xffffeb8c, 0xff48351f);
+	private static final Finish SELECTED_TAB = new Finish(0xff72583a, BRASS_HIGHLIGHT, BRASS_HIGHLIGHT, BRASS_SHADOW);
+	private static final Finish SELECTED_HOVER = new Finish(0xff916d40, 0xffffeb8c, 0xffffeb8c, BRASS_SHADOW);
 
 	private ScratchPanelArt() {}
 
@@ -364,8 +367,7 @@ final class ScratchPanelArt {
 				int iconSize = 10;
 				item(graphics, itemIcon, (area.width() - iconSize) / 2, area.centeredY(iconSize), iconSize);
 			} else {
-				graphics.drawString(font, caption, (area.width() - font.width(caption)) / 2, y,
-					selected ? BRASS_HIGHLIGHT : LABEL_COLOR, !selected);
+				graphics.drawString(font, caption, (area.width() - font.width(caption)) / 2, y, 0xffffffff, !selected);
 			}
 			if (!selected && alertColor != 0)
 				graphics.fill(area.width() - 5, 2, area.width() - 2, 5, alertColor);

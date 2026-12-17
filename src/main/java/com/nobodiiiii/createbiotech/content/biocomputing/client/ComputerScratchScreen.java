@@ -104,6 +104,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private static final int PANE_GAP = 6;
 	private static final int TITLE_TOP = 2;
 	private static final int TITLE_HEIGHT = 15;
+	private static final int VILLAGER_TOP_PADDING = 2;
 	private static final int TOOLBAR_HEIGHT = 30;
 	private static final int BUTTON_SIZE = 18;
 	// StockKeeperCategoryScreen places its 18 px confirm button at width - 25.
@@ -111,7 +112,6 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	// FactoryPanelScreen places separate 18 px actions on a 22 px pitch.
 	private static final int ACTION_STEP = BUTTON_SIZE + 4;
 	private static final int DIVIDER_GAP = 4;
-	private static final int BODY_TOP = 24;
 	private static final int WIDE_CATEGORY_COLUMNS = 4;
 	private static final int NARROW_CATEGORY_COLUMNS = 2;
 	private static final int CATEGORY_GAP = 2;
@@ -237,7 +237,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	}
 
 	private void initToolbar() {
-		help = iconButton("help_title", AllGuiTextures.JEI_QUESTION_MARK, () -> {});
+		help = iconButton("help_title", ScratchPanelArt.HELP_ICON, () -> {});
 		help.setTooltip(Tooltip.create(text("help")));
 		inventoryToggle = iconButton("inventory", AllIcons.I_TOOLBOX, this::toggleInventory);
 		updateInventoryToggle();
@@ -331,9 +331,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		int right = panelArea.right() - PANEL_PADDING;
 		categoryColumns = panelArea.width() < MIN_WIDE_LAYOUT_WIDTH ? NARROW_CATEGORY_COLUMNS : WIDE_CATEGORY_COLUMNS;
 		int sidebarWidth = sidebarWidth(categoryColumns);
-		// The sprite's nose is 13 px from the left, and the lamp rises 4 px above the title bar.
-		titleVillager = new Rect(left + sidebarWidth / 2 - 13, topPos + TITLE_TOP - 4, 37, 25);
-		int bodyY = topPos + BODY_TOP;
+		// Center the nose over the sidebar and align the first visible row with the panel top.
+		titleVillager = new Rect(left + sidebarWidth / 2 - 13, topPos - VILLAGER_TOP_PADDING, 37, 25);
+		int bodyY = titleVillager.bottom() + CATEGORY_GAP;
 		int workspaceX = left + sidebarWidth + PANE_GAP;
 		int toolbarY = panelArea.bottom() - TOOLBAR_HEIGHT;
 		resizeGrip = new Rect(panelArea.right() - RESIZE_GRIP_SIZE, panelArea.bottom() - RESIZE_GRIP_SIZE,

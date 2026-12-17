@@ -53,8 +53,6 @@ final class ScratchTerminal {
 	private static final int ROW_HEIGHT = 12;
 	private static final int SUB_ROW_HEIGHT = 11;
 	private static final int REDSTONE_ROW_HEIGHT = 14;
-	private static final int PILL_HEIGHT = 11;
-	private static final int PILL_ROW_STEP = 13;
 	private static final int SUB_GUIDE_X = 6;
 	private static final int SUB_INDENT_X = 11;
 	private static final int SCROLLBAR_GUTTER = Scrollbar.WIDTH + 3;
@@ -127,6 +125,7 @@ final class ScratchTerminal {
 	private Rect statusBadge = new Rect(0, 0, 0, 0);
 	private final Set<String> expandedVariables = new HashSet<>();
 	private final Set<Integer> expandedPorts = new HashSet<>();
+	private boolean showClusterUnits;
 	private boolean showLockedLibraries;
 	private final List<ClickZone> clickZones = new ArrayList<>();
 	private Runnable locateHandler = () -> {};
@@ -246,21 +245,16 @@ final class ScratchTerminal {
 
 		// Pinned section header matching all other tabs
 		ProgramState programs = state.programs();
-		int localFirst = programs.index() * ComputerIO.OUTPUT_LINES;
-		int localLast = localFirst + ComputerIO.OUTPUT_LINES - 1;
-		boolean multi = programs.computers() > 1;
-		Component meta = multi
-			? text("terminal.output.local_short", localFirst + 1, localLast + 1)
-			: text("terminal.output.range_short", 1, ComputerIO.OUTPUT_LINES);
+		List<Component> lines = state.snapshot().output();
+		boolean liveOutput = state.snapshot().liveOutput();
+		int maxLines = programs.computers() * ComputerIO.OUTPUT_LINES;
 		Rect fullArea = new Rect(body.x() + 2, top, body.width() - 4, Math.max(1, body.bottom() - top - 2));
 		int headerRight = fullArea.right() - 1;
 		Rect headerRect = drawSectionHeader(graphics, font, fullArea, top, headerRight,
-			AllBlocks.DISPLAY_BOARD.asStack(), text("output"), meta.getString(), multi ? TEXT_BRASS : TEXT_MUTED);
-		if (state.allowTooltips() && multi && headerRect.contains(mouseX, mouseY))
-			setTooltip.accept(text("terminal.output.local_range", localFirst + 1, localLast + 1));
+			AllBlocks.DISPLAY_BOARD.asStack(), text(liveOutput ? "terminal.output.current" : "terminal.output.last"),
+			lines.size() + "/" + maxLines, TEXT_MUTED);
 
 		Rect view = new Rect(fullArea.x(), headerRect.bottom() + 1, fullArea.width(), Math.max(1, fullArea.bottom() - headerRect.bottom() - 1));
-		List<Component> lines = state.snapshot().output();
 		lastScrollArea = view;
 		lastViewportHeight = view.height();
 		if (lines.isEmpty()) {
@@ -290,8 +284,7 @@ final class ScratchTerminal {
 		}
 
 		enableScissor.accept(view);
-		if (!multi)
-			graphics.fill(dividerX, view.y(), dividerX + 1, view.bottom() - 1, DIVIDER);
+		graphics.fill(dividerX, view.y(), dividerX + 1, view.bottom() - 1, DIVIDER);
 		for (int i = 0; i < lines.size(); i++) {
 			int y = view.y() + 1 + i * ROW_HEIGHT - offsetY;
 			if (y + ROW_HEIGHT < view.y() || y > view.bottom())
@@ -300,17 +293,9 @@ final class ScratchTerminal {
 			boolean hovered = state.allowTooltips() && view.contains(mouseX, mouseY) && fullRow.contains(mouseX, mouseY);
 			if (hovered)
 				ScratchPanelArt.fill(graphics, fullRow, HOVER_FILL);
-			boolean isLocal = i >= localFirst && i <= localLast;
-			if (multi) {
-				graphics.fill(dividerX, y, dividerX + (isLocal ? 2 : 1), y + ROW_HEIGHT, isLocal ? ACCENT_BRASS : DIVIDER);
-				Rect gutterRect = new Rect(view.x(), y, dividerX - view.x() + 2, ROW_HEIGHT);
-				if (hovered && isLocal && gutterRect.contains(mouseX, mouseY))
-					setTooltip.accept(text("terminal.output.local_range", localFirst + 1, localLast + 1));
-			}
 			int textY = fullRow.centeredTextY(font);
 			String num = Integer.toString(i + 1);
-			graphics.drawString(font, num, dividerX - 3 - font.width(num), textY,
-				multi && isLocal ? TEXT_BRASS : TEXT_MUTED, false);
+			graphics.drawString(font, num, dividerX - 3 - font.width(num), textY, TEXT_MUTED, false);
 
 			Component line = lines.get(i);
 			String raw = line.getString();
@@ -326,7 +311,7 @@ final class ScratchTerminal {
 			}
 		}
 		int afterLastY = view.y() + 1 + lines.size() * ROW_HEIGHT - offsetY;
-		if (scroll == 0 && afterLastY + font.lineHeight <= view.bottom()) {
+		if (liveOutput && scroll == 0 && afterLastY + font.lineHeight <= view.bottom()) {
 			int cursorColor = state.snapshot().holdingOutputs() ? TEXT_CYAN : TEXT_LABEL;
 			graphics.fill(textX, afterLastY + 2, textX + 4, afterLastY + font.lineHeight, cursorColor);
 		}
@@ -640,20 +625,28 @@ final class ScratchTerminal {
 					int x = row.x() + 3;
 					drawAccentBar(graphics, x, row, ACCENT_BRASS);
 					x += 5;
-					String badge = "#" + portNumber;
-					graphics.drawString(font, badge, x, textY, TEXT_BRASS, false);
-					x += font.width(badge) + 4;
-
+					String portName = Integer.toString(portNumber);
 					String countLabel = text("terminal.links.lines_short", port.lineCount()).getString() + (expanded ? " ▾" : " ▸");
 					int countW = font.width(countLabel);
-					graphics.drawString(font, countLabel, row.right() - 2 - countW, textY, TEXT_MUTED, false);
+					int rightLimit = row.right() - 2 - countW;
+					graphics.drawString(font, countLabel, rightLimit, textY, TEXT_MUTED, false);
+					rightLimit -= 4;
 
-					int previewWidth = Math.max(0, row.right() - 6 - countW - x);
-					String preview = firstNonEmptyLine(port.lines());
-					if (preview.isEmpty())
-						graphics.drawString(font, text("terminal.empty"), x, textY, TEXT_MUTED, false);
-					else
-						graphics.drawString(font, ScratchCanvas.shorten(font, preview, previewWidth), x, textY, TEXT_PRIMARY, false);
+					int nameW = font.width(portName);
+					String shownName = ScratchCanvas.shorten(font, portName, Math.max(0, rightLimit - x));
+					graphics.drawString(font, shownName, x, textY, TEXT_PRIMARY, false);
+					int previewX = x + Math.min(nameW, rightLimit - x);
+					if (!expanded && rightLimit - previewX > 16) {
+						String preview = firstNonEmptyLine(port.lines());
+						String sep = " · ";
+						graphics.drawString(font, sep, previewX, textY, TEXT_MUTED, false);
+						previewX += font.width(sep);
+						if (preview.isEmpty())
+							graphics.drawString(font, text("terminal.empty"), previewX, textY, TEXT_MUTED, false);
+						else
+							graphics.drawString(font, ScratchCanvas.shorten(font, preview, Math.max(0, rightLimit - previewX)),
+								previewX, textY, TEXT_LABEL, false);
+					}
 
 					if (hovered)
 						setTooltip.accept(inputPortTooltip(port, expanded));
@@ -773,25 +766,11 @@ final class ScratchTerminal {
 				}
 			}
 			if (!boundStock.isEmpty() || snapshot.lastOrder() != OrderResult.NONE) {
-				Rect orderRow = new Rect(view.x() + 1, y, Math.max(1, contentRight - view.x() - 1), ROW_HEIGHT);
-				if (y + ROW_HEIGHT >= view.y() && y <= view.bottom()) {
-					boolean hovered = state.allowTooltips() && view.contains(mouseX, mouseY) && orderRow.contains(mouseX, mouseY);
-					if (hovered)
-						ScratchPanelArt.fill(graphics, orderRow, HOVER_FILL);
-					int resultColor = orderResultColor(snapshot.lastOrder());
-					drawAccentBar(graphics, orderRow.x() + 3, orderRow, resultColor);
-					Component prefix = text("terminal.links.last_order");
-					Component result = snapshot.lastOrder().displayName();
-					int textY = orderRow.centeredTextY(font);
-					int px = orderRow.x() + 8;
-					graphics.drawString(font, prefix, px, textY, TEXT_LABEL, false);
-					px += font.width(prefix);
-					String resultStr = result.getString();
-					String shown = ScratchCanvas.shorten(font, resultStr, Math.max(0, orderRow.right() - 2 - px));
-					graphics.drawString(font, shown, px, textY, resultColor, false);
-					if (hovered && !shown.equals(resultStr))
-						setTooltip.accept(prefix.copy().append(result));
-				}
+				int resultColor = orderResultColor(snapshot.lastOrder());
+				drawKeyValueRow(graphics, font, view, y, contentRight, resultColor,
+					text("terminal.links.last_order"), TEXT_LABEL,
+					snapshot.lastOrder().displayName(), resultColor,
+					null, state.allowTooltips(), mouseX, mouseY, setTooltip);
 				y += ROW_HEIGHT;
 			}
 		}
@@ -932,18 +911,17 @@ final class ScratchTerminal {
 			}
 		}
 
-		int pillAreaWidth = Math.max(40, view.width() - SCROLLBAR_GUTTER - 6);
-		int pillRows = libraries.all() ? 1 : countPillRows(font, unlocked, pillAreaWidth);
 		boolean multi = programs.computers() > 1 && !programs.units().isEmpty();
-		boolean showTriggerRow = snapshot.status() == Status.RUNNING;
-		int unitContentHeight = multi ? 36 : 3 * ROW_HEIGHT;
+		boolean showRunningRow = snapshot.status() == Status.RUNNING;
+		int unitRows = 3 + (showRunningRow ? 1 : 0);
+		int unitSubHeight = multi && showClusterUnits ? programs.units().size() * SUB_ROW_HEIGHT + 1 : 0;
+		int libRows = libraries.all() ? 1 : unlocked.size();
 
 		int totalHeight = 1
-			+ SECTION_HEIGHT + 1 + ROW_HEIGHT + (showTriggerRow ? ROW_HEIGHT : 0)
-			+ SECTION_GAP + SECTION_HEIGHT + 1 + unitContentHeight
-			+ SECTION_GAP + SECTION_HEIGHT + 2 + pillRows * PILL_ROW_STEP;
+			+ SECTION_HEIGHT + 1 + unitRows * ROW_HEIGHT + unitSubHeight
+			+ SECTION_GAP + SECTION_HEIGHT + 1 + libRows * ROW_HEIGHT;
 		if (!locked.isEmpty()) {
-			totalHeight += 1 + ROW_HEIGHT;
+			totalHeight += ROW_HEIGHT;
 			if (showLockedLibraries)
 				totalHeight += locked.size() * SUB_ROW_HEIGHT + 1;
 		}
@@ -959,142 +937,137 @@ final class ScratchTerminal {
 
 		enableScissor.accept(view);
 
-		// 1. Runtime (运行状态)
-		String runtimeMeta = snapshot.status() == Status.RUNNING
-			? text(snapshot.hasOperator() ? "terminal.info.trigger_player" : "terminal.info.trigger_redstone_short").getString()
-			: "";
-		y = drawSectionHeader(graphics, font, view, y, contentRight, Items.CLOCK.getDefaultInstance(),
-			text("terminal.info.runtime"), runtimeMeta, snapshot.status() == Status.RUNNING && !snapshot.hasOperator() ? COLOR_WARN : TEXT_MUTED).bottom() + 1;
+		// 1. Intelligent Artificer (能工智人)
+		String modeMeta = text(programs.mergeEnabled() ? "merge_on" : "merge_off").getString();
+		y = drawSectionHeader(graphics, font, view, y, contentRight, CBBlocks.COMPUTER.get().asItem().getDefaultInstance(),
+			Component.translatable("block.create_biotech.biocomputer"), modeMeta,
+			programs.mergeEnabled() ? TEXT_BRASS : TEXT_MUTED).bottom() + 1;
 
-		Component runtimeSummary = runtimeSummaryText(snapshot);
-		int runtimeColor = snapshot.status() == Status.RUNNING ? COLOR_OK
-			: snapshot.status().isError() || snapshot.diagnostic() != null ? COLOR_ERROR : TEXT_PRIMARY;
-		drawInfoAccentRow(graphics, font, view, y, contentRight, runtimeColor, runtimeSummary, runtimeColor,
+		// Row 1: Villager (single) or Merged Units (multi, expandable)
+		if (multi) {
+			Component unitVal = text("terminal.info.unit_position", programs.index() + 1, programs.computers())
+				.append(showClusterUnits ? " ▾" : " ▸");
+			Rect row = drawKeyValueRow(graphics, font, view, y, contentRight, ACCENT_BRASS,
+				text("terminal.info.units"), TEXT_LABEL, unitVal, TEXT_BRASS,
+				text(showClusterUnits ? "terminal.click_collapse" : "terminal.click_expand"),
+				state.allowTooltips(), mouseX, mouseY, setTooltip);
+			if (row.bottom() >= view.y() && row.y() <= view.bottom())
+				clickZones.add(new ClickZone(clip(row, view), () -> showClusterUnits = !showClusterUnits));
+			y += ROW_HEIGHT;
+
+			if (showClusterUnits) {
+				List<UnitInfo> units = programs.units();
+				drawSubGuide(graphics, view, y, y + units.size() * SUB_ROW_HEIGHT);
+				for (int i = 0; i < units.size(); i++) {
+					UnitInfo unit = units.get(i);
+					boolean isCurrent = i == programs.index();
+					Component left = Component.literal((i + 1) + "  ").append(unitOccupantLabel(unit));
+					Component right = isCurrent ? text("terminal.info.this_unit") : Component.empty();
+					MutableComponent tip = text(isCurrent ? "terminal.info.map_current" : "terminal.info.map_member", i + 1)
+						.withStyle(isCurrent ? ChatFormatting.GOLD : ChatFormatting.WHITE)
+						.append("\n").append(unitOccupantLabel(unit).copy().withStyle(ChatFormatting.AQUA));
+					drawSubKeyValueRow(graphics, font, view, y, contentRight,
+						left, isCurrent ? TEXT_BRASS : TEXT_PRIMARY,
+						right, TEXT_BRASS,
+						tip, state.allowTooltips(), mouseX, mouseY, setTooltip);
+					y += SUB_ROW_HEIGHT;
+				}
+				y += 1;
+			}
+		} else {
+			UnitInfo unit = programs.units().isEmpty() ? null : programs.units().getFirst();
+			Component occupant = unit == null ? Component.translatable("entity.minecraft.villager.none") : unitOccupantLabel(unit);
+			drawKeyValueRow(graphics, font, view, y, contentRight, ACCENT_BRASS,
+				text("terminal.info.villager"), TEXT_LABEL, occupant, TEXT_PRIMARY,
+				null, state.allowTooltips(), mouseX, mouseY, setTooltip);
+			y += ROW_HEIGHT;
+		}
+
+		// Row 2: Block limit
+		drawKeyValueRow(graphics, font, view, y, contentRight, DIVIDER,
+			text("terminal.info.block_limit"), TEXT_LABEL,
+			Component.literal(Integer.toString(programs.blockLimit())), TEXT_PRIMARY,
+			null, state.allowTooltips(), mouseX, mouseY, setTooltip);
+		y += ROW_HEIGHT;
+
+		// Row 3: Port / output / link slot capacity
+		int portCap = programs.computers() * ComputerIO.INPUT_PORTS;
+		int outputCap = programs.computers() * ComputerIO.OUTPUT_LINES;
+		int channelCap = programs.computers() * ComputerIO.Channel.VALUES.length;
+		int stockCap = programs.computers() * ComputerIO.STOCK_NETWORK_SLOTS;
+		int totalCap = portCap + outputCap + channelCap + stockCap;
+		drawKeyValueRow(graphics, font, view, y, contentRight, DIVIDER,
+			text("terminal.info.io_limit"), TEXT_LABEL,
+			Component.literal(Integer.toString(totalCap)), TEXT_PRIMARY,
+			text("terminal.info.io_limit_tooltip", portCap, outputCap, channelCap, stockCap),
 			state.allowTooltips(), mouseX, mouseY, setTooltip);
 		y += ROW_HEIGHT;
 
-		if (showTriggerRow) {
-			Component trigger = text(snapshot.hasOperator() ? "terminal.info.trigger_player" : "terminal.info.trigger_redstone");
-			int triggerColor = snapshot.hasOperator() ? TEXT_LABEL : COLOR_WARN;
-			drawInfoAccentRow(graphics, font, view, y, contentRight, snapshot.hasOperator() ? TEXT_MUTED : COLOR_WARN,
-				trigger, triggerColor, state.allowTooltips(), mouseX, mouseY, setTooltip);
+		// Row 5 (running only): runtime activity & trigger source
+		if (showRunningRow) {
+			boolean redstone = !snapshot.hasOperator();
+			Component runVal = redstone
+				? text("terminal.info.trigger_redstone_short")
+				: runtimeSummaryText(snapshot);
+			MutableComponent runTip = runtimeSummaryText(snapshot).copy().withStyle(ChatFormatting.WHITE)
+				.append("\n").append(text(redstone ? "terminal.info.trigger_redstone" : "terminal.info.trigger_player")
+					.withStyle(redstone ? ChatFormatting.GOLD : ChatFormatting.GRAY));
+			drawKeyValueRow(graphics, font, view, y, contentRight, redstone ? COLOR_WARN : COLOR_OK,
+				text("terminal.info.runtime"), TEXT_LABEL,
+				runVal, redstone ? COLOR_WARN : COLOR_OK,
+				runTip, state.allowTooltips(), mouseX, mouseY, setTooltip);
 			y += ROW_HEIGHT;
 		}
 
 		y += SECTION_GAP;
 
-		// 2. Computer / Merged group (能工智人)
-		String unitMeta = multi
-			? "#" + (programs.index() + 1) + "/" + programs.computers()
-			: text(programs.mergeEnabled() ? "merge_on" : "merge_off").getString();
-		y = drawSectionHeader(graphics, font, view, y, contentRight, CBBlocks.COMPUTER.get().asItem().getDefaultInstance(),
-			Component.translatable("block.create_biotech.biocomputer"), unitMeta, multi ? TEXT_BRASS : TEXT_MUTED).bottom() + 1;
-
-		int firstLine = programs.index() * ComputerIO.OUTPUT_LINES + 1;
-		int lastLine = firstLine + ComputerIO.OUTPUT_LINES - 1;
-		if (multi) {
-			int availW = Math.max(20, contentRight - view.x() - 4);
-			int mapW = Math.min(44, Math.max(28, availW / 3));
-			Rect mapArea = new Rect(view.x() + 3, y + 1, mapW, 34);
-			drawClusterMap(graphics, font, mapArea, programs, view, state.allowTooltips(), mouseX, mouseY, setTooltip);
-			int textLeft = mapArea.right() + 5;
-			int rightW = Math.max(20, contentRight - textLeft);
-			drawInfoLine(graphics, font, view, textLeft, y, rightW, ROW_HEIGHT,
-				text("terminal.info.cluster_unit", programs.computers(), programs.index() + 1), TEXT_BRASS,
-				state.allowTooltips(), mouseX, mouseY, setTooltip);
-			drawInfoLine(graphics, font, view, textLeft, y + ROW_HEIGHT, rightW, ROW_HEIGHT,
-				text("terminal.info.local_output", firstLine, lastLine), TEXT_PRIMARY,
-				state.allowTooltips(), mouseX, mouseY, setTooltip);
-			drawInfoLine(graphics, font, view, textLeft, y + 2 * ROW_HEIGHT, rightW, ROW_HEIGHT,
-				text("terminal.info.capacity_compact", programs.blockLimit(),
-					programs.computers() * ComputerIO.INPUT_PORTS,
-					programs.computers() * ComputerIO.Channel.VALUES.length,
-					programs.computers() * ComputerIO.STOCK_NETWORK_SLOTS),
-				TEXT_LABEL, state.allowTooltips(), mouseX, mouseY, setTooltip);
-			y += unitContentHeight;
-		} else {
-			UnitInfo unit = programs.units().isEmpty() ? null : programs.units().getFirst();
-			Component occupant = unit == null ? Component.translatable("entity.minecraft.villager.none") : unitOccupantLabel(unit);
-			drawInfoAccentRow(graphics, font, view, y, contentRight, ACCENT_BRASS, occupant, TEXT_PRIMARY,
-				state.allowTooltips(), mouseX, mouseY, setTooltip);
-			drawInfoAccentRow(graphics, font, view, y + ROW_HEIGHT, contentRight, DIVIDER,
-				text("terminal.info.local_output_blocks", firstLine, lastLine, programs.blockLimit()), TEXT_LABEL,
-				state.allowTooltips(), mouseX, mouseY, setTooltip);
-			drawInfoAccentRow(graphics, font, view, y + 2 * ROW_HEIGHT, contentRight, DIVIDER,
-				text("io.capacity", ComputerIO.INPUT_PORTS, ComputerIO.Channel.VALUES.length, ComputerIO.STOCK_NETWORK_SLOTS),
-				TEXT_LABEL, state.allowTooltips(), mouseX, mouseY, setTooltip);
-			y += unitContentHeight;
-		}
-
-		y += SECTION_GAP;
-
-		// 3. Libraries (积木库)
+		// 2. Libraries (积木库)
 		String libMeta = libraries.all()
 			? text("library.all").getString()
 			: unlocked.size() + "/" + catalog.libraries().size();
 		y = drawSectionHeader(graphics, font, view, y, contentRight, Items.BOOK.getDefaultInstance(),
-			text("terminal.info.libraries_section"), libMeta, libraries.all() ? TEXT_BRASS : TEXT_MUTED).bottom() + 2;
+			text("terminal.info.libraries_section"), libMeta, libraries.all() ? TEXT_BRASS : TEXT_MUTED).bottom() + 1;
 
 		if (libraries.all()) {
-			drawPill(graphics, font, view, view.x() + 4, y, text("library.all"), 0xff524322, TEXT_BRASS,
+			drawKeyValueRow(graphics, font, view, y, contentRight, ACCENT_BRASS,
+				text("library.all"), TEXT_BRASS,
+				Component.translatable("block.create_biotech.creative_biocomputer"), TEXT_MUTED,
 				null, state.allowTooltips(), mouseX, mouseY, setTooltip);
-			y += PILL_ROW_STEP;
+			y += ROW_HEIGHT;
 		} else {
-			int px = view.x() + 4;
-			int maxX = contentRight - 2;
 			for (ComputerLibrary library : unlocked) {
-				int pillW = font.width(library.label()) + 6;
-				if (px > view.x() + 4 && px + pillW > maxX) {
-					px = view.x() + 4;
-					y += PILL_ROW_STEP;
-				}
 				boolean core = library.id().equals(ComputerLibrary.CORE);
-				MutableComponent tip = library.label().copy().withStyle(ChatFormatting.WHITE);
 				MutableComponent providers = library.providersLabel();
+				Component right = providers == null ? Component.empty() : providers;
+				MutableComponent tip = library.label().copy().withStyle(ChatFormatting.WHITE);
 				if (providers != null)
-					tip.append("\n").append(providers.withStyle(ChatFormatting.GRAY));
-				drawPill(graphics, font, view, px, y, library.label(), core ? 0xff22384e : 0xff25453d,
-					core ? TEXT_PRIMARY : 0xffb7f0d2, tip, state.allowTooltips(), mouseX, mouseY, setTooltip);
-				px += pillW + 3;
+					tip.append("\n").append(providers.copy().withStyle(ChatFormatting.GRAY));
+				drawKeyValueRow(graphics, font, view, y, contentRight, core ? TEXT_LABEL : COLOR_OK,
+					library.label(), TEXT_PRIMARY, right, TEXT_MUTED,
+					providers == null ? null : tip, state.allowTooltips(), mouseX, mouseY, setTooltip);
+				y += ROW_HEIGHT;
 			}
-			y += PILL_ROW_STEP;
 		}
 
 		if (!locked.isEmpty()) {
-			y += 1;
-			Rect toggleRow = new Rect(view.x() + 1, y, Math.max(1, contentRight - view.x() - 1), ROW_HEIGHT);
-			if (y + ROW_HEIGHT >= view.y() && y <= view.bottom()) {
-				boolean hovered = state.allowTooltips() && view.contains(mouseX, mouseY) && toggleRow.contains(mouseX, mouseY);
-				if (hovered)
-					ScratchPanelArt.fill(graphics, toggleRow, HOVER_FILL);
+			String countBadge = locked.size() + (showLockedLibraries ? " ▾" : " ▸");
+			Rect toggleRow = drawKeyValueRow(graphics, font, view, y, contentRight, TEXT_FAINT,
+				text("terminal.info.locked_section"), TEXT_LABEL,
+				Component.literal(countBadge), TEXT_MUTED,
+				text(showLockedLibraries ? "terminal.click_collapse" : "terminal.click_expand"),
+				state.allowTooltips(), mouseX, mouseY, setTooltip);
+			if (toggleRow.bottom() >= view.y() && toggleRow.y() <= view.bottom())
 				clickZones.add(new ClickZone(clip(toggleRow, view), () -> showLockedLibraries = !showLockedLibraries));
-				drawAccentBar(graphics, toggleRow.x() + 3, toggleRow, TEXT_FAINT);
-				int textY = toggleRow.centeredTextY(font);
-				String countBadge = locked.size() + (showLockedLibraries ? " ▾" : " ▸");
-				int countW = font.width(countBadge);
-				graphics.drawString(font, countBadge, toggleRow.right() - 2 - countW, textY, TEXT_MUTED, false);
-				Component heading = text("terminal.info.locked_section");
-				graphics.drawString(font, ScratchCanvas.shorten(font, heading.getString(), Math.max(0, toggleRow.right() - 6 - countW - (toggleRow.x() + 8))),
-					toggleRow.x() + 8, textY, TEXT_LABEL, false);
-			}
 			y += ROW_HEIGHT;
 
 			if (showLockedLibraries) {
-				int subTop = y;
-				drawSubGuide(graphics, view, subTop, y + locked.size() * SUB_ROW_HEIGHT);
+				drawSubGuide(graphics, view, y, y + locked.size() * SUB_ROW_HEIGHT);
 				for (ComputerLibrary library : locked) {
-					Rect subRow = new Rect(view.x() + SUB_INDENT_X, y, Math.max(1, contentRight - view.x() - SUB_INDENT_X - 1), SUB_ROW_HEIGHT);
-					if (y + SUB_ROW_HEIGHT >= view.y() && y <= view.bottom()) {
-						boolean subHover = state.allowTooltips() && view.contains(mouseX, mouseY) && subRow.contains(mouseX, mouseY);
-						if (subHover)
-							ScratchPanelArt.fill(graphics, subRow, HOVER_FILL);
-						Component line = library.labelWithProviders();
-						String full = line.getString();
-						String shown = ScratchCanvas.shorten(font, full, subRow.width() - 2);
-						graphics.drawString(font, shown, subRow.x() + 1, subRow.centeredTextY(font), TEXT_MUTED, false);
-						if (subHover && !shown.equals(full))
-							setTooltip.accept(line);
-					}
+					MutableComponent providers = library.providersLabel();
+					Component right = providers == null ? Component.empty() : providers;
+					drawSubKeyValueRow(graphics, font, view, y, contentRight,
+						library.label(), TEXT_LABEL, right, TEXT_MUTED,
+						library.labelWithProviders(), state.allowTooltips(), mouseX, mouseY, setTooltip);
 					y += SUB_ROW_HEIGHT;
 				}
 				y += 1;
@@ -1103,57 +1076,6 @@ final class ScratchTerminal {
 
 		disableScissor.run();
 		bar.render(graphics, mouseX, mouseY);
-	}
-
-	private void drawClusterMap(GuiGraphics graphics, Font font, Rect area, ProgramState programs, Rect view,
-		boolean allowTooltips, int mouseX, int mouseY, Consumer<Component> setTooltip) {
-		if (area.bottom() < view.y() || area.y() > view.bottom())
-			return;
-		ScratchPanelArt.fill(graphics, area, RECESS_FILL);
-		graphics.renderOutline(area.x(), area.y(), area.width(), area.height(), RECESS_BORDER);
-
-		List<UnitInfo> units = programs.units();
-		int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
-		int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
-		for (UnitInfo unit : units) {
-			minX = Math.min(minX, unit.dx());
-			maxX = Math.max(maxX, unit.dx());
-			minZ = Math.min(minZ, unit.dz());
-			maxZ = Math.max(maxZ, unit.dz());
-		}
-		int cols = Math.max(1, maxX - minX + 1);
-		int rows = Math.max(1, maxZ - minZ + 1);
-		int innerW = area.width() - 6;
-		int innerH = area.height() - 6;
-		int step = Math.clamp(Math.min(innerW / cols, innerH / rows), 3, 10);
-		int cellSize = Math.max(2, step - 1);
-		int gridW = cols * step - 1;
-		int gridH = rows * step - 1;
-		int originX = area.x() + (area.width() - gridW) / 2;
-		int originY = area.y() + (area.height() - gridH) / 2;
-
-		graphics.drawString(font, "N", area.x() + 2, area.y() + 1, 0x558eaac6, false);
-
-		for (int i = 0; i < units.size(); i++) {
-			UnitInfo unit = units.get(i);
-			int cx = originX + (unit.dx() - minX) * step;
-			int cy = originY + (unit.dz() - minZ) * step;
-			Rect cell = new Rect(cx, cy, cellSize, cellSize);
-			boolean isCurrent = i == programs.index();
-			int fill = isCurrent ? ACCENT_BRASS : unit.creative() ? 0xff70549e : 0xff3d6285;
-			ScratchPanelArt.fill(graphics, cell, fill);
-			if (isCurrent)
-				graphics.renderOutline(cell.x(), cell.y(), cell.width(), cell.height(), 0xfffff0b8);
-			if (allowTooltips && view.contains(mouseX, mouseY) && cell.contains(mouseX, mouseY)) {
-				int lineStart = i * ComputerIO.OUTPUT_LINES + 1;
-				int lineEnd = lineStart + ComputerIO.OUTPUT_LINES - 1;
-				MutableComponent tip = text(isCurrent ? "terminal.info.map_current" : "terminal.info.map_member", i + 1)
-					.withStyle(isCurrent ? ChatFormatting.GOLD : ChatFormatting.WHITE)
-					.append("\n").append(unitOccupantLabel(unit).copy().withStyle(ChatFormatting.AQUA))
-					.append("\n").append(text("terminal.info.local_output", lineStart, lineEnd).withStyle(ChatFormatting.GRAY));
-				setTooltip.accept(tip);
-			}
-		}
 	}
 
 	// =========================================================================
@@ -1212,48 +1134,74 @@ final class ScratchTerminal {
 			setTooltip.accept(message);
 	}
 
-	private static void drawInfoAccentRow(GuiGraphics graphics, Font font, Rect view, int y, int contentRight,
-		int accentColor, Component label, int textColor, boolean allowTooltips, int mouseX, int mouseY,
-		Consumer<Component> setTooltip) {
+	private static Rect drawKeyValueRow(GuiGraphics graphics, Font font, Rect view, int y, int contentRight,
+		int accentColor, Component left, int leftColor, Component right, int rightColor,
+		@Nullable Component tooltip, boolean allowTooltips, int mouseX, int mouseY, Consumer<Component> setTooltip) {
 		Rect row = new Rect(view.x() + 1, y, Math.max(1, contentRight - view.x() - 1), ROW_HEIGHT);
 		if (row.bottom() < view.y() || row.y() > view.bottom())
-			return;
+			return row;
 		boolean hovered = allowTooltips && view.contains(mouseX, mouseY) && row.contains(mouseX, mouseY);
 		if (hovered)
 			ScratchPanelArt.fill(graphics, row, HOVER_FILL);
 		drawAccentBar(graphics, row.x() + 3, row, accentColor);
-		String raw = label.getString();
-		int textX = row.x() + 8;
-		String shown = ScratchCanvas.shorten(font, raw, Math.max(0, row.right() - 2 - textX));
-		graphics.drawString(font, shown, textX, row.centeredTextY(font), textColor, false);
-		if (hovered && !shown.equals(raw))
-			setTooltip.accept(label);
+
+		int textY = row.centeredTextY(font);
+		int leftX = row.x() + 8;
+		String rawLeft = left.getString();
+		String rawRight = right.getString();
+		int rightLimit = row.right() - 2;
+		boolean truncated = false;
+		if (!rawRight.isEmpty()) {
+			int maxRightW = Math.max(24, (row.width() - 14) * 3 / 5);
+			String shownRight = ScratchCanvas.shorten(font, rawRight, maxRightW);
+			truncated |= !shownRight.equals(rawRight);
+			int rightW = font.width(shownRight);
+			graphics.drawString(font, shownRight, rightLimit - rightW, textY, rightColor, false);
+			rightLimit -= rightW + 4;
+		}
+		String shownLeft = ScratchCanvas.shorten(font, rawLeft, Math.max(0, rightLimit - leftX));
+		truncated |= !shownLeft.equals(rawLeft);
+		graphics.drawString(font, shownLeft, leftX, textY, leftColor, false);
+		if (hovered) {
+			if (tooltip != null)
+				setTooltip.accept(tooltip);
+			else if (truncated)
+				setTooltip.accept(rawRight.isEmpty() ? left : left.copy().append(" · ").append(right));
+		}
+		return row;
 	}
 
-	private static void drawInfoLine(GuiGraphics graphics, Font font, Rect view, int x, int y, int width, int height,
-		Component text, int color, boolean allowTooltips, int mouseX, int mouseY, Consumer<Component> setTooltip) {
-		Rect rect = new Rect(x, y, width, height);
-		if (rect.bottom() < view.y() || rect.y() > view.bottom())
+	private static void drawSubKeyValueRow(GuiGraphics graphics, Font font, Rect view, int y, int contentRight,
+		Component left, int leftColor, Component right, int rightColor, @Nullable Component tooltip,
+		boolean allowTooltips, int mouseX, int mouseY, Consumer<Component> setTooltip) {
+		Rect subRow = new Rect(view.x() + SUB_INDENT_X, y, Math.max(1, contentRight - view.x() - SUB_INDENT_X - 1), SUB_ROW_HEIGHT);
+		if (subRow.bottom() < view.y() || subRow.y() > view.bottom())
 			return;
-		String raw = text.getString();
-		String shown = ScratchCanvas.shorten(font, raw, width);
-		graphics.drawString(font, shown, x, rect.centeredTextY(font), color, false);
-		if (allowTooltips && !shown.equals(raw) && view.contains(mouseX, mouseY) && rect.contains(mouseX, mouseY))
-			setTooltip.accept(text);
-	}
-
-	private static void drawPill(GuiGraphics graphics, Font font, Rect view, int x, int y, Component label,
-		int bgColor, int textColor, @Nullable Component tooltip, boolean allowTooltips, int mouseX, int mouseY,
-		Consumer<Component> setTooltip) {
-		int width = font.width(label) + 6;
-		Rect pill = new Rect(x, y, width, PILL_HEIGHT);
-		if (pill.bottom() < view.y() || pill.y() > view.bottom())
-			return;
-		ScratchPanelArt.fill(graphics, pill, bgColor);
-		graphics.renderOutline(pill.x(), pill.y(), pill.width(), pill.height(), SECTION_BORDER);
-		graphics.drawString(font, label, x + 3, pill.centeredTextY(font), textColor, false);
-		if (allowTooltips && tooltip != null && view.contains(mouseX, mouseY) && pill.contains(mouseX, mouseY))
-			setTooltip.accept(tooltip);
+		boolean hovered = allowTooltips && view.contains(mouseX, mouseY) && subRow.contains(mouseX, mouseY);
+		if (hovered)
+			ScratchPanelArt.fill(graphics, subRow, HOVER_FILL);
+		int sy = subRow.centeredTextY(font);
+		String rawLeft = left.getString();
+		String rawRight = right.getString();
+		int rightLimit = subRow.right() - 2;
+		boolean truncated = false;
+		if (!rawRight.isEmpty()) {
+			int maxRightW = Math.max(20, subRow.width() / 2);
+			String shownRight = ScratchCanvas.shorten(font, rawRight, maxRightW);
+			truncated |= !shownRight.equals(rawRight);
+			int rightW = font.width(shownRight);
+			graphics.drawString(font, shownRight, rightLimit - rightW, sy, rightColor, false);
+			rightLimit -= rightW + 4;
+		}
+		String shownLeft = ScratchCanvas.shorten(font, rawLeft, Math.max(0, rightLimit - (subRow.x() + 1)));
+		truncated |= !shownLeft.equals(rawLeft);
+		graphics.drawString(font, shownLeft, subRow.x() + 1, sy, leftColor, false);
+		if (hovered) {
+			if (tooltip != null && (truncated || !rawRight.isEmpty()))
+				setTooltip.accept(tooltip);
+			else if (truncated)
+				setTooltip.accept(rawRight.isEmpty() ? left : left.copy().append(" · ").append(right));
+		}
 	}
 
 	private static void drawEmptyHint(GuiGraphics graphics, Font font, Rect view, Component title, Component hint) {
@@ -1268,22 +1216,6 @@ final class ScratchTerminal {
 			graphics.drawString(font, line, x, y, TEXT_MUTED, false);
 			y += SUB_ROW_HEIGHT;
 		}
-	}
-
-	private static int countPillRows(Font font, List<ComputerLibrary> libraries, int maxWidth) {
-		if (libraries.isEmpty())
-			return 1;
-		int rows = 1;
-		int x = 0;
-		for (ComputerLibrary library : libraries) {
-			int w = font.width(library.label()) + 6;
-			if (x > 0 && x + w > maxWidth) {
-				rows++;
-				x = 0;
-			}
-			x += w + 3;
-		}
-		return rows;
 	}
 
 	private static Component runtimeSummaryText(Snapshot snapshot) {

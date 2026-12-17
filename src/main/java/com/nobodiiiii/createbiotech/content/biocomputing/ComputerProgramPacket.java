@@ -163,6 +163,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			}
 
 			buffer.writeVarInt(snapshot.channels().size() / Channel.VALUES.length);
+			buffer.writeBoolean(snapshot.liveOutput());
 			buffer.writeVarInt(snapshot.output().size());
 			for (Component line : snapshot.output())
 				ComponentSerialization.STREAM_CODEC.encode(buffer, line);
@@ -221,6 +222,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 
 			// Even unbound channels require two string lengths and two signal bytes on the wire.
 			int computers = ComputerProgramWire.readCount(buffer, buffer.readableBytes() / (Channel.VALUES.length * 4));
+			boolean liveOutput = buffer.readBoolean();
 			int lineCount = ComputerProgramWire.readCount(buffer, computers * ComputerIO.OUTPUT_LINES);
 			List<Component> lines = new ArrayList<>(lineCount);
 			for (int i = 0; i < lineCount; i++)
@@ -278,7 +280,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			int eventListeners = Math.max(0, buffer.readVarInt());
 			boolean holdingOutputs = buffer.readBoolean();
 			boolean hasOperator = buffer.readBoolean();
-			return new Snapshot(status, activeBlockIndex, diagnostic, lines, variables, channels, ports,
+			return new Snapshot(status, activeBlockIndex, diagnostic, lines, liveOutput, variables, channels, ports,
 				wirelessNames, stockNames, stockStatuses, lastOrder, activeScripts, eventListeners, holdingOutputs, hasOperator);
 		}
 

@@ -1214,7 +1214,7 @@ public final class ComputerRuntime {
 
 	long version() { return version; }
 
-	Snapshot snapshot(List<Component> output, List<ChannelState> channels, List<InputPortInfo> inputPorts,
+	Snapshot snapshot(List<Component> output, boolean liveOutput, List<ChannelState> channels, List<InputPortInfo> inputPorts,
 		List<StockStatus> stockStatuses, boolean hasOperator, ComputerIO io) {
 		int activeScripts = 0;
 		int eventListeners = 0;
@@ -1224,7 +1224,7 @@ public final class ComputerRuntime {
 			if (script.event != null)
 				eventListeners++;
 		}
-		return new Snapshot(status, activeBlockIndex, diagnostic, output,
+		return new Snapshot(status, activeBlockIndex, diagnostic, output, liveOutput,
 			variables.entrySet().stream().map(entry -> snapshotVariable(entry.getKey(), entry.getValue().value)).toList(),
 			channels, inputPorts, io.wirelessNames().snapshot(), io.stockNames().snapshot(),
 			stockStatuses, lastOrder, activeScripts, eventListeners, status == Status.RUNNING && finishAt != 0, hasOperator);
@@ -1367,6 +1367,7 @@ public final class ComputerRuntime {
 		int activeBlockIndex,
 		@Nullable Diagnostic diagnostic,
 		List<Component> output,
+		boolean liveOutput,
 		List<Variable> variables,
 		List<ChannelState> channels,
 		List<InputPortInfo> inputPorts,
@@ -1380,7 +1381,7 @@ public final class ComputerRuntime {
 		boolean hasOperator
 	) {
 		static final Snapshot EMPTY = new Snapshot(
-			Status.READY, -1, null, List.of(), List.of(), List.of(),
+			Status.READY, -1, null, List.of(), false, List.of(), List.of(),
 			List.of(), List.of(), List.of(), List.of(), OrderResult.NONE, 0, 0, false, false
 		);
 
