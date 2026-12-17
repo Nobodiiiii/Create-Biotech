@@ -34,7 +34,7 @@ final class ComputerProgramWire {
 			List<Block> commands = reader.commands(1);
 			Map<Integer, CanvasPosition> positions = new HashMap<>();
 			for (int i = 0; i < commands.size(); i++)
-				if (commands.get(i).definition().isDeclaration() && buffer.readBoolean())
+				if (buffer.readBoolean())
 					positions.put(i, new CanvasPosition(buffer.readInt(), buffer.readInt()));
 			int count = readCount(buffer, reader.remaining);
 			List<DetachedStack> stacks = new ArrayList<>(count);
@@ -44,7 +44,7 @@ final class ComputerProgramWire {
 			List<DetachedValue> values = new ArrayList<>(valueCount);
 			for (int i = 0; i < valueCount; i++)
 				values.add(new DetachedValue(new CanvasPosition(buffer.readInt(), buffer.readInt()), reader.input(1)));
-			return reader.program(commands, positions, stacks, values);
+			return new ComputerProgram(commands, positions, stacks, values);
 		} catch (IllegalArgumentException invalid) {
 			throw new DecoderException("Invalid computer program", invalid);
 		}
@@ -53,8 +53,6 @@ final class ComputerProgramWire {
 	static void write(FriendlyByteBuf buffer, ComputerProgram program) {
 		writeCommands(buffer, program.commands());
 		for (int i = 0; i < program.commands().size(); i++) {
-			if (!program.commands().get(i).definition().isDeclaration())
-				continue;
 			CanvasPosition pos = program.declarationPositions().get(i);
 			buffer.writeBoolean(pos != null);
 			if (pos != null) {
@@ -122,7 +120,7 @@ final class ComputerProgramWire {
 		private final FriendlyByteBuf buffer;
 
 		private Reader(FriendlyByteBuf buffer, ComputerCatalog catalog) {
-			super(catalog, ComputerProgram.FORMAT_VERSION);
+			super(catalog);
 			this.buffer = buffer;
 		}
 
@@ -146,7 +144,7 @@ final class ComputerProgramWire {
 			List<List<Block>> bodies = new ArrayList<>(bodyCount);
 			for (int i = 0; i < bodyCount; i++)
 				bodies.add(commands(depth + 1));
-			return finish(saved, inputs, bodies);
+			return catalog.bind(saved, inputs, bodies);
 		}
 
 		private Input input(int depth) {

@@ -274,7 +274,7 @@ public final class ComputerRuntime {
 				activeBlockIndex = index;
 			else
 				diagnostic = new Diagnostic(Problem.valueOf(saved.getString("Problem")), index);
-			status = previous == Status.RUNNING || previous == Status.STOPPED ? Status.FINISHED : previous;
+			status = previous == Status.RUNNING ? Status.FINISHED : previous;
 			executionProgram = program;
 		} catch (IllegalArgumentException ignored) {
 			// An unknown saved error still leaves the generic marker on the outputs.
@@ -1333,13 +1333,12 @@ public final class ComputerRuntime {
 	}
 
 	public enum Status {
-		// STOPPED keeps its old network ordinal and diagnostic name. All normal exits now use FINISHED.
-		READY, RUNNING, FINISHED, STOPPED, EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, MISSING_BLOCK, DEFINITION_CHANGED, STACK_LIMIT, COLLECTION_LIMIT,
+		READY, RUNNING, FINISHED, EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, MISSING_BLOCK, DEFINITION_CHANGED, STACK_LIMIT, COLLECTION_LIMIT,
 		EXECUTION_LIMIT;
 
 		public boolean isError() {
 			return switch (this) {
-				case READY, RUNNING, FINISHED, STOPPED -> false;
+				case READY, RUNNING, FINISHED -> false;
 				case EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, MISSING_BLOCK, DEFINITION_CHANGED, STACK_LIMIT, COLLECTION_LIMIT, EXECUTION_LIMIT -> true;
 			};
 		}

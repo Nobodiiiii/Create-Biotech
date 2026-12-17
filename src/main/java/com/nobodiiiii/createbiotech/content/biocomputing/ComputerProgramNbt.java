@@ -5,11 +5,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.jetbrains.annotations.Nullable;
-
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockDefinition.Saved;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedStack;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedValue;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.EmptyInput;
@@ -77,22 +76,17 @@ final class ComputerProgramNbt {
 	}
 
 	static ComputerProgram read(CompoundTag tag) {
-		return read(tag, null);
-	}
-
-	static ComputerProgram read(CompoundTag tag, @Nullable CompoundTag diagnostic) {
-		if (tag == null || !tag.contains(KEY_COMMANDS, Tag.TAG_LIST) || !tag.contains(KEY_VERSION, Tag.TAG_INT))
-			return ComputerProgram.EMPTY;
-		if (!ComputerProgram.canRead(tag.getInt(KEY_VERSION)))
+		if (tag == null || !tag.contains(KEY_VERSION, Tag.TAG_INT) || tag.getInt(KEY_VERSION) != ComputerProgram.FORMAT_VERSION
+			|| !tag.contains(KEY_COMMANDS, Tag.TAG_LIST))
 			return ComputerProgram.EMPTY;
 		try {
-			Reader reader = new Reader(tag.getInt(KEY_VERSION));
+			Reader reader = new Reader();
 			ListTag entries = tag.getList(KEY_COMMANDS, Tag.TAG_COMPOUND);
 			List<Block> commands = reader.commands(entries, 1);
 			Map<Integer, CanvasPosition> positions = new HashMap<>();
 			for (int i = 0; i < commands.size(); i++) {
 				CompoundTag entry = entries.getCompound(i);
-				if (commands.get(i).definition().isDeclaration() && entry.contains(KEY_X, Tag.TAG_INT) && entry.contains(KEY_Y, Tag.TAG_INT))
+				if (entry.contains(KEY_X, Tag.TAG_INT) && entry.contains(KEY_Y, Tag.TAG_INT))
 					positions.put(i, new CanvasPosition(entry.getInt(KEY_X), entry.getInt(KEY_Y)));
 			}
 			ListTag detached = tag.getList(KEY_DETACHED, Tag.TAG_COMPOUND);
@@ -112,16 +106,7 @@ final class ComputerProgramNbt {
 				CompoundTag entry = detachedValues.getCompound(i);
 				values.add(new DetachedValue(new CanvasPosition(entry.getInt(KEY_X), entry.getInt(KEY_Y)), reader.input(entry, 1)));
 			}
-			ComputerProgram program = reader.program(commands, positions, stacks, values);
-			if (diagnostic != null && diagnostic.contains("BlockIndex", Tag.TAG_INT) && !commands.equals(program.commands())) {
-				// Grouping legacy steps under a hat changes the pre-order index of the failing block.
-				int index = diagnostic.getInt("BlockIndex");
-				Map<Block, Integer> updated = program.indexBlocks();
-				int mapped = ComputerProgram.indexBlocks(commands).entrySet().stream()
-					.filter(entry -> entry.getValue() == index).mapToInt(entry -> updated.get(entry.getKey())).findFirst().orElse(-1);
-				diagnostic.putInt("BlockIndex", mapped);
-			}
-			return program;
+			return new ComputerProgram(commands, positions, stacks, values);
 		} catch (IllegalArgumentException ignored) {
 			return ComputerProgram.EMPTY;
 		}
@@ -172,7 +157,7 @@ final class ComputerProgramNbt {
 	}
 
 	private static final class Reader extends ComputerProgramReader {
-		Reader(int version) { super(ComputerCatalog.server(), version); }
+		Reader() { super(ComputerCatalog.server()); }
 
 		private List<Block> commands(ListTag list, int depth) {
 			if (list.size() > remaining)
@@ -193,10 +178,7 @@ final class ComputerProgramNbt {
 			List<List<Block>> bodies = new ArrayList<>(bodyTags.size());
 			for (int i = 0; i < bodyTags.size(); i++)
 				bodies.add(commands(bodyTags.getList(i), depth + 1));
-			String op = tag.getString(KEY_OP);
-			if (version != ComputerProgram.FORMAT_VERSION)
-				return legacy(op, inputs, bodies);
-			return finish(new Saved(ComputerCatalogLoader.resource(op), tag.getString(KEY_MODE),
+			return catalog.bind(new Saved(ComputerCatalogLoader.resource(tag.getString(KEY_OP)), tag.getString(KEY_MODE),
 				Shape.valueOf(tag.getString(KEY_SHAPE)), tag.getBoolean(KEY_DECLARATION)), inputs, bodies);
 		}
 
@@ -206,7 +188,7 @@ final class ComputerProgramNbt {
 			if (entry.getBoolean(KEY_EMPTY))
 				return EmptyInput.INSTANCE;
 			if (entry.contains(KEY_TYPE, Tag.TAG_STRING) && entry.contains(KEY_LITERAL, Tag.TAG_STRING))
-				return literal(entry.getString(KEY_LITERAL), entry.getString(KEY_TYPE));
+				return new Literal(entry.getString(KEY_LITERAL), DataType.byKey(entry.getString(KEY_TYPE)));
 			throw new IllegalArgumentException("Expected typed value, block or empty input");
 		}
 	}

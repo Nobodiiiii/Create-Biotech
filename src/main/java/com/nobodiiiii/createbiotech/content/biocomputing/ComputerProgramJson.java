@@ -18,6 +18,7 @@ import com.google.gson.JsonParser;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockDefinition.Saved;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedStack;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DetachedValue;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.EmptyInput;
@@ -81,21 +82,19 @@ public final class ComputerProgramJson {
 			if (!FORMAT_ID.equals(stringOrNull(root.get("format"))))
 				return Optional.empty();
 			JsonElement version = root.get("version");
-			if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber())
-				return Optional.empty();
-			int format = version.getAsBigDecimal().intValueExact();
-			if (!ComputerProgram.canRead(format))
+			if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber()
+				|| version.getAsBigDecimal().intValueExact() != ComputerProgram.FORMAT_VERSION)
 				return Optional.empty();
 			JsonElement commands = root.get("commands");
 			if (commands == null || !commands.isJsonArray())
 				return Optional.empty();
-			Reader reader = new Reader(format);
+			Reader reader = new Reader();
 			JsonArray entries = commands.getAsJsonArray();
 			List<Block> blocks = reader.commands(entries, 1);
 			Map<Integer, CanvasPosition> positions = new HashMap<>();
 			for (int i = 0; i < blocks.size(); i++) {
 				JsonObject entry = entries.get(i).getAsJsonObject();
-				if (blocks.get(i).definition().isDeclaration() && entry.has("x") && entry.has("y"))
+				if (entry.has("x") && entry.has("y"))
 					positions.put(i, readPosition(entry));
 			}
 			List<DetachedStack> stacks = new ArrayList<>();
@@ -122,7 +121,7 @@ public final class ComputerProgramJson {
 					values.add(new DetachedValue(readPosition(entry), reader.input(entry.get("value"), 1)));
 				}
 			}
-			return Optional.of(reader.program(blocks, positions, stacks, values));
+			return Optional.of(new ComputerProgram(blocks, positions, stacks, values));
 		} catch (JsonParseException | IllegalArgumentException | IllegalStateException | UnsupportedOperationException | ArithmeticException ignored) {
 			return Optional.empty();
 		}
@@ -182,7 +181,7 @@ public final class ComputerProgramJson {
 	}
 
 	private static final class Reader extends ComputerProgramReader {
-		Reader(int version) { super(ComputerCatalog.client(), version); }
+		Reader() { super(ComputerCatalog.client()); }
 
 		private List<Block> commands(JsonArray array, int depth) {
 			if (array.size() > remaining)
@@ -209,13 +208,11 @@ public final class ComputerProgramJson {
 			String op = stringOrNull(obj.get("op"));
 			if (op == null)
 				throw new IllegalArgumentException("Expected a block ID");
-			if (version != ComputerProgram.FORMAT_VERSION)
-				return legacy(op, inputs, bodies);
 			String shape = stringOrNull(obj.get("shape"));
 			String mode = obj.has("mode") ? stringOrNull(obj.get("mode")) : "";
 			if (shape == null || mode == null)
 				throw new IllegalArgumentException("Expected block shape and mode");
-			return finish(new Saved(ComputerCatalogLoader.resource(op), mode, Shape.valueOf(shape.toUpperCase(Locale.ROOT)),
+			return catalog.bind(new Saved(ComputerCatalogLoader.resource(op), mode, Shape.valueOf(shape.toUpperCase(Locale.ROOT)),
 				obj.has("declaration") && obj.get("declaration").getAsBoolean()), inputs, bodies);
 		}
 
@@ -224,7 +221,7 @@ public final class ComputerProgramJson {
 				return EmptyInput.INSTANCE;
 			JsonObject data = element.getAsJsonObject();
 			String type = stringOrNull(data.get("type"));
-			return type == null ? block(data, depth) : literal(stringOrNull(data.get("value")), type);
+			return type == null ? block(data, depth) : new Literal(stringOrNull(data.get("value")), DataType.byKey(type));
 		}
 	}
 }

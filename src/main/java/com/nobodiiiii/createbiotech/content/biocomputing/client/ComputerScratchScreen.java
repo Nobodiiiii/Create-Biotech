@@ -23,6 +23,7 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockDefinition;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockEntity;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalog.Category;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalog;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
@@ -68,11 +69,13 @@ import com.nobodiiiii.createbiotech.foundation.gui.CanvasViewport;
 import com.nobodiiiii.createbiotech.network.CBPackets;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
 import com.nobodiiiii.createbiotech.registry.CBConfigs.ComputerPanelStyle;
+import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBlockItem;
 import com.simibubi.create.foundation.gui.AllGuiTextures;
 import com.simibubi.create.foundation.gui.AllIcons;
 
+import net.createmod.catnip.gui.element.GuiGameElement;
 import net.createmod.catnip.gui.element.ScreenElement;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
@@ -144,11 +147,16 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private static final int MIN_WIDE_LAYOUT_WIDTH = minLayoutWidth(WIDE_CATEGORY_COLUMNS);
 	// JEI's IngredientGridWithNavigationLayout insets each side by 6 + 5 + 2 with the background on.
 	private static final int JEI_WIDTH = 5 * SLOT_SIZE + 2 * (6 + 5 + 2);
+	private static final int JEI_BUTTON_SIZE = 20;
+	private static final int PREVIEW_SCALE = 5;
+	private static final int PREVIEW_SIZE = 16 * PREVIEW_SCALE;
 
 	// Share the player's adjustments across editors until the client exits.
 	private static int sessionWidthAdjustment, sessionHeightAdjustment;
 
 	private final ScratchDraft draft;
+	private final GuiGameElement.GuiRenderBuilder computerPreview;
+	private List<Rect2i> extraAreas = List.of();
 	private final CanvasViewport viewport = new CanvasViewport();
 	private final ScratchTerminal terminal = new ScratchTerminal();
 	private ComputerCatalog catalog = ComputerCatalog.client();
@@ -199,10 +207,21 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	public ComputerScratchScreen(ComputerProgramMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);
 		ProgramState programs = menu.programState();
+		computerPreview = GuiGameElement.of(previewStack(programs)).scale(PREVIEW_SCALE);
 		draft = new ScratchDraft(programs.saved());
 		draft.setBlockLimit(programs.blockLimit());
 		draftBaseRevision = programs.revision();
 		libraries = programs.libraries();
+	}
+
+	private static ItemStack previewStack(ProgramState programs) {
+		if (programs.index() < 0 || programs.index() >= programs.units().size())
+			return CBItems.COMPUTER.get().getDefaultInstance();
+		var unit = programs.units().get(programs.index());
+		if (unit.creative())
+			return CBItems.CREATIVE_COMPUTER.get().getDefaultInstance();
+		ResourceLocation profession = ResourceLocation.tryParse(unit.profession());
+		return ComputerBlockEntity.createItemWithProfession(BuiltInRegistries.VILLAGER_PROFESSION.get(profession));
 	}
 
 	@Override
@@ -330,7 +349,24 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		leftPos = (width - imageWidth) / 2;
 		topPos = (height - imageHeight) / 2;
 		panelArea = new Rect(leftPos, topPos, Math.round(imageWidth / panelScale), Math.round(imageHeight / panelScale));
+		layoutComputerPreview();
 		layoutAreas();
+	}
+
+	private void layoutComputerPreview() {
+		// JEI's bookmark and history buttons stay on the bottom row even with extra areas.
+		int x = leftPos - PREVIEW_SIZE;
+		int y = Math.min(topPos + imageHeight, height - SCREEN_MARGIN - JEI_BUTTON_SIZE) - PREVIEW_SIZE;
+		if (x < SCREEN_MARGIN || y < topPos) {
+			extraAreas = List.of();
+			return;
+		}
+		computerPreview.at(x, y, -200);
+		extraAreas = List.of(new Rect2i(x, y, PREVIEW_SIZE, PREVIEW_SIZE));
+	}
+
+	public List<Rect2i> getExtraAreas() {
+		return extraAreas;
 	}
 
 	private float fitPanelScale(int nativeWidth, int nativeHeight, double guiScale) {
@@ -963,6 +999,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	@Override
 	protected void renderBg(GuiGraphics graphics, float partialTick, int screenX, int screenY) {
+		if (!extraAreas.isEmpty())
+			computerPreview.render(graphics);
 		int mouseX = (int) Math.floor(panelCoordinate(screenX, leftPos));
 		int mouseY = (int) Math.floor(panelCoordinate(screenY, topPos));
 		pushPanelPose(graphics);

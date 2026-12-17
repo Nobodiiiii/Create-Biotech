@@ -1,5 +1,55 @@
 # Changelog
 
+## 2.2.0
+
+### 中文
+
+### 新增功能
+
+- **能工智人**：首次实装以村民为核心的图形化编程计算机，新增生物电极、空的能工智人仓、能工智人与创造能工智人。
+- **村民装入与职业库**：手持装有村民的纸箱或捕捉网右击空仓即可装入村民；不同职业解锁数学、文本、信号、物流等对应扩展库，创造机默认解锁全部库并支持蓝图保存程序。
+- **可视化积木编程**：右击机身打开编辑器，提供 8 类积木、多启动头执行、终端视图、可缩放窗口与三种边框样式。
+- **启停与脚本复用**：可通过正面拉杆、界面按钮或红石信号启停脚本，机身天线与指示灯实时反馈状态；手持 Create 剪贴板可右击复制、左击粘贴脚本。
+- **机械动力联动**：可作为显示链接器的输入目标与多行输出源，绑定无线红石频道收发信号，或接入物流网络查询库存与按地址下单。
+- **多机横向合并**：同高度相邻且开启合并的能工智人可连成机组，共享职业库与程序，并累加积木容量、端口、输出行、频段与物流槽数。
+- **数据驱动扩展**：积木、分类与职业库支持数据包、KubeJS 与 Java 扩展，并支持 `/reload` 重载（详见[扩展说明](docs/biocomputing.zh-CN.md)）；服务端可配置容量、单刻耗时与输出保持时长。
+
+### 改进
+
+- **捕捉网组装机器**：装有对应生物的捕捉网可直接右击组装能工智人、烈焰人与岩浆怪燃烧室、趴在传动杆上的可爱猫猫、唤魔者附魔室、潜影打包机与鱿鱼打印机，并更新了黄油猫引擎思索提示。
+- **捕捉网提示**：装有生物的捕捉网物品提示现会显示网内生物名称。
+- **唤魔者附魔室放置**：不再要求下方必须为完整实心顶面，统一双格放置检查，拆除下方方块或扳手旋转不再受底座限制。
+- **搜索别名**：创造栏与 JEI 支持用「能工智人」或「生物计算机」搜索，创造栏搜索页可查找装有各职业村民的变体。
+
+### 修复
+
+- 修复无建造权限或交互被拒绝时，生物机器的手动应用配方仍可能落回默认处理逻辑的问题。
+
+### English
+
+### New Features
+
+- Added the Intelligent Artificer, the first release of the villager-powered visual programming computer, along with Bio Electrodes, Empty Intelligent Artificer Chambers, and Creative Intelligent Artificers.
+- Right-click an empty chamber with a villager in a box or Capture Net to install it; villager professions unlock corresponding block libraries (such as Math, Text, Signal, and Logistics), while the Creative variant unlocks all libraries and keeps saved programs in Create Schematics.
+- Added a visual block editor with 8 categories, multi-head execution, a tabbed terminal, a resizable window, and three border styles.
+- Added script control via the front lever, editor buttons, or redstone signals with live hardware status indicators, plus Create Clipboard right-click copy and left-click paste.
+- Integrated Intelligent Artificers with Display Links (input targets and multi-line sources), Redstone Links (signals and pulses), and Logistics Networks (stock queries and addressed orders).
+- Added horizontal merging for adjacent Intelligent Artificers at the same height to share libraries and scripts while summing block capacity, ports, output lines, channels, and stock slots.
+- Made blocks, categories, and libraries data-driven with data pack, KubeJS, and Java API extensibility plus `/reload` sync (see [biocomputing guide](docs/biocomputing.zh-CN.md)), alongside server configs for capacities, tick budgets, and minimum output durations.
+
+### Improvements
+
+- Capture Nets containing the required creature can now directly right-click to assemble Intelligent Artificers, Blaze and Magma Cube Burners, Cute Cats on a Shaft, Evoker Enchanting Chambers, Shulker Packagers, and Squid Printers, with updated Butter Cat Engine Ponder text.
+- Capture Net tooltips now display the contained creature.
+- Removed the sturdy-floor requirement for Evoker Enchanting Chambers and unified two-block placement checks for placement, floor removal, and wrench rotation.
+- Added Creative menu and JEI search aliases for both `Intelligent Artificer` and `Biocomputer`, with profession-filled variants available in Creative search.
+
+### Fixes
+
+- Fixed denied manual item-application interactions for creature machines potentially falling through to default handling without build permission.
+
+---
+
 ## 2.1.1
 
 ### 中文

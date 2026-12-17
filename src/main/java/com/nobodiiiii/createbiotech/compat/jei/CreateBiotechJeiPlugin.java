@@ -28,6 +28,7 @@ import com.simibubi.create.content.kinetics.crusher.AbstractCrushingRecipe;
 
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
+import mezz.jei.api.gui.handlers.IGuiContainerHandler;
 import mezz.jei.api.ingredients.subtypes.ISubtypeInterpreter;
 import mezz.jei.api.ingredients.subtypes.UidContext;
 import mezz.jei.api.constants.RecipeTypes;
@@ -48,6 +49,7 @@ import mezz.jei.api.registration.IVanillaCategoryExtensionRegistration;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -128,6 +130,12 @@ public class CreateBiotechJeiPlugin implements IModPlugin {
 	@Override
 	public void registerGuiHandlers(IGuiHandlerRegistration registration) {
 		registration.addGhostIngredientHandler(ComputerScratchScreen.class, new ComputerGhostIngredientHandler());
+		registration.addGuiContainerHandler(ComputerScratchScreen.class, new IGuiContainerHandler<ComputerScratchScreen>() {
+			@Override
+			public List<Rect2i> getGuiExtraAreas(ComputerScratchScreen screen) {
+				return screen.getExtraAreas();
+			}
+		});
 	}
 
 	@Override

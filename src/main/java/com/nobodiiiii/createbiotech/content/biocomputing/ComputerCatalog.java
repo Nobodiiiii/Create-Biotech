@@ -88,12 +88,8 @@ public final class ComputerCatalog {
 	static void publishServer(ComputerCatalog catalog) { server = catalog; }
 	static void publishClient(ComputerCatalog catalog) { client = catalog; }
 
-	Block startup(List<Block> body) {
-		return bind(STARTUP, List.of(), List.of(body));
-	}
-
 	ComputerProgram initialProgram() {
-		Block hat = startup(List.of());
+		Block hat = bind(STARTUP, List.of(), List.of(List.of()));
 		return hat.op() == Op.STARTUP ? new ComputerProgram(List.of(hat), Map.of(), List.of(), List.of()) : ComputerProgram.EMPTY;
 	}
 

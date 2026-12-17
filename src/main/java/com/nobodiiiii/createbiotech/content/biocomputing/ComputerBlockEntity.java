@@ -11,7 +11,6 @@ import org.jetbrains.annotations.Nullable;
 import com.google.gson.JsonParseException;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLeverPacket.Action;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerLeverInteraction;
-import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.simibubi.create.AllSoundEvents;
@@ -79,7 +78,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 	private static final String KEY_WIRELESS = "WirelessChannels";
 	private static final String KEY_WIRELESS_LIGHTS = "WirelessLights";
 	private static final String KEY_LOGISTICS = "Logistics";
-	private static final String LEGACY_VILLAGER_BOX = "VillagerBox";
 	private static final String KEY_VILLAGER = "Villager";
 	private static final String KEY_VILLAGER_DATA = "VillagerData";
 	private static final String KEY_VILLAGER_APPEARANCE = "VillagerAppearance";
@@ -859,22 +857,20 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 		mergeEnabled = tag.getBoolean(KEY_MERGE_ENABLED);
 		redstonePowered = tag.getBoolean(KEY_REDSTONE_POWERED);
 		catalog = ComputerCatalog.server();
-		boolean separateExecution = tag.contains(KEY_RUNNING_PROGRAM, Tag.TAG_COMPOUND);
-		CompoundTag diagnostic = tag.getCompound(KEY_DIAGNOSTIC).copy();
 		ComputerProgram savedProgram = tag.contains(KEY_PROGRAM, Tag.TAG_COMPOUND)
-			? ComputerProgramNbt.read(tag.getCompound(KEY_PROGRAM), separateExecution ? null : diagnostic)
+			? ComputerProgramNbt.read(tag.getCompound(KEY_PROGRAM))
 			: catalog.initialProgram();
 		if (!program.equals(savedProgram)) {
 			program = savedProgram;
 			programRevision++;
 		}
-		ComputerProgram savedRunningProgram = separateExecution
-			? ComputerProgramNbt.read(tag.getCompound(KEY_RUNNING_PROGRAM), diagnostic)
+		ComputerProgram savedRunningProgram = tag.contains(KEY_RUNNING_PROGRAM, Tag.TAG_COMPOUND)
+			? ComputerProgramNbt.read(tag.getCompound(KEY_RUNNING_PROGRAM))
 			: program;
 		restartProgram = tag.getBoolean(KEY_AUTO_RUN) && savedRunningProgram.hasCommands() && !savedRunningProgram.hasEmptyInputs()
 			? savedRunningProgram : null;
 		pendingAutoStart = restartProgram != null;
-		runtime.loadError(savedRunningProgram, diagnostic);
+		runtime.loadError(savedRunningProgram, tag.getCompound(KEY_DIAGNOSTIC));
 		// A program in its final display interval must never replay its startup side effects.
 		if (restartProgram != null && tag.getLong(KEY_FINISH_AT) > 0) {
 			pendingAutoStart = false;
@@ -887,9 +883,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 
 		outputLines.clear();
 		showingOutputError = tag.getBoolean(KEY_OUTPUT_ERROR);
-		// Older saves also latched successful runs. Only unacknowledged errors persist now.
-		leverResult = showingOutputError && !pendingAutoStart
-			&& (!tag.contains(KEY_LEVER_RESULT) || tag.getBoolean(KEY_LEVER_RESULT));
+		leverResult = showingOutputError && !pendingAutoStart && tag.getBoolean(KEY_LEVER_RESULT);
 		ListTag outputList = tag.getList(KEY_OUTPUT_COMPONENTS, Tag.TAG_STRING);
 		if (showingOutputError && !outputList.isEmpty())
 			fillErrorOutput();
@@ -903,14 +897,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 		logistics.load(tag.getCompound(KEY_LOGISTICS), stockNames::hasName);
 		wirelessNames.retainBound(wireless::isBound);
 		stockNames.retainBound(logistics::isBound);
-		if (tag.contains(KEY_VILLAGER, Tag.TAG_COMPOUND)) {
-			setVillager(tag.getCompound(KEY_VILLAGER));
-		} else if (tag.contains(LEGACY_VILLAGER_BOX, Tag.TAG_COMPOUND)) {
-			ItemStack oldBox = ItemStack.parseOptional(registries, tag.getCompound(LEGACY_VILLAGER_BOX));
-			setVillager(CapturedEntityBoxHelper.getCapturedEntityData(oldBox, EntityType.VILLAGER));
-		} else {
-			setVillager(null);
-		}
+		setVillager(tag.contains(KEY_VILLAGER, Tag.TAG_COMPOUND) ? tag.getCompound(KEY_VILLAGER) : null);
 
 		displayDirty = true;
 	}

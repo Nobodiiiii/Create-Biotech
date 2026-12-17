@@ -22,17 +22,13 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 
 	// Storage and packet readers accept a full workspace independently of the current network.
 	public static final int MAX_BLOCKS = 8192;
-	public static final int MAX_TREE_NODES = 65536 + 1; // Room for the previously implicit startup hat.
+	public static final int MAX_TREE_NODES = 65536 + 1; // Include the free startup hat.
 	public static final int MAX_DETACHED_VALUES = 4096;
 	public static final int MAX_DEPTH = 32;
 	public static final int MAX_LITERAL_LENGTH = 48;
 	public static final int MAX_COLLECTION_ROWS = 64;
 	private static final String DEFAULT_NUMBER = "0";
 	public static final ComputerProgram EMPTY = new ComputerProgram(List.of(), Map.of(), List.of(), List.of());
-
-	static boolean canRead(int version) {
-		return version == FORMAT_VERSION || version == 6 || version == 4;
-	}
 
 	public record CanvasPosition(int x, int y) {}
 
@@ -78,7 +74,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		return commands.stream().anyMatch(block -> block.op() != Op.STARTUP || !block.bodies().getFirst().isEmpty());
 	}
 
-	// The original startup hat never used a step slot. Additional hats cost one just like other declarations.
+	// The first startup hat is free. Additional hats cost one step each.
 	private static int startupAllowance(List<Block> commands) {
 		return commands.stream().anyMatch(block -> block.definition().isStartupHat()) ? 1 : 0;
 	}
@@ -196,10 +192,6 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 
 	/** Assigns pre-order indices in saved program order for execution and editor diagnostics. */
 	public Map<Block, Integer> indexBlocks() {
-		return indexBlocks(commands);
-	}
-
-	static Map<Block, Integer> indexBlocks(List<Block> commands) {
 		Map<Block, Integer> indices = new IdentityHashMap<>();
 		int next = 0;
 		for (Block command : commands)

@@ -57,8 +57,7 @@ final class ScratchCanvas {
 	private static final int MIN_LITERAL_WIDTH = 17;
 	private static final int MAX_LITERAL_WIDTH = 180;
 	private static final int DROPDOWN_ARROW_WIDTH = 9;
-	// Numbered markers refer to program inputs. Bare pipes support older resource packs.
-	private static final Pattern HEADER_MARKER = Pattern.compile("\\{([0-9]+|mode)\\}|\\|");
+	private static final Pattern HEADER_MARKER = Pattern.compile("\\{([0-9]+|mode)\\}");
 	private static final String ITEM_LIST_MARKER = "{item_list}";
 	private static final int MODE_FIELD = -1;
 	private static final int BOOLEAN_TEXT_PADDING = 6;
@@ -1398,7 +1397,7 @@ final class ScratchCanvas {
 					fieldIndex = MODE_FIELD;
 				} else {
 					try {
-						fieldIndex = token == null ? inputs : Integer.parseInt(token) - 1;
+						fieldIndex = Integer.parseInt(token) - 1;
 					} catch (NumberFormatException invalid) {
 						return null;
 					}
