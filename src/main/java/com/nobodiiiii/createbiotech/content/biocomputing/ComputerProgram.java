@@ -20,7 +20,6 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 
 	static final int FORMAT_VERSION = 7;
 
-	public static final int BLOCKS_PER_COMPUTER = 128;
 	// Storage and packet readers accept a full workspace independently of the current network.
 	public static final int MAX_BLOCKS = 8192;
 	public static final int MAX_TREE_NODES = 65536 + 1; // Room for the previously implicit startup hat.
@@ -33,10 +32,6 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 
 	static boolean canRead(int version) {
 		return version == FORMAT_VERSION || version == 6 || version == 4;
-	}
-
-	public static int blockLimit(int capacityUnits) {
-		return Math.clamp((long) capacityUnits * BLOCKS_PER_COMPUTER, BLOCKS_PER_COMPUTER, MAX_BLOCKS);
 	}
 
 	public record CanvasPosition(int x, int y) {}

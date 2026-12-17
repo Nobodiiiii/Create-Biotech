@@ -47,7 +47,7 @@ final class ComputerWireless {
 		// Every write replaces this channel's hold, even if it repeats the same strength.
 		if (power == 0)
 			return radio.setOutput(0, 0);
-		radio.holdUntil = now + (pulseTicks > 0 ? pulseTicks : ComputerIO.MIN_OUTPUT_TICKS);
+		radio.holdUntil = now + (pulseTicks > 0 ? pulseTicks : ComputerConfig.outputHoldTicks());
 		return radio.setOutput(power, pulseTicks > 0 ? radio.holdUntil : 0);
 	}
 

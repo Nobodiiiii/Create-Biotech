@@ -33,7 +33,7 @@ public final class ComputerDisplayTarget extends DisplayTarget {
 	@Override
 	public DisplayTargetStats provideStats(DisplayLinkContext context) {
 		ComputerBlockEntity computer = resolveComputer(context.level(), context.getTargetPos());
-		int ports = computer == null ? ComputerIO.INPUT_PORTS : computer.inputPortCount();
+		int ports = computer == null ? ComputerConfig.capacity(false).inputPorts() : computer.inputPortCount();
 		return new DisplayTargetStats(ports, ComputerRuntime.MAX_VALUE_LENGTH, this);
 	}
 

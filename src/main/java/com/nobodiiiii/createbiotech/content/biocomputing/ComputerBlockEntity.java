@@ -65,7 +65,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 	private static final String KEY_FINISH_AT = "FinishAt";
 	private static final String KEY_RUNNING_PROGRAM = "RunningProgram";
 	private static final String KEY_COMPUTERS = "ComputerCount";
-	private static final String KEY_CAPACITY = "CapacityUnits";
+	private static final String KEY_NETWORK_INPUTS = "NetworkInputs";
+	private static final String KEY_NETWORK_OUTPUTS = "NetworkOutputs";
 	private static final String KEY_MERGE_ENABLED = "MergeEnabled";
 	private static final String KEY_RUNNING = "Running";
 	private static final String KEY_RUN_SEQUENCE = "RunSequence";
@@ -90,8 +91,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 	@Nullable
 	private ComputerProgram restartProgram;
 	final ComputerRuntime runtime = new ComputerRuntime();
-	final int capacityUnits;
-	final int slotCount;
+	final ComputerCapacity capacity;
 	final ComputerWireless wireless;
 	final ComputerLogistics logistics;
 	@Nullable
@@ -120,7 +120,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 	private boolean leverTap;
 	final ComputerChannelNames.Bank wirelessNames;
 	final ComputerChannelNames.Bank stockNames;
-	private int networkCapacity;
+	private int networkInputs;
+	private int networkOutputs;
 	@Nullable private ComputerNetwork network;
 	private boolean mergeEnabled;
 	private int computerCount = 1;
@@ -129,14 +130,14 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 
 	public ComputerBlockEntity(BlockPos pos, BlockState state) {
 		super(CBBlockEntityTypes.COMPUTER.get(), pos, state);
-		capacityUnits = isCreative() ? ComputerIO.CREATIVE_UNITS : 1;
-		networkCapacity = capacityUnits;
-		slotCount = capacityUnits * ComputerIO.SLOTS_PER_UNIT;
-		inputPorts = new ArrayList<>(Collections.nCopies(slotCount, ComputerInputPort.EMPTY));
-		wireless = new ComputerWireless(this, slotCount);
-		logistics = new ComputerLogistics(slotCount);
-		wirelessNames = new ComputerChannelNames.Bank(slotCount, this::markIoChanged);
-		stockNames = new ComputerChannelNames.Bank(slotCount, this::markIoChanged);
+		capacity = ComputerConfig.capacity(isCreative());
+		networkInputs = capacity.inputPorts();
+		networkOutputs = capacity.outputLines();
+		inputPorts = new ArrayList<>(Collections.nCopies(capacity.inputPorts(), ComputerInputPort.EMPTY));
+		wireless = new ComputerWireless(this, capacity.wirelessChannels());
+		logistics = new ComputerLogistics(capacity.stockNetworkSlots());
+		wirelessNames = new ComputerChannelNames.Bank(capacity.wirelessChannels(), this::markIoChanged);
+		stockNames = new ComputerChannelNames.Bank(capacity.stockNetworkSlots(), this::markIoChanged);
 	}
 
 	ComputerProgram program() { return program; }
@@ -182,8 +183,10 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 	boolean attachNetwork(ComputerNetwork network, int index) {
 		this.network = network;
 		networkIndex = index;
-		if (computerCount != network.computerCount() || networkCapacity != network.capacityUnits()) {
-			networkCapacity = network.capacityUnits();
+		ComputerCapacity total = network.capacity();
+		if (computerCount != network.computerCount() || networkInputs != total.inputPorts() || networkOutputs != total.outputLines()) {
+			networkInputs = total.inputPorts();
+			networkOutputs = total.outputLines();
 			computerCount = network.computerCount();
 			sendData();
 			return true;
@@ -193,11 +196,11 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 
 	int networkIndex() { return networkIndex; }
 	int inputPortCount() {
-		return (level != null && level.isClientSide ? networkCapacity : network().capacityUnits()) * ComputerIO.INPUT_PORTS;
+		return level != null && level.isClientSide ? networkInputs : network().capacity().inputPorts();
 	}
 
 	public int outputLineCount() {
-		return (level != null && level.isClientSide ? networkCapacity : network().capacityUnits()) * ComputerIO.OUTPUT_LINES;
+		return level != null && level.isClientSide ? networkOutputs : network().capacity().outputLines();
 	}
 
 	public List<Component> outputLinesSnapshot() {
@@ -311,7 +314,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 		static final OutputLine EMPTY = new OutputLine(CommonComponents.EMPTY, 0);
 
 		static OutputLine written(Component text, long now) {
-			return text.equals(CommonComponents.EMPTY) ? EMPTY : new OutputLine(text, now + ComputerIO.MIN_OUTPUT_TICKS);
+			return text.equals(CommonComponents.EMPTY) ? EMPTY : new OutputLine(text, now + ComputerConfig.outputHoldTicks());
 		}
 	}
 
@@ -323,7 +326,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 	}
 
 	boolean setOutputLine(int lineIndex, Component text) {
-		if (showingOutputError || lineIndex < 0 || lineIndex >= slotCount)
+		if (showingOutputError || lineIndex < 0 || lineIndex >= capacity.outputLines())
 			return false;
 		boolean added = lineIndex >= outputLines.size();
 		while (outputLines.size() <= lineIndex)
@@ -337,7 +340,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 	}
 
 	OutputLine scrollOutput(OutputLine line) {
-		while (outputLines.size() < slotCount)
+		while (outputLines.size() < capacity.outputLines())
 			outputLines.add(OutputLine.EMPTY);
 		OutputLine displaced = outputLines.removeFirst();
 		outputLines.add(line);
@@ -692,7 +695,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 	private void fillErrorOutput() {
 		showingOutputError = true;
 		outputLines.clear();
-		outputLines.addAll(Collections.nCopies(slotCount,
+		outputLines.addAll(Collections.nCopies(capacity.outputLines(),
 			new OutputLine(Component.translatable("create_biotech.biocomputing.scratch.output_error"), 0)));
 	}
 
@@ -736,7 +739,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 		if (saved.isEmpty())
 			return List.of();
 		List<OutputLine> lines = new ArrayList<>();
-		for (int i = 0; i < Math.min(saved.size(), slotCount); i++)
+		for (int i = 0; i < Math.min(saved.size(), capacity.outputLines()); i++)
 			lines.add(new OutputLine(readOutputComponent(saved.getString(i), registries), 0));
 		return lines;
 	}
@@ -755,7 +758,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 		tag.putBoolean(KEY_RUNNING, networkRunning);
 		tag.putInt(KEY_RUN_SEQUENCE, runSequence);
 		tag.putInt(KEY_COMPUTERS, computerCount);
-		tag.putInt(KEY_CAPACITY, networkCapacity);
+		tag.putInt(KEY_NETWORK_INPUTS, networkInputs);
+		tag.putInt(KEY_NETWORK_OUTPUTS, networkOutputs);
 		tag.putBoolean(KEY_LEVER_RESULT, leverResult);
 		tag.putBoolean(KEY_OUTPUT_ERROR, showingOutputError);
 		tag.putByte(KEY_WIRELESS_LIGHTS, wirelessLights);
@@ -775,7 +779,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 	public void readClient(CompoundTag tag, HolderLookup.Provider registries) {
 		LeverLight previousLight = leverLight();
 		computerCount = Math.max(1, tag.getInt(KEY_COMPUTERS));
-		networkCapacity = Math.max(capacityUnits, tag.getInt(KEY_CAPACITY));
+		networkInputs = tag.contains(KEY_NETWORK_INPUTS) ? tag.getInt(KEY_NETWORK_INPUTS) : capacity.inputPorts();
+		networkOutputs = tag.contains(KEY_NETWORK_OUTPUTS) ? tag.getInt(KEY_NETWORK_OUTPUTS) : capacity.outputLines();
 		receiveRunState(tag.getBoolean(KEY_RUNNING), tag.getInt(KEY_RUN_SEQUENCE));
 		leverResult = tag.getBoolean(KEY_LEVER_RESULT);
 		showingOutputError = tag.getBoolean(KEY_OUTPUT_ERROR);

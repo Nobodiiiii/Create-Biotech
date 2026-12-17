@@ -1,27 +1,33 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
-/** Contiguous ports in physical member order. A creative member owns 64 pages, but counts as one physical machine. */
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.ToIntFunction;
+
+/** Prefix offsets for one kind of I/O in physical member order. All configured widths are positive. */
 final class ComputerSlotLayout {
 	private final int[] starts;
-	private final int[] membersByPage;
+	private final int size;
 
-	ComputerSlotLayout(int[] units) {
-		starts = new int[units.length];
-		int pages = 0;
-		for (int i = 0; i < units.length; i++) {
-			starts[i] = pages * ComputerIO.SLOTS_PER_UNIT;
-			pages += units[i];
+	ComputerSlotLayout(List<ComputerCapacity> capacities, ToIntFunction<ComputerCapacity> width) {
+		starts = new int[capacities.size()];
+		int next = 0;
+		for (int i = 0; i < capacities.size(); i++) {
+			starts[i] = next;
+			next += width.applyAsInt(capacities.get(i));
 		}
-		membersByPage = new int[pages];
-		int page = 0;
-		for (int i = 0; i < units.length; i++)
-			for (int j = 0; j < units[i]; j++)
-				membersByPage[page++] = i;
+		size = next;
 	}
 
-	int units() { return membersByPage.length; }
-	int size() { return units() * ComputerIO.SLOTS_PER_UNIT; }
+	int size() { return size; }
 	int start(int member) { return starts[member]; }
-	int member(int slot) { return membersByPage[slot / ComputerIO.SLOTS_PER_UNIT]; }
+
+	int member(int slot) {
+		if (starts.length == 1)
+			return 0;
+		int match = Arrays.binarySearch(starts, slot);
+		return match >= 0 ? match : -match - 2;
+	}
+
 	int local(int slot) { return slot - starts[member(slot)]; }
 }

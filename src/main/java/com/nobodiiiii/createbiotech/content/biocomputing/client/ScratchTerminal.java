@@ -14,7 +14,6 @@ import java.util.function.DoubleConsumer;
 import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalog;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerItemReference;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLibrary;
@@ -248,7 +247,7 @@ final class ScratchTerminal {
 		ProgramState programs = state.programs();
 		List<Component> lines = state.snapshot().output();
 		boolean liveOutput = state.snapshot().liveOutput();
-		int maxLines = programs.capacityUnits() * ComputerIO.OUTPUT_LINES;
+		int maxLines = programs.capacity().outputLines();
 		Rect fullArea = new Rect(body.x() + 2, top, body.width() - 4, Math.max(1, body.bottom() - top - 2));
 		int headerRight = fullArea.right() - 1;
 		Rect headerRect = drawSectionHeader(graphics, font, fullArea, top, headerRight,
@@ -553,9 +552,9 @@ final class ScratchTerminal {
 		Rect view = new Rect(body.x() + 2, body.y() + 2, body.width() - 4, Math.max(1, body.height() - 4));
 		Snapshot snapshot = state.snapshot();
 		ProgramState programs = state.programs();
-		int maxPorts = programs.capacityUnits() * ComputerIO.INPUT_PORTS;
-		int maxChannels = programs.capacityUnits() * ComputerIO.WIRELESS_CHANNELS;
-		int maxStock = programs.capacityUnits() * ComputerIO.STOCK_NETWORK_SLOTS;
+		int maxPorts = programs.capacity().inputPorts();
+		int maxChannels = programs.capacity().wirelessChannels();
+		int maxStock = programs.capacity().stockNetworkSlots();
 
 		List<Integer> boundChannels = new ArrayList<>();
 		for (int i = 0; i < snapshot.channels().size() && i < snapshot.wirelessNames().size(); i++)
@@ -994,10 +993,10 @@ final class ScratchTerminal {
 		y += ROW_HEIGHT;
 
 		// Row 3: Port / output / link slot capacity
-		int portCap = programs.capacityUnits() * ComputerIO.INPUT_PORTS;
-		int outputCap = programs.capacityUnits() * ComputerIO.OUTPUT_LINES;
-		int channelCap = programs.capacityUnits() * ComputerIO.WIRELESS_CHANNELS;
-		int stockCap = programs.capacityUnits() * ComputerIO.STOCK_NETWORK_SLOTS;
+		int portCap = programs.capacity().inputPorts();
+		int outputCap = programs.capacity().outputLines();
+		int channelCap = programs.capacity().wirelessChannels();
+		int stockCap = programs.capacity().stockNetworkSlots();
 		int totalCap = portCap + outputCap + channelCap + stockCap;
 		drawKeyValueRow(graphics, font, view, y, contentRight, DIVIDER,
 			text("terminal.info.io_limit"), TEXT_LABEL,

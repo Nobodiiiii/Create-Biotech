@@ -5,10 +5,10 @@ import java.lang.management.ThreadMXBean;
 
 /** One allowance per network and game tick, including starts from different members. */
 final class ComputerExecutionBudget implements AutoCloseable {
-	private static final long LIMIT_NANOS = 40_000_000L;
 	private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
 
 	private long lastTick = Long.MIN_VALUE;
+	private long limitNanos;
 	private long elapsedNanos;
 	private long cpuNanos;
 	private long started;
@@ -18,6 +18,7 @@ final class ComputerExecutionBudget implements AutoCloseable {
 	ComputerExecutionBudget begin(long tick) {
 		if (lastTick != tick) {
 			lastTick = tick;
+			limitNanos = ComputerConfig.executionBudgetNanos();
 			elapsedNanos = 0;
 			cpuNanos = 0;
 		}
@@ -45,7 +46,7 @@ final class ComputerExecutionBudget implements AutoCloseable {
 	private long remaining() {
 		// Some JVMs report CPU time in coarse increments. Cap it by elapsed time across
 		// the whole tick so short calls still add up and a clock jump cannot stop a quick script.
-		return LIMIT_NANOS - Math.min(elapsedNanos, cpuNanos);
+		return limitNanos - Math.min(elapsedNanos, cpuNanos);
 	}
 
 	private void charge() {

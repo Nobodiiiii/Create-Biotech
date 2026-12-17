@@ -14,16 +14,7 @@ import net.minecraft.network.chat.Component;
 
 /** Connects the interpreter to Create's Redstone Links, Display Links and Stock Links. */
 public interface ComputerIO {
-	// Every capacity unit contributes the same number of slots to each I/O bank.
-	int SLOTS_PER_UNIT = 4;
-	int CREATIVE_UNITS = 64;
-	int STOCK_NETWORK_SLOTS = SLOTS_PER_UNIT;
-	int INPUT_PORTS = SLOTS_PER_UNIT;
-	int OUTPUT_LINES = SLOTS_PER_UNIT;
-	int WIRELESS_CHANNELS = SLOTS_PER_UNIT;
-	int MIN_OUTPUT_TICKS = 20;
-
-	int capacityUnits();
+	ComputerCapacity capacity();
 
 	ComputerExecutionBudget executionBudget();
 

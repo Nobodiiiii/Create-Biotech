@@ -1227,7 +1227,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			statusColor = 0xffff8983;
 			banner = new ScratchTerminal.Banner(statusFull, true, canLocate);
 		} else if (snapshot.diagnostic() != null) {
-			Component diag = snapshot.diagnostic().message(programs.capacityUnits());
+			Component diag = snapshot.diagnostic().message(programs.capacity());
 			statusShort = text("output_error");
 			statusFull = text("status." + snapshot.status().name().toLowerCase(Locale.ROOT)).append(" · ").append(diag);
 			statusColor = 0xffff8983;

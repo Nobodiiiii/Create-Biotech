@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.registry;
 
 import com.nobodiiiii.createbiotech.content.surgery.stats.BionicStats;
 import com.nobodiiiii.createbiotech.content.surgery.stats.BionicStatsPacket;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerConfig;
 import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetConfig;
 
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -223,6 +224,7 @@ public class CBConfigs {
 	}
 
 	public static class Server {
+		public final ComputerConfig biocomputing;
 		public final CaptureNetConfig captureNet;
 		public final PoweredCaptureNet poweredCaptureNet;
 		public final Experience experience;
@@ -257,6 +259,7 @@ public class CBConfigs {
 		public final BionicStatsConfig bionicStats;
 
 		Server(ModConfigSpec.Builder builder) {
+			biocomputing = new ComputerConfig(builder);
 			captureNet = new CaptureNetConfig(builder);
 			poweredCaptureNet = new PoweredCaptureNet(builder);
 			experience = new Experience(builder);

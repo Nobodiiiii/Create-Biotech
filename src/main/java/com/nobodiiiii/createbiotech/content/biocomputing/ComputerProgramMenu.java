@@ -111,7 +111,7 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 		ComputerNetwork network = computer.network();
 		return new ProgramState(computer.programRevision(), ComputerCatalog.server().revision(), computer.program(),
 			network.executionProgram(), network.libraries(), network.computerCount(), computer.networkIndex(), network.differentPrograms(),
-			computer.mergeEnabled(), network.units());
+			computer.mergeEnabled(), network.units(), network.capacity());
 	}
 
 	public ProgramState programState() { return programState; }

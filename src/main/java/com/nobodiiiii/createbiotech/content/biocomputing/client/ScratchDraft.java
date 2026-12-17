@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockDefinition;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCapacity;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalog;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
@@ -40,7 +41,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Pl
 final class ScratchDraft {
 	private static final int MAX_HISTORY = 24;
 
-	private int blockLimit = ComputerProgram.BLOCKS_PER_COMPUTER;
+	private int blockLimit = ComputerCapacity.DEFAULT.stepBlocks();
 	private long countRevision = -1;
 	private int cachedCount;
 	private int cachedNodes;

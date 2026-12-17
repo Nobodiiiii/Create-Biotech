@@ -63,25 +63,19 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 
 	public record ProgramState(long revision, long catalogRevision, ComputerProgram saved,
 		@Nullable ComputerProgram execution, ComputerLibrary.LibrarySet libraries, int computers, int index,
-		boolean differentPrograms, boolean mergeEnabled, List<UnitInfo> units) {
+		boolean differentPrograms, boolean mergeEnabled, List<UnitInfo> units, ComputerCapacity capacity) {
 		public ProgramState {
 			units = List.copyOf(units);
 		}
 
-		public int capacityUnits() {
-			int capacity = computers;
-			for (UnitInfo unit : units)
-				if (unit.creative())
-					capacity += ComputerIO.CREATIVE_UNITS - 1;
-			return capacity;
-		}
-
-		public int blockLimit() { return ComputerProgram.blockLimit(capacityUnits()); }
+		public int blockLimit() { return capacity.stepBlocks(); }
 
 		ProgramState(RegistryFriendlyByteBuf buffer) {
 			this(buffer.readVarLong(), buffer.readVarLong(), ComputerProgramWire.read(buffer, ComputerCatalog.client()),
 				buffer.readBoolean() ? ComputerProgramWire.read(buffer, ComputerCatalog.client()) : null, readLibraries(buffer),
-				buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean(), buffer.readBoolean(), readUnits(buffer));
+				buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean(), buffer.readBoolean(), readUnits(buffer),
+				new ComputerCapacity(ComputerProgramWire.readCount(buffer, ComputerProgram.MAX_BLOCKS),
+					buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt()));
 		}
 
 		private static List<UnitInfo> readUnits(RegistryFriendlyByteBuf buffer) {
@@ -105,7 +99,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 
 		ProgramState rebind(ComputerCatalog catalog) {
 			return new ProgramState(revision, catalogRevision, saved.rebind(catalog),
-				execution == null ? null : execution.rebind(catalog), libraries, computers, index, differentPrograms, mergeEnabled, units);
+				execution == null ? null : execution.rebind(catalog), libraries, computers, index, differentPrograms, mergeEnabled, units, capacity);
 		}
 
 		void write(RegistryFriendlyByteBuf buffer) {
@@ -130,6 +124,11 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				buffer.writeBoolean(unit.creative());
 				buffer.writeUtf(unit.profession(), ComputerBlockDefinition.MAX_ID);
 			}
+			buffer.writeVarInt(capacity.stepBlocks());
+			buffer.writeVarInt(capacity.inputPorts());
+			buffer.writeVarInt(capacity.outputLines());
+			buffer.writeVarInt(capacity.wirelessChannels());
+			buffer.writeVarInt(capacity.stockNetworkSlots());
 		}
 	}
 
@@ -166,7 +165,6 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				buffer.writeVarInt(diagnostic.blockIndex());
 			}
 
-			buffer.writeVarInt(snapshot.channels().size() / ComputerIO.WIRELESS_CHANNELS);
 			buffer.writeBoolean(snapshot.liveOutput());
 			buffer.writeVarInt(snapshot.output().size());
 			for (Component line : snapshot.output())
@@ -187,6 +185,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				}
 			}
 
+			buffer.writeVarInt(snapshot.channels().size());
 			for (ChannelState channel : snapshot.channels()) {
 				buffer.writeUtf(channel.first(), ComputerRuntime.MAX_VALUE_LENGTH);
 				buffer.writeUtf(channel.second(), ComputerRuntime.MAX_VALUE_LENGTH);
@@ -195,6 +194,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			}
 			for (String name : snapshot.wirelessNames())
 				buffer.writeUtf(name, ComputerRuntime.MAX_VALUE_LENGTH);
+			buffer.writeVarInt(snapshot.stockNames().size());
 			for (String name : snapshot.stockNames())
 				buffer.writeUtf(name, ComputerRuntime.MAX_VALUE_LENGTH);
 			for (StockStatus stockStatus : snapshot.stockStatuses())
@@ -224,10 +224,9 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				? new Diagnostic(buffer.readEnum(Problem.class), Math.clamp(buffer.readVarInt(), -1, ComputerProgram.MAX_TREE_NODES - 1))
 				: null;
 
-			// Even unbound channels require two string lengths and two signal bytes on the wire.
-			int capacityUnits = ComputerProgramWire.readCount(buffer, buffer.readableBytes() / (ComputerIO.WIRELESS_CHANNELS * 4));
+			// Read each bank independently. A status packet can precede a menu update after a group changes.
 			boolean liveOutput = buffer.readBoolean();
-			int lineCount = ComputerProgramWire.readCount(buffer, capacityUnits * ComputerIO.OUTPUT_LINES);
+			int lineCount = ComputerProgramWire.readCount(buffer, buffer.readableBytes());
 			List<Component> lines = new ArrayList<>(lineCount);
 			for (int i = 0; i < lineCount; i++)
 				lines.add(ComponentSerialization.STREAM_CODEC.decode(buffer));
@@ -249,7 +248,8 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				variables.add(new Variable(name, kind, value, itemRef, entries));
 			}
 
-			int channelCount = capacityUnits * ComputerIO.WIRELESS_CHANNELS;
+			// Even an empty channel has three string lengths and two power bytes.
+			int channelCount = ComputerProgramWire.readCount(buffer, buffer.readableBytes() / 5);
 			List<ChannelState> channels = new ArrayList<>(channelCount);
 			for (int i = 0; i < channelCount; i++)
 				channels.add(new ChannelState(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH),
@@ -258,7 +258,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			List<String> wirelessNames = new ArrayList<>(channelCount);
 			for (int i = 0; i < channelCount; i++)
 				wirelessNames.add(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH));
-			int stockCount = capacityUnits * ComputerIO.STOCK_NETWORK_SLOTS;
+			int stockCount = ComputerProgramWire.readCount(buffer, buffer.readableBytes() / 2);
 			List<String> stockNames = new ArrayList<>(stockCount);
 			for (int i = 0; i < stockCount; i++)
 				stockNames.add(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH));
@@ -266,10 +266,10 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			for (int i = 0; i < stockCount; i++)
 				stockStatuses.add(buffer.readEnum(StockStatus.class));
 
-			int portCount = ComputerProgramWire.readCount(buffer, capacityUnits * ComputerIO.INPUT_PORTS);
+			int portCount = ComputerProgramWire.readCount(buffer, buffer.readableBytes() / 11);
 			List<InputPortInfo> ports = new ArrayList<>(portCount);
 			for (int i = 0; i < portCount; i++) {
-				int number = 1 + ComputerProgramWire.readCount(buffer, capacityUnits * ComputerIO.INPUT_PORTS - 1);
+				int number = 1 + ComputerProgramWire.readCount(buffer, Integer.MAX_VALUE - 1);
 				BlockPos source = buffer.readBlockPos();
 				Component sourceName = ComponentSerialization.STREAM_CODEC.decode(buffer);
 				int rowCount = ComputerProgramWire.readCount(buffer, ComputerRuntime.MAX_ENTRIES);

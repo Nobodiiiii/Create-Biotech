@@ -66,11 +66,12 @@ public final class ComputerDisplaySource extends DisplaySource {
 	@OnlyIn(Dist.CLIENT)
 	public void initConfigurationWidgets(DisplayLinkContext context, ModularGuiLineBuilder builder, boolean isFirstLine) {
 		ComputerBlockEntity computer = resolveComputer(context.level(), context.getSourcePos());
-		int totalLines = computer == null ? ComputerIO.OUTPUT_LINES : Math.max(ComputerIO.OUTPUT_LINES, computer.outputLineCount());
+		int pageSize = ComputerConfig.capacity(false).outputLines();
+		int totalLines = computer == null ? pageSize : computer.outputLineCount();
 		if (isFirstLine) {
 			builder.addScrollInput(0, 137, (si, l) -> si
 					.withRange(0, totalLines)
-					.withShiftStep(ComputerIO.OUTPUT_LINES)
+					.withShiftStep(pageSize)
 					.inverted()
 					.titled(Component.translatable("create_biotech.display_source.computer_output.start_line"))
 					.format(i -> Component.translatable("create_biotech.display_source.computer_output.from_line", i + 1)),
@@ -78,7 +79,7 @@ public final class ComputerDisplaySource extends DisplaySource {
 		} else {
 			builder.addScrollInput(0, 137, (si, l) -> si
 					.withRange(0, totalLines + 1)
-					.withShiftStep(ComputerIO.OUTPUT_LINES)
+					.withShiftStep(pageSize)
 					.inverted()
 					.titled(Component.translatable("create_biotech.display_source.computer_output.end_line"))
 					.format(i -> i == 0

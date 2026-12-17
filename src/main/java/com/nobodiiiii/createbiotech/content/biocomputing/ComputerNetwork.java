@@ -37,7 +37,11 @@ import net.minecraft.world.level.Level;
 /** One interpreter over the hardware of a loaded horizontal component. Only the machines persist data. */
 final class ComputerNetwork implements ComputerIO {
 	private final List<ComputerBlockEntity> members;
-	private final ComputerSlotLayout slots;
+	private final ComputerCapacity capacity;
+	private final ComputerSlotLayout inputs;
+	private final ComputerSlotLayout outputs;
+	private final ComputerSlotLayout radios;
+	private final ComputerSlotLayout stocks;
 	private final ComputerExecutionBudget executionBudget = new ComputerExecutionBudget();
 	private final ComputerChannelNames wirelessNames;
 	private final ComputerChannelNames stockNames;
@@ -51,9 +55,15 @@ final class ComputerNetwork implements ComputerIO {
 
 	private ComputerNetwork(List<ComputerBlockEntity> members) {
 		this.members = members;
-		slots = new ComputerSlotLayout(members.stream().mapToInt(member -> member.capacityUnits).toArray());
-		wirelessNames = new ComputerChannelNames(slots, members.stream().map(member -> member.wirelessNames).toList());
-		stockNames = new ComputerChannelNames(slots, members.stream().map(member -> member.stockNames).toList());
+		List<ComputerCapacity> capacities = members.stream().map(member -> member.capacity).toList();
+		inputs = new ComputerSlotLayout(capacities, ComputerCapacity::inputPorts);
+		outputs = new ComputerSlotLayout(capacities, ComputerCapacity::outputLines);
+		radios = new ComputerSlotLayout(capacities, ComputerCapacity::wirelessChannels);
+		stocks = new ComputerSlotLayout(capacities, ComputerCapacity::stockNetworkSlots);
+		int steps = (int) Math.min(ComputerProgram.MAX_BLOCKS, capacities.stream().mapToLong(ComputerCapacity::stepBlocks).sum());
+		capacity = new ComputerCapacity(steps, inputs.size(), outputs.size(), radios.size(), stocks.size());
+		wirelessNames = new ComputerChannelNames(radios, members.stream().map(member -> member.wirelessNames).toList());
+		stockNames = new ComputerChannelNames(stocks, members.stream().map(member -> member.stockNames).toList());
 		host = members.getFirst();
 	}
 
@@ -144,7 +154,7 @@ final class ComputerNetwork implements ComputerIO {
 		for (int i = 0; i < members.size(); i++) {
 			int rows = members.get(i).outputLines.size();
 			if (rows > 0)
-				outputSize = slots.start(i) + rows;
+				outputSize = outputs.start(i) + rows;
 		}
 		if (countChanged)
 			updateDisplay();
@@ -168,7 +178,7 @@ final class ComputerNetwork implements ComputerIO {
 	}
 
 	LibrarySet libraries() { return libraries; }
-	int blockLimit() { return ComputerProgram.blockLimit(capacityUnits()); }
+	int blockLimit() { return capacity.stepBlocks(); }
 	boolean running() { return host.hasExecution(); }
 	@Nullable ComputerProgram executionProgram() { return host.executionProgram(); }
 
@@ -335,7 +345,7 @@ final class ComputerNetwork implements ComputerIO {
 		for (int i = 0; i < members.size(); i++) {
 			List<OutputLine> lines = members.get(i).outputLines;
 			for (int row = 0; row < lines.size(); row++)
-				if (slots.start(i) + row != excludedLine && !CommonComponents.EMPTY.equals(lines.get(row).text()))
+				if (outputs.start(i) + row != excludedLine && !CommonComponents.EMPTY.equals(lines.get(row).text()))
 					return true;
 		}
 		return false;
@@ -355,8 +365,8 @@ final class ComputerNetwork implements ComputerIO {
 	}
 
 	private void rememberBeforeBlanking(int index) {
-		List<OutputLine> lines = owner(index).outputLines;
-		int row = slots.local(index);
+		List<OutputLine> lines = owner(outputs, index).outputLines;
+		int row = outputs.local(index);
 		if (row < lines.size() && !CommonComponents.EMPTY.equals(lines.get(row).text()) && !hasOutputTextExcept(index))
 			rememberOutput();
 	}
@@ -371,7 +381,7 @@ final class ComputerNetwork implements ComputerIO {
 			ComputerBlockEntity member = members.get(i);
 			List<OutputLine> lines = previous ? member.lastOutputLines() : member.outputLines;
 			if (!lines.isEmpty()) {
-				while (output.size() < slots.start(i))
+				while (output.size() < outputs.start(i))
 					output.add(CommonComponents.EMPTY);
 				for (OutputLine line : lines)
 					output.add(line.text());
@@ -395,11 +405,11 @@ final class ComputerNetwork implements ComputerIO {
 						? level.getBlockState(port.source()).getBlock().getName()
 						: Component.empty();
 					List<String> portLines = port.lines().entries().stream().map(ComputerValue::asText).toList();
-					ports.add(new InputPortInfo(slots.start(i) + slot + 1, port.source(), sourceName, portLines));
+					ports.add(new InputPortInfo(inputs.start(i) + slot + 1, port.source(), sourceName, portLines));
 				}
 			}
 			channels.addAll(member.wireless.snapshot());
-			for (int slot = 0; slot < member.slotCount; slot++)
+			for (int slot = 0; slot < member.capacity.stockNetworkSlots(); slot++)
 				stockStatuses.add(member.logistics.status(slot, running));
 		}
 		boolean liveOutput = hasOutputText();
@@ -408,31 +418,31 @@ final class ComputerNetwork implements ComputerIO {
 	}
 
 	int computerCount() { return members.size(); }
-	@Override public int capacityUnits() { return slots.units(); }
+	@Override public ComputerCapacity capacity() { return capacity; }
 	@Override public ComputerExecutionBudget executionBudget() { return executionBudget; }
 	@Override public ComputerChannelNames wirelessNames() { return wirelessNames; }
 	@Override public ComputerChannelNames stockNames() { return stockNames; }
 
 	void receiveInputPort(int index, ComputerInputPort incoming) {
-		if (index < 0 || index >= slots.size())
+		if (index < 0 || index >= inputs.size())
 			return;
-		ComputerBlockEntity member = owner(index);
-		if (member.receiveInputPort(slots.local(index), incoming))
+		ComputerBlockEntity member = owner(inputs, index);
+		if (member.receiveInputPort(inputs.local(index), incoming))
 			host.runtime.inputPortChanged(index);
 	}
 
 	@Override
 	public ListValue readInputPort(int index) {
-		return owner(index).inputPorts.get(slots.local(index)).lines();
+		return owner(inputs, index).inputPorts.get(inputs.local(index)).lines();
 	}
 
 	@Override
 	public void setOutputLine(int index, Component text) {
-		if (host.showingOutputError() || index < 0 || index >= slots.size())
+		if (host.showingOutputError() || index < 0 || index >= outputs.size())
 			return;
 		if (CommonComponents.EMPTY.equals(text))
 			rememberBeforeBlanking(index);
-		boolean changed = owner(index).setOutputLine(slots.local(index), text);
+		boolean changed = owner(outputs, index).setOutputLine(outputs.local(index), text);
 		outputSize = Math.max(outputSize, index + 1);
 		if (changed)
 			updateDisplay();
@@ -442,7 +452,7 @@ final class ComputerNetwork implements ComputerIO {
 	public void appendOutput(Component text) {
 		if (host.showingOutputError())
 			return;
-		if (outputSize < slots.size()) {
+		if (outputSize < outputs.size()) {
 			setOutputLine(outputSize, text);
 			return;
 		}
@@ -482,7 +492,7 @@ final class ComputerNetwork implements ComputerIO {
 	public void showError() {
 		for (ComputerBlockEntity member : members)
 			member.showError();
-		outputSize = slots.size();
+		outputSize = outputs.size();
 	}
 
 	@Override
@@ -491,56 +501,56 @@ final class ComputerNetwork implements ComputerIO {
 			member.requestDisplayUpdate();
 	}
 
-	private ComputerBlockEntity owner(int slot) { return members.get(slots.member(slot)); }
+	private ComputerBlockEntity owner(ComputerSlotLayout layout, int slot) { return members.get(layout.member(slot)); }
 
 	@Override
 	public int readRedstone(int slot) {
-		return owner(slot).wireless.read(slots.local(slot));
+		return owner(radios, slot).wireless.read(radios.local(slot));
 	}
 
 	@Override
 	public void writeRedstone(int slot, int power, int pulseTicks) {
-		ComputerBlockEntity member = owner(slot);
-		if (member.wireless.write(slots.local(slot), power, pulseTicks, gameTick()))
+		ComputerBlockEntity member = owner(radios, slot);
+		if (member.wireless.write(radios.local(slot), power, pulseTicks, gameTick()))
 			member.markIoChanged();
 	}
 
 	@Override
 	public void tuneRedstone(int slot, FrequencyPair frequency) {
-		ComputerBlockEntity member = owner(slot);
-		if (member.wireless.tune(slots.local(slot), frequency))
+		ComputerBlockEntity member = owner(radios, slot);
+		if (member.wireless.tune(radios.local(slot), frequency))
 			member.markIoChanged();
 	}
 
 	@Override
 	public boolean matchesWirelessFrequency(int slot, FrequencyPair frequency) {
-		return owner(slot).wireless.matches(slots.local(slot), frequency);
+		return owner(radios, slot).wireless.matches(radios.local(slot), frequency);
 	}
 
 	@Override
 	public boolean setStockFrequency(int slot, @Nullable UUID network) {
-		ComputerBlockEntity member = owner(slot);
-		return libraries.includesLogistics() && member.logistics.bind(slots.local(slot), network, member::markIoChanged);
+		ComputerBlockEntity member = owner(stocks, slot);
+		return libraries.includesLogistics() && member.logistics.bind(stocks.local(slot), network, member::markIoChanged);
 	}
 
 	@Override
 	public long stockCount(int slot, List<String> filters) {
-		return libraries.includesLogistics() ? owner(slot).logistics.count(slots.local(slot), filters) : 0;
+		return libraries.includesLogistics() ? owner(stocks, slot).logistics.count(stocks.local(slot), filters) : 0;
 	}
 
 	@Override
 	public @Nullable Map<String, Long> stockDetails(int slot, List<String> items) {
-		return libraries.includesLogistics() ? owner(slot).logistics.details(slots.local(slot), items) : null;
+		return libraries.includesLogistics() ? owner(stocks, slot).logistics.details(stocks.local(slot), items) : null;
 	}
 
 	@Override
 	public long stockTotal(int slot) {
-		return libraries.includesLogistics() ? owner(slot).logistics.total(slots.local(slot)) : 0;
+		return libraries.includesLogistics() ? owner(stocks, slot).logistics.total(stocks.local(slot)) : 0;
 	}
 
 	@Override
 	public int stockTypes(int slot) {
-		return libraries.includesLogistics() ? owner(slot).logistics.types(slots.local(slot)) : 0;
+		return libraries.includesLogistics() ? owner(stocks, slot).logistics.types(stocks.local(slot)) : 0;
 	}
 
 	@Override
@@ -550,15 +560,15 @@ final class ComputerNetwork implements ComputerIO {
 
 	@Override
 	public OrderResult orderStock(int slot, String address, List<OrderEntry> items) {
-		ComputerBlockEntity member = owner(slot);
+		ComputerBlockEntity member = owner(stocks, slot);
 		return libraries.includesLogistics()
-			? member.logistics.order(slots.local(slot), address.strip(), items, member::pulseStockRequest)
+			? member.logistics.order(stocks.local(slot), address.strip(), items, member::pulseStockRequest)
 			: OrderResult.NETWORK_UNAVAILABLE;
 	}
 
 	@Override
 	public boolean matchesStockFrequency(int slot, UUID frequency) {
-		return owner(slot).logistics.matches(slots.local(slot), frequency);
+		return owner(stocks, slot).logistics.matches(stocks.local(slot), frequency);
 	}
 
 	@Override
