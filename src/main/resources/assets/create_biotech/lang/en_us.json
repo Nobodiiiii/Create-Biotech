@@ -249,7 +249,7 @@
   "create_biotech.biocomputing.scratch.panel_style.wood": "Recessed Wood",
   "create_biotech.biocomputing.scratch.panel_style.panel_colors": "Panel Colors",
   "create_biotech.biocomputing.scratch.panel_style.brass": "Brass Corners",
-  "create_biotech.biocomputing.scratch.help": "Blocks: drag from the left into the canvas\nCanvas: middle-drag pan, scroll zoom\nSelect: left-drag box, right-click menu\nDrag: Shift skips snap, drag off to delete\nKeys: Ctrl+C/V/Z/Y/S, Delete to remove",
+  "create_biotech.biocomputing.scratch.help": "Blocks: drag from the left into the canvas\nCanvas: middle-drag pan, scroll zoom\nSelect: left-drag box, right-click menu\nDrag: Shift skips snap, drag off to delete\nKeys: Ctrl+C/V/Z/Y/A/S, Delete to remove",
   "create_biotech.biocomputing.scratch.program_root": "Program",
   "create_biotech.biocomputing.scratch.stock_frequency_help": "Drag a tuned Stock Link from Inventory",
   "create_biotech.biocomputing.scratch.stock_clear": "Unbind",

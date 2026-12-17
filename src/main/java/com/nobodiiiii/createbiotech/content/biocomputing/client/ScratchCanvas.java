@@ -15,7 +15,6 @@ import java.util.regex.Pattern;
 import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockDefinition;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalog;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerItemReference;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
@@ -205,17 +204,19 @@ final class ScratchCanvas {
 
 	Layout layout(ScratchDraft draft, int activeCommandIndex, int problemBlockIndex, @Nullable Insertion insertion, @Nullable InlineInput input) {
 		Layout layout = new Layout(draft.blockAt(activeCommandIndex), draft.blockAt(problemBlockIndex), false, false, insertion, input);
-		int startupRight = layout.startup(draft.commands);
-		layout.declarationRoots(draft, startupRight + ROOT_GAP);
+		layout.declarationRoots(draft);
 		for (CanvasStack stack : draft.detachedStacks) {
 			layout.startLayer(draft.layer(stack.tiles()));
-			// Lifting a whole floating stack also lifts its first connection point.
-			if (insertion != null && insertion.hides(stack.tiles(), 0))
-				layout.sourceOutline();
-			else
-				layout.stack(stack.tiles(), null, 1, stack.position().x(), stack.position().y(), ScratchBlockArt.COMMAND_WIDTH);
+			if (insertion != null && insertion.hidesStack(stack.tiles())) {
+				if (insertion.selection == null)
+					layout.sourceOutline();
+				continue;
+			}
+			layout.stack(stack.tiles(), null, 1, stack.position().x(), stack.position().y(), ScratchBlockArt.COMMAND_WIDTH);
 		}
 		for (LooseData data : draft.looseData) {
+			if (insertion != null && insertion.lifts(data.element()))
+				continue;
 			layout.startLayer(draft.layer(data));
 			if (insertion != null && insertion.origin() instanceof LoosePoint source && source.data() == data)
 				layout.sourceOutline();
@@ -254,6 +255,11 @@ final class ScratchCanvas {
 
 	private Preview commandPreview(List<Tile> commands, boolean disabled, boolean palettePreview) {
 		Layout layout = new Layout(null, null, disabled, palettePreview, null, null);
+		// A startup hat connects directly to its steps, without a surrounding branch.
+		if (commands.size() == 1 && commands.getFirst().definition.isStartupHat()) {
+			commands = new ArrayList<>(commands);
+			commands.addAll(commands.getFirst().bodies.getFirst());
+		}
 		int width = 0, height = 0, y = 0;
 		for (Tile tile : commands) {
 			Rect bounds = layout.command(tile, null, 0, y, layout.measure(tile, null));
@@ -266,6 +272,8 @@ final class ScratchCanvas {
 	}
 
 	private static Region commandRegion(ComputerBlockDefinition definition) {
+		if (definition.isStartupHat())
+			return Region.HAT;
 		if (definition.isDeclaration())
 			return definition.bodyCount() > 0 ? Region.HAT_MOUTH : Region.HAT_CAP;
 		return definition.bodyCount() > 0 ? Region.MOUTH : (definition.op() == Op.STOP || definition.op() == Op.BREAK_LOOP) ? Region.CAP : Region.STACK;
@@ -274,7 +282,8 @@ final class ScratchCanvas {
 	private static Region footRegion(ComputerBlockDefinition definition) { return definition.isDeclaration() ? Region.CLOSED_FOOT : Region.FOOT; }
 
 	private static Rect paintedCommand(Rect bounds, ComputerBlockDefinition definition) {
-		return ScratchBlockArt.paintedBounds(bounds, definition.bodyCount() == 0 ? commandRegion(definition) : footRegion(definition));
+		return ScratchBlockArt.paintedBounds(bounds, definition.bodyCount() == 0 || definition.isStartupHat()
+			? commandRegion(definition) : footRegion(definition));
 	}
 
 	// The next block starts on the bottom body pixel, above the tab.
@@ -408,7 +417,6 @@ final class ScratchCanvas {
 		private final Map<Element, Sprite> blockSprites = new IdentityHashMap<>();
 		private final Map<Field, Sprite> inputSprites = new IdentityHashMap<>();
 		private final Map<Element, List<Sprite>> branches = new IdentityHashMap<>();
-		@Nullable private Piece sourceGuide;
 		private final List<Drop> drops = new ArrayList<>();
 		final Map<Tile, CanvasPosition> declarationPositions = new IdentityHashMap<>();
 		private final List<Placed> items = new ArrayList<>();
@@ -443,6 +451,8 @@ final class ScratchCanvas {
 		private String choiceCaption(Tile owner, Field field) {
 			if (palettePreview && field.isChannel() && field.selection().isEmpty())
 				return text(field.slot.socket() == Socket.REDSTONE_CHANNEL ? "default_channel_name" : "default_network_name").getString();
+			if (isSourceField(field))
+				return text("select_name").getString();
 			return ScratchCanvas.choiceCaption(owner, field);
 		}
 
@@ -494,6 +504,23 @@ final class ScratchCanvas {
 			return placed.stream().filter(spot -> spot.location.owner() == null).toList();
 		}
 
+		@Nullable
+		MovingSelection movingSelection(Set<Element> elements) {
+			List<Placed> blocks = selected(elements);
+			if (blocks.isEmpty())
+				return null;
+			Layout preview = new Layout(null, null, false, false, null, null);
+			for (Placed block : blocks) {
+				int x = block.bounds.x, y = block.bounds.y;
+				if (block.location instanceof StackPoint point)
+					preview.script((Tile) block.element, point, x, y);
+				else
+					preview.element(block.element, block.location, x, y);
+			}
+			preview.highlightSelection(blocks);
+			return new MovingSelection(blocks, Set.copyOf(elements), declarationPositions, preview);
+		}
+
 		List<Placed> selectionIn(Rect worldRect) {
 			if (worldRect.width <= 0 || worldRect.height <= 0)
 				return List.of();
@@ -532,7 +559,7 @@ final class ScratchCanvas {
 			// Dropdowns paint one control in place of their datum or variable reporter.
 			for (NameControl control : nameControls) {
 				Element value = control.point.field().value;
-				if (value == null || covered.contains(control.point.owner()))
+				if (value == null || control.point.field().isOrderResult() || covered.contains(control.point.owner()))
 					continue;
 				Placed spot = new Placed(control.bounds, value, control.point, false, null, false);
 				if (matches.test(spot))
@@ -543,10 +570,17 @@ final class ScratchCanvas {
 
 		void highlightSelection(List<Placed> selection) {
 			for (Placed spot : selection) {
-				blockSprites.get(spot.element).outline = SELECTION_EDGE;
-				for (Sprite part : branches.getOrDefault(spot.element, List.of()))
-					part.outline = SELECTION_EDGE;
+				highlightBlock(spot.element);
+				// Startup steps have no enclosing branch outline.
+				if (spot.element instanceof Tile tile && tile.definition.isStartupHat())
+					tile.bodies.getFirst().forEach(this::highlightBlock);
 			}
+		}
+
+		private void highlightBlock(Element element) {
+			blockSprites.get(element).outline = SELECTION_EDGE;
+			for (Sprite part : branches.getOrDefault(element, List.of()))
+				part.outline = SELECTION_EDGE;
 		}
 
 		void highlightItemTargets(boolean stockLink) {
@@ -670,55 +704,55 @@ final class ScratchCanvas {
 			return best;
 		}
 
-		private int startup(List<Tile> commands) {
-			String label = text("startup").getString();
-			int width = Math.max(102, font.width(label) + 2 * NON_DATA_TEXT_INSET_X);
-			Rect hat = new Rect(ROOT_MARGIN, ROOT_MARGIN, width, HAT_RISE + BLOCK_HEIGHT);
-			Rect row = hatRow(hat);
-			art(hat, ComputerCatalog.client().startupColor(), Region.HAT, Outline.NONE);
-			label(label, row.x + NON_DATA_TEXT_INSET_X, row, BLOCK_INK);
-			stack(commands, null, 1, hat.x, connectionY(hat), hat.width);
-			return layer.pieces.stream().filter(piece -> piece != sourceGuide).mapToInt(piece -> piece.bounds().right()).max().orElseThrow();
-		}
-
-		private void declarationRoots(ScratchDraft draft, int x) {
+		private void declarationRoots(ScratchDraft draft) {
 			List<Tile> commands = draft.commands;
+			MovingSelection moving = insertion == null ? null : insertion.selection;
 			int y = ROOT_MARGIN;
 			for (int i = 0; i < commands.size(); i++) {
 				Tile tile = commands.get(i);
-				if (!tile.definition.isDeclaration())
-					continue;
 				startLayer(draft.layer(tile));
-				CanvasPosition pos = tile.position == null ? new CanvasPosition(x, y) : tile.position;
+				CanvasPosition pos = moving == null ? tile.position : moving.declarationPositions.get(tile);
+				if (pos == null)
+					pos = new CanvasPosition(ROOT_MARGIN, y);
 				declarationPositions.put(tile, pos);
 				if (insertion != null && insertion.hides(commands, i)) {
+					if (moving != null)
+						continue;
 					sourceOutline();
 					if (tile.position == null)
 						y += insertion.preview.bounds.height + ROOT_GAP;
 					continue;
 				}
 				StackPoint point = new StackPoint(null, commands, i, 1, true);
-				Rect script = command(tile, point, pos.x(), pos.y(), measure(tile, null));
+				int bottom = script(tile, point, pos.x(), pos.y());
 				if (tile.position == null)
-					y = script.bottom() + ROOT_GAP;
+					y = bottom + ROOT_GAP;
 			}
+		}
+
+		private int script(Tile tile, StackPoint point, int x, int y) {
+			Rect script = command(tile, point, x, y, measure(tile, null));
+			return tile.definition.isStartupHat()
+				? stack(tile.bodies.getFirst(), tile, 1, script.x, connectionY(script), script.width)
+				: script.bottom();
 		}
 
 		private int stack(List<Tile> stack, @Nullable Tile owner, int depth, int x, int y, int slotWidth) {
 			int start = y;
 			int lastWidth = slotWidth;
 			int above = GUIDE_RADIUS;
+			boolean openEnd = owner == null || owner.definition.isStartupHat();
 			boolean showSource = insertion != null && insertion.origin() instanceof StackPoint source
 				&& !source.declarations() && source.stack() == stack;
 			for (int i = 0; i <= stack.size(); i++) {
 				Tile tile = i < stack.size() ? stack.get(i) : null;
-				if (tile != null && (tile.definition.isDeclaration() || insertion != null && insertion.hides(stack, i)))
+				if (tile != null && insertion != null && insertion.hides(stack, i))
 					continue;
 				StackPoint location = new StackPoint(owner, stack, i, depth, false);
 				Header header = tile == null ? null : measure(tile, null);
 				int width = header == null ? lastWidth : Math.max(lastWidth, header.width);
 				int below = header == null ? GUIDE_RADIUS + 1 : (header.height + 1) / 2;
-				if (header == null && owner == null)
+				if (header == null && openEnd)
 					below = ScratchBlockArt.TAB_HEIGHT + BLOCK_HEIGHT / 2 + 1;
 				boolean empty = tile == null && y == start;
 				if (empty)
@@ -730,12 +764,12 @@ final class ScratchCanvas {
 					y += insertion.preview.stackAdvance;
 				} else if (empty) {
 					// In a C-shaped block the next connection shares the child's last body pixel.
-					int height = owner == null ? BLOCK_HEIGHT : BLOCK_HEIGHT - 1;
-					if (owner == null) {
+					int height = openEnd ? BLOCK_HEIGHT : BLOCK_HEIGHT - 1;
+					if (openEnd) {
 						Rect box = ScratchBlockArt.paintedBounds(new Rect(x, y, slotWidth, height), Region.STACK);
 						sprite(box, Region.STACK, SHADOW_FILL, SHADOW_EDGE);
 					}
-					addStackDrop(location, x, y, width, above, height + (owner == null ? ScratchBlockArt.TAB_HEIGHT : 0));
+					addStackDrop(location, x, y, width, above, height + (openEnd ? ScratchBlockArt.TAB_HEIGHT : 0));
 					if (showSource)
 						sourceOutline();
 					return y + height;
@@ -758,7 +792,7 @@ final class ScratchCanvas {
 		private void sourceOutline() {
 			Placed source = insertion.source;
 			Rect bounds = source.bounds;
-			sourceGuide = source.element.isValue()
+			Piece sourceGuide = source.element.isValue()
 				? new Drawing(bounds, graphics -> ScratchBlockArt.drawOutline(graphics, bounds, source.region(), GUIDE))
 				: stackGuide(insertion.preview, bounds.x, bounds.y);
 			layer.pieces.add(sourceGuide);
@@ -778,7 +812,7 @@ final class ScratchCanvas {
 			Outline outline = tile == problemBlock ? Outline.PROBLEM : tile == activeCommand ? Outline.ACTIVE : Outline.NONE;
 			Rect bounds = header.boundsAt(x, y);
 			header(tile, from, bounds, header, outline);
-			if (tile.bodies.isEmpty())
+			if (tile.bodies.isEmpty() || tile.definition.isStartupHat())
 				return bounds;
 			List<Sprite> parts = new ArrayList<>(tile.bodies.size() * 2);
 			int bottom = bodies(tile, from, bounds, outline, parts);
@@ -1103,7 +1137,9 @@ final class ScratchCanvas {
 					width = Math.max(width, condition.right() + SLOT_MARGIN + suffixWidth + ROW_CONTROL_SIZE + inset);
 				}
 			}
-			if (tile.definition.bodyCount() > 0) {
+			if (tile.definition.isStartupHat()) {
+				width = Math.max(102, width);
+			} else if (tile.definition.bodyCount() > 0) {
 				width = Math.max(BRANCH_INDENT + ScratchBlockArt.COMMAND_WIDTH, width);
 				for (List<Tile> body : tile.bodies) {
 					for (int i = 0; i < body.size(); i++)
@@ -1137,7 +1173,8 @@ final class ScratchCanvas {
 		}
 
 		private boolean isSourceField(Field field) {
-			return insertion != null && insertion.origin() instanceof InputPoint source && source.field() == field;
+			return insertion != null && (insertion.origin() instanceof InputPoint source && source.field() == field
+				|| field.value != null && insertion.lifts(field.value));
 		}
 
 		private int dataWidth(Datum datum) {
@@ -1214,12 +1251,23 @@ final class ScratchCanvas {
 		}
 	}
 
-	record Insertion(@Nullable Placed source, Preview preview, @Nullable StackPoint target) {
+	record MovingSelection(List<Placed> blocks, Set<Element> elements, Map<Tile, CanvasPosition> declarationPositions, Layout preview) {}
+
+	record Insertion(@Nullable Placed source, @Nullable Preview preview, @Nullable StackPoint target, @Nullable MovingSelection selection) {
 		@Nullable Location origin() { return source == null ? null : source.location; }
 
+		boolean lifts(Element element) { return selection != null && selection.elements.contains(element); }
+
+		// A selection can lift the first command and leave the rest of the stack behind.
+		boolean hidesStack(List<Tile> stack) {
+			return selection == null ? hides(stack, 0) : stack.stream().allMatch(this::lifts);
+		}
+
 		boolean hides(List<Tile> stack, int index) {
-			return origin() instanceof StackPoint source && source.stack() == stack && (source.declarations() ? index == source.index()
-				: index >= source.index() && !stack.get(index).definition.isDeclaration());
+			if (selection != null)
+				return lifts(stack.get(index));
+			return origin() instanceof StackPoint source && source.stack() == stack
+				&& (source.declarations() ? index == source.index() : index >= source.index());
 		}
 
 		// Different branches of an if/else can have equal (empty) lists.

@@ -14,6 +14,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Input;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Op;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Shape;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -25,6 +26,7 @@ public final class ComputerCatalog {
 
 	public record Section(@Nullable Component name, List<DataType> literals, List<ComputerBlockDefinition> blocks) {}
 
+	static final Saved STARTUP = new Saved(id("flow/startup"), "", Shape.COMMAND, true);
 	static final ComputerCatalog EMPTY = new ComputerCatalog(0,
 		List.of(new Category(id("flow"), Component.empty(), Component.empty(), ResourceLocation.withDefaultNamespace("paper"),
 			0xffac8750, List.of())),
@@ -35,7 +37,6 @@ public final class ComputerCatalog {
 
 	private final long revision;
 	private final List<Category> categories;
-	private final int startupColor;
 	private final List<ComputerLibrary> libraries;
 	private final Map<ResourceLocation, ComputerLibrary> byLibrary;
 	private final Map<ResourceLocation, LibrarySet> byProfession;
@@ -48,8 +49,6 @@ public final class ComputerCatalog {
 		Map<ResourceLocation, List<ComputerBlockDefinition>> blocks, String payload) {
 		this.revision = revision;
 		this.categories = List.copyOf(categories);
-		startupColor = categories.stream().filter(category -> category.id().equals(id("flow")))
-			.mapToInt(Category::color).findFirst().orElse(0xffac8750);
 		this.libraries = List.copyOf(libraries);
 		this.blocks = Map.copyOf(blocks);
 		this.payload = payload;
@@ -89,7 +88,15 @@ public final class ComputerCatalog {
 	static void publishServer(ComputerCatalog catalog) { server = catalog; }
 	static void publishClient(ComputerCatalog catalog) { client = catalog; }
 
-	public int startupColor() { return startupColor; }
+	Block startup(List<Block> body) {
+		return bind(STARTUP, List.of(), List.of(body));
+	}
+
+	ComputerProgram initialProgram() {
+		Block hat = startup(List.of());
+		return hat.op() == Op.STARTUP ? new ComputerProgram(List.of(hat), Map.of(), List.of(), List.of()) : ComputerProgram.EMPTY;
+	}
+
 	public long revision() { return revision; }
 	public List<Category> categories() { return categories; }
 	public List<ComputerLibrary> libraries() { return libraries; }

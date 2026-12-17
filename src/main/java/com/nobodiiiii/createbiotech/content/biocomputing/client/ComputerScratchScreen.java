@@ -49,6 +49,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Dr
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Drop;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.InlineInput;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Insertion;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.MovingSelection;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.NameControl;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Placed;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Preview;
@@ -668,14 +669,10 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		boolean nameValue = name != null && !name.point().field().isOrderResult();
 		Element target = nameValue ? name.point().field().value : picked.element();
 		Tile owner = nameValue ? name.point().owner() : picked.location().owner();
-		if (target == null) {
-			selected.clear();
-			return selected;
-		}
 		if (selected.contains(target) || owner != null && selected.stream().anyMatch(element -> element.contains(owner)))
 			return selected;
 		selected.clear();
-		return Set.of(target);
+		return target == null ? selected : Set.of(target);
 	}
 
 	@Nullable
@@ -927,7 +924,17 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			graphics.pose().pushPose();
 			graphics.pose().translate(0, 0, 250);
 			float scale = (float) viewport.scale();
-			drag.preview.render(graphics, drag.left(drag.mouseX, scale), drag.top(drag.mouseY, scale), scale);
+			double left = drag.left(drag.mouseX, scale), top = drag.top(drag.mouseY, scale);
+			if (drag.selection != null) {
+				graphics.pose().translate(left, top, 0);
+				graphics.pose().scale(scale, scale, 1);
+				int visibleX = (int) Math.floor((panelCoordinate(0, leftPos) - left) / scale);
+				int visibleY = (int) Math.floor((panelCoordinate(0, topPos) - top) / scale);
+				drag.selection.preview().render(graphics, new Rect(visibleX, visibleY,
+					(int) Math.ceil(width / panelScale / scale) + 2, (int) Math.ceil(height / panelScale / scale) + 2));
+			} else {
+				drag.preview.render(graphics, left, top, scale);
+			}
 			graphics.pose().popPose();
 		}
 		if (inventoryPick != null && (hoveredSlot == null || hoveredSlot.index != inventoryPick.index())) {
@@ -1079,7 +1086,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		if (unavailableBlock() != null)
 			problemBlock = unavailableIndex;
 		ScratchCanvas.Layout layout = canvas.layout(draft, activeBlock, problemBlock, drag == null ? null : drag.insertion(), input);
-		if (drag != null && drag.moved)
+		if (drag != null && drag.moved && drag.selection == null)
 			drag.layout = layout;
 		scissor(graphics, canvasArea);
 		graphics.pose().pushPose();
@@ -1092,7 +1099,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		if (marquee != null) {
 			graphics.renderOutline(marquee.x(), marquee.y(), marquee.width(), marquee.height(), 0xff99d8c0);
 			layout.highlightSelection(layout.selectionIn(marquee));
-		} else {
+		} else if (drag == null || !drag.moved) {
 			Set<Element> highlighted = contextActions == null ? selected : contextActions.selection();
 			layout.highlightSelection(layout.selected(highlighted));
 		}
@@ -1464,9 +1471,27 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			return true;
 		double x = worldX(mouseX);
 		double y = worldY(mouseY);
-		Placed picked = layout.blockAt(x, y);
-		NameControl name = layout.nameControlAt(picked, x, y);
+		MovingSelection moving = layout.movingSelection(selected);
+		if (moving != null) {
+			drag = new Drag(moving, mouseX, mouseY, x, y);
+			return true;
+		}
 		selected.clear();
+		Placed picked = layout.blockAt(x, y);
+		if (activateCanvasControl(layout, picked, x, y))
+			return true;
+		if (picked != null) {
+			drag = new Drag(picked.element(), picked, canvas.preview(picked), mouseX, mouseY,
+				x - picked.bounds().x(), y - picked.bounds().y());
+		} else {
+			marqueeStart = new CanvasPosition((int) Math.floor(x), (int) Math.floor(y));
+			marquee = null;
+		}
+		return true;
+	}
+
+	private boolean activateCanvasControl(ScratchCanvas.Layout layout, @Nullable Placed picked, double x, double y) {
+		NameControl name = layout.nameControlAt(picked, x, y);
 		if (name != null) {
 			Rect anchor = visibleScreenArea(name.bounds());
 			if (anchor != null) {
@@ -1513,14 +1538,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			}
 			return true;
 		}
-		if (picked != null) {
-			drag = new Drag(picked.element(), picked, canvas.preview(picked), mouseX, mouseY,
-				x - picked.bounds().x(), y - picked.bounds().y());
-		} else {
-			marqueeStart = new CanvasPosition((int) Math.floor(x), (int) Math.floor(y));
-			marquee = null;
-		}
-		return true;
+		return false;
 	}
 
 	@Override
@@ -1615,7 +1633,28 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			return super.mouseReleased(screenX, screenY, button);
 		Drag released = drag;
 		updateDrag(mouseX, mouseY);
-		if (released.moved) {
+		drag = null;
+		if (!released.moved) {
+			Placed clicked = released.source;
+			if (released.selection != null) {
+				// Defer controls until release so even a drag starting on a socket moves the selection.
+				selected.clear();
+				ScratchCanvas.Layout layout = canvas.layout(draft, null);
+				clicked = layout.blockAt(released.grabX, released.grabY);
+				if (activateCanvasControl(layout, clicked, released.grabX, released.grabY))
+					return true;
+			}
+			if (clicked != null && clicked.element() instanceof Datum datum
+				&& datum.type != DataType.STOCK_LINK && datum.type != DataType.CHANNEL_NAME)
+				edit(clicked, datum);
+		} else if (released.selection != null) {
+			MovingSelection moving = released.selection;
+			if (canvasArea.contains(mouseX, mouseY))
+				draft.moveSelection(moving.blocks(), Math.round(worldX(mouseX) - released.grabX),
+					Math.round(worldY(mouseY) - released.grabY), moving.declarationPositions());
+			else
+				deleteBlocks(moving.blocks());
+		} else {
 			Drop target = released.target;
 			if (target != null) {
 				CanvasPosition ejection = ejectionPosition(target);
@@ -1654,11 +1693,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				draft.removeDragged(released.from());
 				selected.clear();
 			}
-		} else if (released.source != null && released.element instanceof Datum datum
-			&& datum.type != DataType.STOCK_LINK && datum.type != DataType.CHANNEL_NAME) {
-			edit(released.source, datum);
 		}
-		drag = null;
 		return true;
 	}
 
@@ -1743,7 +1778,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	private void updateDrag(double mouseX, double mouseY) {
 		drag.track(mouseX, mouseY);
-		if (!drag.moved)
+		if (!drag.moved || drag.selection != null)
 			return;
 		boolean freeFlow = drag.element instanceof Tile tile && !tile.isValue() && !tile.definition.isDeclaration() && hasShiftDown();
 		if (!canvasArea.contains(mouseX, mouseY) || freeFlow) {
@@ -2081,6 +2116,10 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			return true;
 		}
 		if (drag == null && panButton == -1 && resizeDrag == null) {
+			if (isSelectAll(key)) {
+				selectBlocks(canvas.layout(draft, null).roots());
+				return true;
+			}
 			ScratchContextMenu.Action action = contextShortcut(key);
 			if (action != null && activateCanvasShortcut(action))
 				return true;
@@ -2159,6 +2198,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	}
 
 	private static final class Drag {
+		final MovingSelection selection;
 		final Element element;
 		final Placed source;
 		final Preview preview;
@@ -2171,6 +2211,16 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		ScratchCanvas.Layout layout;
 
 		Drag(Element element, Placed source, Preview preview, double startX, double startY, double grabX, double grabY) {
+			this(null, element, source, preview, startX, startY, grabX, grabY);
+		}
+
+		Drag(MovingSelection selection, double startX, double startY, double grabX, double grabY) {
+			this(selection, null, null, null, startX, startY, grabX, grabY);
+		}
+
+		private Drag(MovingSelection selection, Element element, Placed source, Preview preview,
+			double startX, double startY, double grabX, double grabY) {
+			this.selection = selection;
 			this.element = element;
 			this.source = source;
 			this.preview = preview;
@@ -2185,7 +2235,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		Location from() { return source == null ? null : source.location(); }
 		StackPoint stackTarget() { return target != null && target.location() instanceof StackPoint point ? point : null; }
 		Insertion insertion() {
-			return moved ? new Insertion(source, preview, stackTarget()) : null;
+			return moved ? new Insertion(source, preview, stackTarget(), selection) : null;
 		}
 		void track(double x, double y) {
 			mouseX = x;

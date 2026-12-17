@@ -122,7 +122,7 @@ public final class ComputerProgramJson {
 					values.add(new DetachedValue(readPosition(entry), reader.input(entry.get("value"), 1)));
 				}
 			}
-			return Optional.of(new ComputerProgram(blocks, positions, stacks, values));
+			return Optional.of(reader.program(blocks, positions, stacks, values));
 		} catch (JsonParseException | IllegalArgumentException | IllegalStateException | UnsupportedOperationException | ArithmeticException ignored) {
 			return Optional.empty();
 		}

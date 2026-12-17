@@ -1,0 +1,319 @@
+{
+  "format": "create_biotech.scratch",
+  "version": 7,
+  "commands": [
+    {
+      "op": "create_biotech:redstone/define_frequency",
+      "shape": "command",
+      "inputs": [
+        {"type": "text", "value": "高度"},
+        {
+          "op": "create_biotech:collections/list",
+          "shape": "reporter",
+          "inputs": [
+            {"type": "item", "value": "minecraft:compass"},
+            {"type": "item", "value": "minecraft:blue_wool"}
+          ]
+        }
+      ],
+      "declaration": true,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "op": "create_biotech:redstone/define_frequency",
+      "shape": "command",
+      "inputs": [
+        {"type": "text", "value": "上升"},
+        {
+          "op": "create_biotech:collections/list",
+          "shape": "reporter",
+          "inputs": [
+            {"type": "item", "value": "minecraft:compass"},
+            {"type": "item", "value": "minecraft:lime_wool"}
+          ]
+        }
+      ],
+      "declaration": true,
+      "x": 300,
+      "y": 0
+    },
+    {
+      "op": "create_biotech:redstone/define_frequency",
+      "shape": "command",
+      "inputs": [
+        {"type": "text", "value": "下降"},
+        {
+          "op": "create_biotech:collections/list",
+          "shape": "reporter",
+          "inputs": [
+            {"type": "item", "value": "minecraft:compass"},
+            {"type": "item", "value": "minecraft:red_wool"}
+          ]
+        }
+      ],
+      "declaration": true,
+      "x": 0,
+      "y": 88
+    },
+    {
+      "op": "create_biotech:redstone/define_frequency",
+      "shape": "command",
+      "inputs": [
+        {"type": "text", "value": "主桨"},
+        {
+          "op": "create_biotech:collections/list",
+          "shape": "reporter",
+          "inputs": [
+            {"type": "item", "value": "minecraft:compass"},
+            {"type": "item", "value": "minecraft:yellow_wool"}
+          ]
+        }
+      ],
+      "declaration": true,
+      "x": 300,
+      "y": 88
+    },
+    {
+      "op": "create_biotech:flow/every",
+      "shape": "command",
+      "inputs": [
+        {"type": "number", "value": "2"}
+      ],
+      "mode": "ticks",
+      "declaration": true,
+      "bodies": [
+        [
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "目标档"},
+              {"type": "number", "value": "10"}
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "悬停档"},
+              {"type": "number", "value": "10"}
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "高度档"},
+              {"op": "create_biotech:redstone/read_redstone", "shape": "reporter", "inputs": [{"type": "channel_name", "value": "高度"}]}
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "高度差"},
+              {
+                "op": "create_biotech:operators/subtract",
+                "shape": "reporter",
+                "inputs": [
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "目标档"}]},
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "高度档"}]}
+                ]
+              }
+            ]
+          },
+          {
+            "op": "create_biotech:flow/if",
+            "shape": "command",
+            "inputs": [
+              {
+                "op": "create_biotech:operators/equals",
+                "mode": "equals",
+                "shape": "boolean",
+                "inputs": [
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "高度档"}]},
+                  {"type": "number", "value": "0"}
+                ]
+              }
+            ],
+            "bodies": [
+              [
+                {
+                  "op": "create_biotech:data/set",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "高度差"},
+                    {"type": "number", "value": "0"}
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "op": "create_biotech:flow/if",
+            "shape": "command",
+            "inputs": [
+              {
+                "op": "create_biotech:operators/equals",
+                "mode": "greater",
+                "shape": "boolean",
+                "inputs": [
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "高度差"}]},
+                  {"type": "number", "value": "3"}
+                ]
+              }
+            ],
+            "bodies": [
+              [
+                {
+                  "op": "create_biotech:data/set",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "高度差"},
+                    {"type": "number", "value": "3"}
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "op": "create_biotech:flow/if",
+            "shape": "command",
+            "inputs": [
+              {
+                "op": "create_biotech:operators/equals",
+                "mode": "less",
+                "shape": "boolean",
+                "inputs": [
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "高度差"}]},
+                  {"type": "number", "value": "-3"}
+                ]
+              }
+            ],
+            "bodies": [
+              [
+                {
+                  "op": "create_biotech:data/set",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "高度差"},
+                    {"type": "number", "value": "-3"}
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "垂速档"},
+              {
+                "op": "create_biotech:operators/subtract",
+                "shape": "reporter",
+                "inputs": [
+                  {"op": "create_biotech:redstone/read_redstone", "shape": "reporter", "inputs": [{"type": "channel_name", "value": "上升"}]},
+                  {"op": "create_biotech:redstone/read_redstone", "shape": "reporter", "inputs": [{"type": "channel_name", "value": "下降"}]}
+                ]
+              }
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "修正"},
+              {
+                "op": "create_biotech:operators/subtract",
+                "shape": "reporter",
+                "inputs": [
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "高度差"}]},
+                  {
+                    "op": "create_biotech:operators/multiply",
+                    "shape": "reporter",
+                    "inputs": [
+                      {"type": "number", "value": "0.5"},
+                      {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "垂速档"}]}
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "op": "create_biotech:flow/if",
+            "shape": "command",
+            "inputs": [
+              {
+                "op": "create_biotech:operators/equals",
+                "mode": "greater",
+                "shape": "boolean",
+                "inputs": [
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "修正"}]},
+                  {"type": "number", "value": "3"}
+                ]
+              }
+            ],
+            "bodies": [
+              [
+                {
+                  "op": "create_biotech:data/set",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "修正"},
+                    {"type": "number", "value": "3"}
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "op": "create_biotech:flow/if",
+            "shape": "command",
+            "inputs": [
+              {
+                "op": "create_biotech:operators/equals",
+                "mode": "less",
+                "shape": "boolean",
+                "inputs": [
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "修正"}]},
+                  {"type": "number", "value": "-3"}
+                ]
+              }
+            ],
+            "bodies": [
+              [
+                {
+                  "op": "create_biotech:data/set",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "修正"},
+                    {"type": "number", "value": "-3"}
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "op": "create_biotech:redstone/set_redstone",
+            "shape": "command",
+            "inputs": [
+              {"type": "channel_name", "value": "主桨"},
+              {
+                "op": "create_biotech:operators/add",
+                "shape": "reporter",
+                "inputs": [
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "悬停档"}]},
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "修正"}]}
+                ]
+              }
+            ]
+          }
+        ]
+      ],
+      "x": 0,
+      "y": 176
+    }
+  ]
+}

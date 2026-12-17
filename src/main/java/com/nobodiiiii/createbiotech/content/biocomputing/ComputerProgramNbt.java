@@ -5,6 +5,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockDefinition.Saved;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
@@ -75,6 +77,10 @@ final class ComputerProgramNbt {
 	}
 
 	static ComputerProgram read(CompoundTag tag) {
+		return read(tag, null);
+	}
+
+	static ComputerProgram read(CompoundTag tag, @Nullable CompoundTag diagnostic) {
 		if (tag == null || !tag.contains(KEY_COMMANDS, Tag.TAG_LIST) || !tag.contains(KEY_VERSION, Tag.TAG_INT))
 			return ComputerProgram.EMPTY;
 		if (!ComputerProgram.canRead(tag.getInt(KEY_VERSION)))
@@ -106,7 +112,16 @@ final class ComputerProgramNbt {
 				CompoundTag entry = detachedValues.getCompound(i);
 				values.add(new DetachedValue(new CanvasPosition(entry.getInt(KEY_X), entry.getInt(KEY_Y)), reader.input(entry, 1)));
 			}
-			return new ComputerProgram(commands, positions, stacks, values);
+			ComputerProgram program = reader.program(commands, positions, stacks, values);
+			if (diagnostic != null && diagnostic.contains("BlockIndex", Tag.TAG_INT) && !commands.equals(program.commands())) {
+				// Grouping legacy steps under a hat changes the pre-order index of the failing block.
+				int index = diagnostic.getInt("BlockIndex");
+				Map<Block, Integer> updated = program.indexBlocks();
+				int mapped = ComputerProgram.indexBlocks(commands).entrySet().stream()
+					.filter(entry -> entry.getValue() == index).mapToInt(entry -> updated.get(entry.getKey())).findFirst().orElse(-1);
+				diagnostic.putInt("BlockIndex", mapped);
+			}
+			return program;
 		} catch (IllegalArgumentException ignored) {
 			return ComputerProgram.EMPTY;
 		}

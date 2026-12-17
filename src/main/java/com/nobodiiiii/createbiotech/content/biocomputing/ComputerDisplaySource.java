@@ -71,6 +71,7 @@ public final class ComputerDisplaySource extends DisplaySource {
 			builder.addScrollInput(0, 137, (si, l) -> si
 					.withRange(0, totalLines)
 					.withShiftStep(ComputerIO.OUTPUT_LINES)
+					.inverted()
 					.titled(Component.translatable("create_biotech.display_source.computer_output.start_line"))
 					.format(i -> Component.translatable("create_biotech.display_source.computer_output.from_line", i + 1)),
 				KEY_START_LINE);
@@ -78,6 +79,7 @@ public final class ComputerDisplaySource extends DisplaySource {
 			builder.addScrollInput(0, 137, (si, l) -> si
 					.withRange(0, totalLines + 1)
 					.withShiftStep(ComputerIO.OUTPUT_LINES)
+					.inverted()
 					.titled(Component.translatable("create_biotech.display_source.computer_output.end_line"))
 					.format(i -> i == 0
 						? Component.translatable("create_biotech.display_source.computer_output.to_last_line")

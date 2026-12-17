@@ -121,12 +121,17 @@ public final class ComputerRuntime {
 
 	private void loadScripts(ComputerProgram program, ComputerIO io) {
 		evalBudget = Math.max(MIN_EVALS_PER_TICK, blockLimit * 8);
-		List<Block> startup = new ArrayList<>();
 		List<Block> scriptDeclarations = new ArrayList<>();
 		for (Block command : program.commands()) {
-			if (!command.op().isDeclaration())
-				startup.add(command);
-			else if (command.op() == Op.DEFINE_FREQUENCY || command.op() == Op.SET_STOCK_FREQUENCY) {
+			if (command.op() == Op.STARTUP) {
+				// Queue each hat before recurring scripts, with its own wait and stop state.
+				List<Block> body = command.bodies().getFirst();
+				if (!body.isEmpty()) {
+					Script script = new Script(null, body);
+					script.begin(timerStartTick);
+					scripts.add(script);
+				}
+			} else if (command.op() == Op.DEFINE_FREQUENCY || command.op() == Op.SET_STOCK_FREQUENCY) {
 				if (!loadDeclaration(command, io))
 					return;
 			} else
@@ -136,11 +141,6 @@ public final class ComputerRuntime {
 		for (Block command : scriptDeclarations)
 			if (!loadDeclaration(command, io))
 				return;
-		if (!startup.isEmpty()) {
-			Script script = new Script(null, startup);
-			script.begin(timerStartTick);
-			scripts.addFirst(script);
-		}
 		io.executionBudget().check();
 		if (scripts.isEmpty()) {
 			finish(Status.FINISHED);

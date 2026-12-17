@@ -249,7 +249,7 @@
   "create_biotech.biocomputing.scratch.panel_style.wood": "木色内凹",
   "create_biotech.biocomputing.scratch.panel_style.panel_colors": "分区配色",
   "create_biotech.biocomputing.scratch.panel_style.brass": "黄铜包角",
-  "create_biotech.biocomputing.scratch.help": "积木：从左侧拖出积木放入画布\n画布：中键拖动平移，滚轮缩放\n选择：左键框选多块，右键菜单\n拖动：Shift 取消吸附，拖出画布删除\n快捷：Ctrl+C/V/Z/Y/S，Delete 删除",
+  "create_biotech.biocomputing.scratch.help": "积木：从左侧拖出积木放入画布\n画布：中键拖动平移，滚轮缩放\n选择：左键框选多块，右键菜单\n拖动：Shift 取消吸附，拖出画布删除\n快捷：Ctrl+C/V/Z/Y/A/S，Delete 删除",
   "create_biotech.biocomputing.scratch.program_root": "程序",
   "create_biotech.biocomputing.scratch.stock_frequency_help": "从物品栏拖入已调频的仓储链接站",
   "create_biotech.biocomputing.scratch.stock_clear": "解除绑定",

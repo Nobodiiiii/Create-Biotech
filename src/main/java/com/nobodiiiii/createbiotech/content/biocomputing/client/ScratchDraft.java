@@ -44,6 +44,7 @@ final class ScratchDraft {
 	private long countRevision = -1;
 	private int cachedCount;
 	private int cachedNodes;
+	private boolean hasStartup;
 
 	final List<Tile> commands = new ArrayList<>();
 	final List<CanvasStack> detachedStacks = new ArrayList<>();
@@ -100,8 +101,10 @@ final class ScratchDraft {
 
 	private void refreshCounts() {
 		if (countRevision != revision) {
+			hasStartup = commands.stream().anyMatch(tile -> tile.definition.isStartupHat());
 			cachedCount = commands.stream().mapToInt(Tile::count).sum()
-				+ detachedStacks.stream().flatMap(stack -> stack.tiles.stream()).mapToInt(Tile::count).sum();
+				+ detachedStacks.stream().flatMap(stack -> stack.tiles.stream()).mapToInt(Tile::count).sum()
+				- (hasStartup ? 1 : 0);
 			cachedNodes = commands.stream().mapToInt(Tile::nodes).sum()
 				+ detachedStacks.stream().flatMap(stack -> stack.tiles.stream()).mapToInt(Tile::nodes).sum()
 				+ looseData.stream().mapToInt(data -> data.element.nodes()).sum();
@@ -123,7 +126,7 @@ final class ScratchDraft {
 			case StackPoint point when point.owner == null -> {
 				if (point.declarations)
 					raiseRoot(point.stack.get(point.index));
-				else if (point.stack != commands)
+				else
 					raiseRoot(point.stack);
 			}
 			default -> raiseContaining(location.owner());
@@ -134,8 +137,7 @@ final class ScratchDraft {
 		for (Tile root : commands) {
 			if (!root.contains(tile))
 				continue;
-			if (root.definition.isDeclaration())
-				raiseRoot(root);
+			raiseRoot(root);
 			return;
 		}
 		for (CanvasStack stack : detachedStacks) {
@@ -153,8 +155,7 @@ final class ScratchDraft {
 	}
 
 	private List<Object> canvasRoots() {
-		List<Object> roots = new ArrayList<>();
-		commands.stream().filter(tile -> tile.definition.isDeclaration()).forEach(roots::add);
+		List<Object> roots = new ArrayList<>(commands);
 		for (CanvasStack stack : detachedStacks)
 			roots.add(stack.tiles);
 		roots.addAll(looseData);
@@ -272,8 +273,7 @@ final class ScratchDraft {
 		}
 		List<Location> tail = new ArrayList<>();
 		for (int i = point.index; i < point.stack.size(); i++)
-			if (!point.stack.get(i).definition.isDeclaration())
-				tail.add(new StackPoint(point.owner, point.stack, i, point.depth, false));
+			tail.add(new StackPoint(point.owner, point.stack, i, point.depth, false));
 		removeLocations(tail);
 	}
 
@@ -298,13 +298,17 @@ final class ScratchDraft {
 		}
 		recordUndo();
 		locations.forEach(this::raiseContaining);
+		detach(locations);
+		names.forEach(this::followNameChange);
+		revision++;
+	}
+
+	private void detach(List<Location> locations) {
 		// Remove stack entries from the end to keep every recorded index valid.
 		locations.stream().sorted(Comparator.comparingInt((Location location) ->
 			location instanceof StackPoint point ? point.index : -1).reversed()).forEach(Location::remove);
 		detachedStacks.removeIf(stack -> stack.tiles.isEmpty());
 		discardRemovedLayers();
-		names.forEach(this::followNameChange);
-		revision++;
 	}
 
 	private static List<Placed> selectionRoots(List<Placed> selected) {
@@ -322,60 +326,86 @@ final class ScratchDraft {
 			return Optional.empty();
 		int left = roots.stream().mapToInt(spot -> spot.bounds().x()).min().orElseThrow();
 		int top = roots.stream().mapToInt(spot -> spot.bounds().y()).min().orElseThrow();
-		Map<Element, CanvasPosition> positions = new IdentityHashMap<>();
+		Selection selection = positionSelection(roots, -(long) left, -(long) top);
+		if (selection == null)
+			return Optional.empty();
 		List<Block> declarations = new ArrayList<>();
 		Map<Integer, CanvasPosition> hats = new HashMap<>();
-		List<DetachedStack> stacks = new ArrayList<>();
-		List<DetachedValue> values = new ArrayList<>();
-		Set<List<Tile>> seenStacks = Collections.newSetFromMap(new IdentityHashMap<>());
-		for (Placed spot : roots) {
-			long dx = (long) spot.bounds().x() - left, dy = (long) spot.bounds().y() - top;
-			if (dx > Integer.MAX_VALUE || dy > Integer.MAX_VALUE)
-				return Optional.empty();
-			positions.put(spot.element(), new CanvasPosition((int) dx, (int) dy));
-		}
 		// Preserve program order when two selected declarations have the same canvas height.
 		for (Tile tile : commands) {
-			CanvasPosition pos = positions.get(tile);
-			if (tile.definition.isDeclaration() && pos != null) {
+			CanvasPosition pos = selection.hats.get(tile);
+			if (pos != null) {
 				hats.put(declarations.size(), pos);
 				declarations.add(tile.snapshot());
 			}
 		}
-		for (Placed spot : roots) {
-			Element element = spot.element();
-			CanvasPosition pos = positions.get(element);
-			if (spot.location() instanceof StackPoint point) {
-				if (!point.declarations && seenStacks.add(point.stack))
-					copySelectedRuns(point.stack, positions, stacks);
-			} else {
-				if (values.size() >= ComputerProgram.MAX_DETACHED_VALUES)
-					return Optional.empty();
-				values.add(new DetachedValue(pos, element.snapshot()));
-			}
-		}
-		return Optional.of(new ComputerProgram(declarations, hats, stacks, values));
+		return Optional.of(new ComputerProgram(declarations, hats, selection.stacks.stream().map(CanvasStack::snapshot).toList(),
+			selection.values.stream().map(LooseData::snapshot).toList()));
 	}
 
-	private static void copySelectedRuns(List<Tile> stack, Map<Element, CanvasPosition> selected, List<DetachedStack> result) {
-		CanvasPosition start = null;
-		List<Block> run = new ArrayList<>();
-		for (Tile tile : stack) {
-			if (tile.definition.isDeclaration())
-				continue; // Hats in the root list are drawn separately from the startup stack.
-			CanvasPosition pos = selected.get(tile);
-			if (pos != null) {
-				if (start == null)
-					start = pos;
-				run.add(tile.snapshot());
-			} else if (start != null) {
-				result.add(new DetachedStack(start, run));
-				run.clear();
-				start = null;
+	private record Selection(Map<Tile, CanvasPosition> hats, List<CanvasStack> stacks, List<LooseData> values,
+		List<Object> layers) {}
+
+	@Nullable
+	private static Selection positionSelection(List<Placed> roots, long dx, long dy) {
+		Map<Tile, CanvasPosition> hats = new IdentityHashMap<>();
+		List<CanvasStack> stacks = new ArrayList<>();
+		List<LooseData> values = new ArrayList<>();
+		List<Object> layers = new ArrayList<>();
+		StackPoint previous = null;
+		// Layout supplies roots in paint order, with each stack visited from top to bottom.
+		for (Placed spot : roots) {
+			long x = spot.bounds().x() + dx, y = spot.bounds().y() + dy;
+			if (x < Integer.MIN_VALUE || x > Integer.MAX_VALUE || y < Integer.MIN_VALUE || y > Integer.MAX_VALUE)
+				return null;
+			if (spot.location() instanceof StackPoint point) {
+				Tile tile = (Tile) spot.element();
+				if (point.declarations) {
+					hats.put(tile, new CanvasPosition((int) x, (int) y));
+					layers.add(tile);
+				} else {
+					if (previous == null || previous.stack != point.stack || previous.index + 1 != point.index) {
+						CanvasStack stack = new CanvasStack(new CanvasPosition((int) x, (int) y), new ArrayList<>());
+						stacks.add(stack);
+						layers.add(stack.tiles);
+					}
+					stacks.getLast().tiles.add(tile);
+				}
+				previous = point;
+			} else {
+				if (values.size() >= ComputerProgram.MAX_DETACHED_VALUES)
+					return null;
+				LooseData value = new LooseData(spot.element(), (int) x, (int) y);
+				values.add(value);
+				layers.add(value);
 			}
 		}
-		if (start != null)
-			result.add(new DetachedStack(start, run));
+		return new Selection(hats, stacks, values, layers);
+	}
+
+	void moveSelection(List<Placed> selected, long dx, long dy, Map<Tile, CanvasPosition> currentPositions) {
+		if (dx == 0 && dy == 0)
+			return;
+		List<Placed> roots = selectionRoots(selected);
+		Selection moved = positionSelection(roots, dx, dy);
+		if (moved == null || roots.isEmpty()
+			|| looseData.size() + roots.stream().filter(spot -> spot.location() instanceof InputPoint).count() > ComputerProgram.MAX_DETACHED_VALUES)
+			return;
+		List<Location> detached = roots.stream().map(Placed::location)
+			.filter(location -> !(location instanceof StackPoint point && point.declarations)).toList();
+		var names = detached.stream().map(DeclarationName::at).filter(Objects::nonNull).toList();
+		recordUndo();
+		// Freeze automatic positions before removing children changes their parents' heights.
+		currentPositions.forEach((tile, pos) -> tile.position = pos);
+		detach(detached);
+		moved.hats.forEach((tile, pos) -> tile.position = pos);
+		if (!moved.hats.isEmpty())
+			sortDeclarations();
+		detachedStacks.addAll(moved.stacks);
+		looseData.addAll(moved.values);
+		moved.layers.forEach(this::raiseRoot);
+		names.forEach(this::followNameChange);
+		revision++;
 	}
 
 	boolean canPasteSelection(ComputerProgram selection) {
@@ -383,11 +413,14 @@ final class ScratchDraft {
 	}
 
 	private boolean fitsSelection(ScratchDraft selection) {
+		refreshCounts();
+		selection.refreshCounts();
+		int addedSteps = selection.cachedCount + (hasStartup && selection.hasStartup ? 1 : 0);
 		return !(selection.commands.isEmpty() && selection.detachedStacks.isEmpty() && selection.looseData.isEmpty())
-			&& selection.commands.stream().allMatch(tile -> tile.definition.isDeclaration() && tile.position != null)
+			&& selection.commands.stream().allMatch(tile -> tile.position != null)
 			&& looseData.size() + selection.looseData.size() <= ComputerProgram.MAX_DETACHED_VALUES
-			&& totalNodeCount() + selection.totalNodeCount() <= ComputerProgram.MAX_TREE_NODES
-			&& (selection.blockCount() == 0 || blockCount() + selection.blockCount() <= blockLimit);
+			&& cachedNodes + selection.cachedNodes <= ComputerProgram.MAX_TREE_NODES
+			&& (addedSteps == 0 || cachedCount + addedSteps <= blockLimit);
 	}
 
 	List<Element> pasteSelection(ComputerProgram selection, int x, int y, Map<Tile, CanvasPosition> currentDeclarationPositions) {
@@ -407,7 +440,7 @@ final class ScratchDraft {
 			return List.of();
 		}
 		if (!incoming.commands.isEmpty() && commands.stream().anyMatch(tile ->
-			tile.definition.isDeclaration() && tile.position == null && !currentDeclarationPositions.containsKey(tile)))
+			tile.position == null && !currentDeclarationPositions.containsKey(tile)))
 			return List.of();
 		recordUndo();
 		if (!incoming.commands.isEmpty()) {
@@ -635,9 +668,13 @@ final class ScratchDraft {
 			return true;
 		int removedBlocks = keepReplaced || replaced == null ? 0 : replaced.count();
 		int removedNodes = keepReplaced || replaced == null ? 0 : replaced.nodes();
-		if (totalNodeCount() - removedNodes + element.nodes() > ComputerProgram.MAX_TREE_NODES)
+		refreshCounts();
+		if (cachedNodes - removedNodes + element.nodes() > ComputerProgram.MAX_TREE_NODES)
 			return false;
-		return element.count() == 0 || blockCount() - removedBlocks + element.count() <= blockLimit;
+		int addedSteps = element.count();
+		if (!hasStartup && element instanceof Tile tile && tile.definition.isStartupHat())
+			addedSteps--;
+		return addedSteps == 0 || cachedCount - removedBlocks + addedSteps <= blockLimit;
 	}
 
 	private static boolean fitsAt(Element element, Location to) {
@@ -674,10 +711,8 @@ final class ScratchDraft {
 	}
 
 	private void sortDeclarations() {
-		// Keep startup commands in their slots. Hats at equal heights retain their program order.
-		var declarations = commands.stream().filter(root -> root.definition.isDeclaration())
-			.sorted(Comparator.comparingInt(root -> root.position.y())).toList().iterator();
-		commands.replaceAll(root -> root.definition.isDeclaration() ? declarations.next() : root);
+		// Hats at equal heights retain their program order.
+		commands.sort(Comparator.comparingInt(root -> root.position.y()));
 	}
 
 	void placeFlow(Tile tile, Location from, CanvasPosition position) {
@@ -877,7 +912,7 @@ final class ScratchDraft {
 			return this == tile || children().anyMatch(child -> child.contains(tile));
 		}
 
-		@Override public int depth() { return 1 + children().mapToInt(Element::depth).max().orElse(0); }
+		@Override public int depth() { return (definition.isStartupHat() ? 0 : 1) + children().mapToInt(Element::depth).max().orElse(0); }
 		@Override public int count() {
 			if (definition.shape() != Shape.COMMAND)
 				return 0;
@@ -959,7 +994,7 @@ final class ScratchDraft {
 		Stream<Tile> tail() {
 			if (declarations)
 				return Stream.of(stack.get(index));
-			return stack.subList(index, stack.size()).stream().filter(tile -> !tile.definition.isDeclaration());
+			return stack.subList(index, stack.size()).stream();
 		}
 
 		@Override public boolean accepts(Element element) {

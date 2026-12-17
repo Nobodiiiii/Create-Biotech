@@ -1,0 +1,1396 @@
+{
+  "format": "create_biotech.scratch",
+  "version": 7,
+  "commands": [
+    {
+      "op": "create_biotech:redstone/define_frequency",
+      "shape": "command",
+      "inputs": [
+        {"type": "text", "value": "前"},
+        {
+          "op": "create_biotech:collections/list",
+          "shape": "reporter",
+          "inputs": [
+            {"type": "item", "value": "minecraft:compass"},
+            {"type": "item", "value": "minecraft:white_wool"}
+          ]
+        }
+      ],
+      "declaration": true,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "op": "create_biotech:redstone/define_frequency",
+      "shape": "command",
+      "inputs": [
+        {"type": "text", "value": "后"},
+        {
+          "op": "create_biotech:collections/list",
+          "shape": "reporter",
+          "inputs": [
+            {"type": "item", "value": "minecraft:compass"},
+            {"type": "item", "value": "minecraft:black_wool"}
+          ]
+        }
+      ],
+      "declaration": true,
+      "x": 300,
+      "y": 0
+    },
+    {
+      "op": "create_biotech:redstone/define_frequency",
+      "shape": "command",
+      "inputs": [
+        {"type": "text", "value": "左"},
+        {
+          "op": "create_biotech:collections/list",
+          "shape": "reporter",
+          "inputs": [
+            {"type": "item", "value": "minecraft:compass"},
+            {"type": "item", "value": "minecraft:orange_wool"}
+          ]
+        }
+      ],
+      "declaration": true,
+      "x": 0,
+      "y": 88
+    },
+    {
+      "op": "create_biotech:redstone/define_frequency",
+      "shape": "command",
+      "inputs": [
+        {"type": "text", "value": "右"},
+        {
+          "op": "create_biotech:collections/list",
+          "shape": "reporter",
+          "inputs": [
+            {"type": "item", "value": "minecraft:compass"},
+            {"type": "item", "value": "minecraft:purple_wool"}
+          ]
+        }
+      ],
+      "declaration": true,
+      "x": 300,
+      "y": 88
+    },
+    {
+      "op": "create_biotech:redstone/define_frequency",
+      "shape": "command",
+      "inputs": [
+        {"type": "text", "value": "航速"},
+        {
+          "op": "create_biotech:collections/list",
+          "shape": "reporter",
+          "inputs": [
+            {"type": "item", "value": "minecraft:compass"},
+            {"type": "item", "value": "minecraft:green_wool"}
+          ]
+        }
+      ],
+      "declaration": true,
+      "x": 0,
+      "y": 176
+    },
+    {
+      "op": "create_biotech:redstone/define_frequency",
+      "shape": "command",
+      "inputs": [
+        {"type": "text", "value": "高度"},
+        {
+          "op": "create_biotech:collections/list",
+          "shape": "reporter",
+          "inputs": [
+            {"type": "item", "value": "minecraft:compass"},
+            {"type": "item", "value": "minecraft:blue_wool"}
+          ]
+        }
+      ],
+      "declaration": true,
+      "x": 300,
+      "y": 176
+    },
+    {
+      "op": "create_biotech:redstone/define_frequency",
+      "shape": "command",
+      "inputs": [
+        {"type": "text", "value": "左桨"},
+        {
+          "op": "create_biotech:collections/list",
+          "shape": "reporter",
+          "inputs": [
+            {"type": "item", "value": "minecraft:compass"},
+            {"type": "item", "value": "minecraft:magenta_wool"}
+          ]
+        }
+      ],
+      "declaration": true,
+      "x": 0,
+      "y": 264
+    },
+    {
+      "op": "create_biotech:redstone/define_frequency",
+      "shape": "command",
+      "inputs": [
+        {"type": "text", "value": "右桨"},
+        {
+          "op": "create_biotech:collections/list",
+          "shape": "reporter",
+          "inputs": [
+            {"type": "item", "value": "minecraft:compass"},
+            {"type": "item", "value": "minecraft:cyan_wool"}
+          ]
+        }
+      ],
+      "declaration": true,
+      "x": 300,
+      "y": 264
+    },
+    {
+      "op": "create_biotech:flow/every",
+      "shape": "command",
+      "inputs": [
+        {"type": "number", "value": "4"}
+      ],
+      "mode": "ticks",
+      "declaration": true,
+      "bodies": [
+        [
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "停推半径"},
+              {"type": "number", "value": "24"}
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "放行高度档"},
+              {"type": "number", "value": "8"}
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "时刻"},
+              {"op": "create_biotech:flow/timer", "shape": "reporter", "mode": "ticks"}
+            ]
+          },
+          {
+            "op": "create_biotech:flow/if",
+            "shape": "command",
+            "inputs": [
+              {
+                "op": "create_biotech:operators/equals",
+                "shape": "boolean",
+                "mode": "equals",
+                "inputs": [
+                  {
+                    "op": "create_biotech:data/to_number",
+                    "shape": "reporter",
+                    "inputs": [
+                      {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "初始化"}]}
+                    ]
+                  },
+                  {"type": "number", "value": "0"}
+                ]
+              }
+            ],
+            "bodies": [
+              [
+                {
+                  "op": "create_biotech:data/define_variable",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "初始化"},
+                    {"type": "number", "value": "1"}
+                  ]
+                },
+                {
+                  "op": "create_biotech:data/define_variable",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "锁停"},
+                    {"type": "number", "value": "0"}
+                  ]
+                },
+                {
+                  "op": "create_biotech:data/define_variable",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "接管"},
+                    {"type": "number", "value": "0"}
+                  ]
+                },
+                {
+                  "op": "create_biotech:data/define_variable",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "停因"},
+                    {"type": "text", "value": "等待目标"}
+                  ]
+                },
+                {
+                  "op": "create_biotech:data/define_variable",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "允许时刻"},
+                    {"type": "number", "value": "110"}
+                  ]
+                },
+                {
+                  "op": "create_biotech:data/define_variable",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "上次距离"},
+                    {"type": "number", "value": "0"}
+                  ]
+                },
+                {
+                  "op": "create_biotech:data/define_variable",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "更新时刻"},
+                    {"type": "number", "value": "0"}
+                  ]
+                },
+                {
+                  "op": "create_biotech:data/define_variable",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "上次偏角"},
+                    {"type": "number", "value": "0"}
+                  ]
+                },
+                {
+                  "op": "create_biotech:data/define_variable",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "偏转趋势"},
+                    {"type": "number", "value": "0"}
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "前读数"},
+              {"op": "create_biotech:redstone/read_redstone", "shape": "reporter", "inputs": [{"type": "channel_name", "value": "前"}]}
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "后读数"},
+              {"op": "create_biotech:redstone/read_redstone", "shape": "reporter", "inputs": [{"type": "channel_name", "value": "后"}]}
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "左读数"},
+              {"op": "create_biotech:redstone/read_redstone", "shape": "reporter", "inputs": [{"type": "channel_name", "value": "左"}]}
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "右读数"},
+              {"op": "create_biotech:redstone/read_redstone", "shape": "reporter", "inputs": [{"type": "channel_name", "value": "右"}]}
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "航速读数"},
+              {"op": "create_biotech:redstone/read_redstone", "shape": "reporter", "inputs": [{"type": "channel_name", "value": "航速"}]}
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "高度读数"},
+              {"op": "create_biotech:redstone/read_redstone", "shape": "reporter", "inputs": [{"type": "channel_name", "value": "高度"}]}
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "距离"},
+              {
+                "op": "create_biotech:data/to_number",
+                "shape": "reporter",
+                "inputs": [
+                  {
+                    "op": "create_biotech:display/read_input_line",
+                    "shape": "reporter",
+                    "inputs": [
+                      {"type": "number", "value": "1"},
+                      {"type": "number", "value": "1"}
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "方向总量"},
+              {
+                "op": "create_biotech:operators/add",
+                "shape": "reporter",
+                "inputs": [
+                  {
+                    "op": "create_biotech:operators/add",
+                    "shape": "reporter",
+                    "inputs": [
+                      {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "前读数"}]},
+                      {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "后读数"}]}
+                    ]
+                  },
+                  {
+                    "op": "create_biotech:operators/add",
+                    "shape": "reporter",
+                    "inputs": [
+                      {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "左读数"}]},
+                      {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "右读数"}]}
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "左推"},
+              {"type": "number", "value": "0"}
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "右推"},
+              {"type": "number", "value": "0"}
+            ]
+          },
+          {
+            "op": "create_biotech:data/define_variable",
+            "shape": "command",
+            "inputs": [
+              {"type": "text", "value": "状态"},
+              {"type": "text", "value": "同步距离"}
+            ]
+          },
+          {
+            "op": "create_biotech:flow/if",
+            "shape": "command",
+            "inputs": [
+              {
+                "op": "create_biotech:operators/equals",
+                "shape": "boolean",
+                "mode": "equals",
+                "inputs": [
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "方向总量"}]},
+                  {"type": "number", "value": "0"}
+                ]
+              }
+            ],
+            "bodies": [
+              [
+                {
+                  "op": "create_biotech:data/set",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "允许时刻"},
+                    {
+                      "op": "create_biotech:operators/add",
+                      "shape": "reporter",
+                      "inputs": [
+                        {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "时刻"}]},
+                        {"type": "number", "value": "110"}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "op": "create_biotech:data/set",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "状态"},
+                    {"type": "text", "value": "等待指南针"}
+                  ]
+                },
+                {
+                  "op": "create_biotech:flow/if",
+                  "shape": "command",
+                  "inputs": [
+                    {
+                      "op": "create_biotech:operators/equals",
+                      "shape": "boolean",
+                      "mode": "equals",
+                      "inputs": [
+                        {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "接管"}]},
+                        {"type": "number", "value": "1"}
+                      ]
+                    }
+                  ],
+                  "bodies": [
+                    [
+                      {
+                        "op": "create_biotech:flow/if",
+                        "shape": "command",
+                        "inputs": [
+                          {
+                            "op": "create_biotech:operators/equals",
+                            "shape": "boolean",
+                            "mode": "equals",
+                            "inputs": [
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "锁停"}]},
+                              {"type": "number", "value": "0"}
+                            ]
+                          }
+                        ],
+                        "bodies": [
+                          [
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "锁停"},
+                                {"type": "number", "value": "1"}
+                              ]
+                            },
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "停因"},
+                                {"type": "text", "value": "航向消失，已停推"}
+                              ]
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "op": "create_biotech:flow/if",
+            "shape": "command",
+            "inputs": [
+              {
+                "op": "create_biotech:operators/equals",
+                "shape": "boolean",
+                "mode": "less",
+                "inputs": [
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "高度读数"}]},
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "放行高度档"}]}
+                ]
+              }
+            ],
+            "bodies": [
+              [
+                {
+                  "op": "create_biotech:data/set",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "状态"},
+                    {"type": "text", "value": "等待爬升"}
+                  ]
+                },
+                {
+                  "op": "create_biotech:flow/if",
+                  "shape": "command",
+                  "inputs": [
+                    {
+                      "op": "create_biotech:operators/equals",
+                      "shape": "boolean",
+                      "mode": "equals",
+                      "inputs": [
+                        {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "接管"}]},
+                        {"type": "number", "value": "1"}
+                      ]
+                    }
+                  ],
+                  "bodies": [
+                    [
+                      {
+                        "op": "create_biotech:flow/if",
+                        "shape": "command",
+                        "inputs": [
+                          {
+                            "op": "create_biotech:operators/equals",
+                            "shape": "boolean",
+                            "mode": "equals",
+                            "inputs": [
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "锁停"}]},
+                              {"type": "number", "value": "0"}
+                            ]
+                          }
+                        ],
+                        "bodies": [
+                          [
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "锁停"},
+                                {"type": "number", "value": "1"}
+                              ]
+                            },
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "停因"},
+                                {"type": "text", "value": "高度过低，已停推"}
+                              ]
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "op": "create_biotech:flow/if",
+            "shape": "command",
+            "inputs": [
+              {
+                "op": "create_biotech:operators/and",
+                "shape": "boolean",
+                "inputs": [
+                  {
+                    "op": "create_biotech:operators/equals",
+                    "shape": "boolean",
+                    "mode": "greater",
+                    "inputs": [
+                      {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "方向总量"}]},
+                      {"type": "number", "value": "0"}
+                    ]
+                  },
+                  {
+                    "op": "create_biotech:operators/equals",
+                    "shape": "boolean",
+                    "mode": "less_equal",
+                    "inputs": [
+                      {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "距离"}]},
+                      {"type": "number", "value": "0"}
+                    ]
+                  }
+                ]
+              }
+            ],
+            "bodies": [
+              [
+                {
+                  "op": "create_biotech:data/set",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "状态"},
+                    {"type": "text", "value": "等待距离输入"}
+                  ]
+                },
+                {
+                  "op": "create_biotech:flow/if",
+                  "shape": "command",
+                  "inputs": [
+                    {
+                      "op": "create_biotech:operators/equals",
+                      "shape": "boolean",
+                      "mode": "equals",
+                      "inputs": [
+                        {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "接管"}]},
+                        {"type": "number", "value": "1"}
+                      ]
+                    }
+                  ],
+                  "bodies": [
+                    [
+                      {
+                        "op": "create_biotech:flow/if",
+                        "shape": "command",
+                        "inputs": [
+                          {
+                            "op": "create_biotech:operators/equals",
+                            "shape": "boolean",
+                            "mode": "equals",
+                            "inputs": [
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "锁停"}]},
+                              {"type": "number", "value": "0"}
+                            ]
+                          }
+                        ],
+                        "bodies": [
+                          [
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "锁停"},
+                                {"type": "number", "value": "1"}
+                              ]
+                            },
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "停因"},
+                                {"type": "text", "value": "距离无效，已停推"}
+                              ]
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "op": "create_biotech:flow/if",
+            "shape": "command",
+            "inputs": [
+              {
+                "op": "create_biotech:operators/and",
+                "shape": "boolean",
+                "inputs": [
+                  {
+                    "op": "create_biotech:operators/and",
+                    "shape": "boolean",
+                    "inputs": [
+                      {
+                        "op": "create_biotech:operators/equals",
+                        "shape": "boolean",
+                        "mode": "greater",
+                        "inputs": [
+                          {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "方向总量"}]},
+                          {"type": "number", "value": "0"}
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:operators/equals",
+                        "shape": "boolean",
+                        "mode": "greater_equal",
+                        "inputs": [
+                          {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "高度读数"}]},
+                          {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "放行高度档"}]}
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "op": "create_biotech:operators/and",
+                    "shape": "boolean",
+                    "inputs": [
+                      {
+                        "op": "create_biotech:operators/equals",
+                        "shape": "boolean",
+                        "mode": "greater_equal",
+                        "inputs": [
+                          {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "时刻"}]},
+                          {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "允许时刻"}]}
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:operators/equals",
+                        "shape": "boolean",
+                        "mode": "greater",
+                        "inputs": [
+                          {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "距离"}]},
+                          {"type": "number", "value": "0"}
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "bodies": [
+              [
+                {
+                  "op": "create_biotech:flow/if",
+                  "shape": "command",
+                  "inputs": [
+                    {
+                      "op": "create_biotech:operators/equals",
+                      "shape": "boolean",
+                      "mode": "not_equals",
+                      "inputs": [
+                        {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "距离"}]},
+                        {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "上次距离"}]}
+                      ]
+                    }
+                  ],
+                  "bodies": [
+                    [
+                      {
+                        "op": "create_biotech:data/set",
+                        "shape": "command",
+                        "inputs": [
+                          {"type": "text", "value": "上次距离"},
+                          {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "距离"}]}
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:data/set",
+                        "shape": "command",
+                        "inputs": [
+                          {"type": "text", "value": "更新时刻"},
+                          {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "时刻"}]}
+                        ]
+                      }
+                    ]
+                  ]
+                },
+                {
+                  "op": "create_biotech:flow/if",
+                  "shape": "command",
+                  "inputs": [
+                    {
+                      "op": "create_biotech:operators/and",
+                      "shape": "boolean",
+                      "inputs": [
+                        {
+                          "op": "create_biotech:operators/equals",
+                          "shape": "boolean",
+                          "mode": "equals",
+                          "inputs": [
+                            {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "接管"}]},
+                            {"type": "number", "value": "1"}
+                          ]
+                        },
+                        {
+                          "op": "create_biotech:operators/equals",
+                          "shape": "boolean",
+                          "mode": "greater",
+                          "inputs": [
+                            {
+                              "op": "create_biotech:operators/subtract",
+                              "shape": "reporter",
+                              "inputs": [
+                                {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "时刻"}]},
+                                {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "更新时刻"}]}
+                              ]
+                            },
+                            {"type": "number", "value": "600"}
+                          ]
+                        }
+                      ]
+                    }
+                  ],
+                  "bodies": [
+                    [
+                      {
+                        "op": "create_biotech:flow/if",
+                        "shape": "command",
+                        "inputs": [
+                          {
+                            "op": "create_biotech:operators/equals",
+                            "shape": "boolean",
+                            "mode": "equals",
+                            "inputs": [
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "锁停"}]},
+                              {"type": "number", "value": "0"}
+                            ]
+                          }
+                        ],
+                        "bodies": [
+                          [
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "锁停"},
+                                {"type": "number", "value": "1"}
+                              ]
+                            },
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "停因"},
+                                {"type": "text", "value": "距离未更新，已停推"}
+                              ]
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                },
+                {
+                  "op": "create_biotech:flow/if",
+                  "shape": "command",
+                  "inputs": [
+                    {
+                      "op": "create_biotech:operators/equals",
+                      "shape": "boolean",
+                      "mode": "less_equal",
+                      "inputs": [
+                        {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "距离"}]},
+                        {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "停推半径"}]}
+                      ]
+                    }
+                  ],
+                  "bodies": [
+                    [
+                      {
+                        "op": "create_biotech:flow/if",
+                        "shape": "command",
+                        "inputs": [
+                          {
+                            "op": "create_biotech:operators/equals",
+                            "shape": "boolean",
+                            "mode": "equals",
+                            "inputs": [
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "锁停"}]},
+                              {"type": "number", "value": "0"}
+                            ]
+                          }
+                        ],
+                        "bodies": [
+                          [
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "锁停"},
+                                {"type": "number", "value": "1"}
+                              ]
+                            },
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "停因"},
+                                {"type": "text", "value": "到站，已停推"}
+                              ]
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                },
+                {
+                  "op": "create_biotech:flow/if",
+                  "shape": "command",
+                  "inputs": [
+                    {
+                      "op": "create_biotech:operators/equals",
+                      "shape": "boolean",
+                      "mode": "equals",
+                      "inputs": [
+                        {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "锁停"}]},
+                        {"type": "number", "value": "0"}
+                      ]
+                    }
+                  ],
+                  "bodies": [
+                    [
+                      {
+                        "op": "create_biotech:data/define_variable",
+                        "shape": "command",
+                        "inputs": [
+                          {"type": "text", "value": "偏角"},
+                          {
+                            "op": "create_biotech:operators/add",
+                            "shape": "reporter",
+                            "inputs": [
+                              {
+                                "op": "create_biotech:operators/subtract",
+                                "shape": "reporter",
+                                "inputs": [
+                                  {"type": "number", "value": "15"},
+                                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "前读数"}]}
+                                ]
+                              },
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "后读数"}]}
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:flow/if",
+                        "shape": "command",
+                        "inputs": [
+                          {
+                            "op": "create_biotech:operators/equals",
+                            "shape": "boolean",
+                            "mode": "greater",
+                            "inputs": [
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "左读数"}]},
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "右读数"}]}
+                            ]
+                          }
+                        ],
+                        "bodies": [
+                          [
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "偏角"},
+                                {
+                                  "op": "create_biotech:operators/subtract",
+                                  "shape": "reporter",
+                                  "inputs": [
+                                    {"type": "number", "value": "0"},
+                                    {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "偏角"}]}
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:flow/if",
+                        "shape": "command",
+                        "inputs": [
+                          {
+                            "op": "create_biotech:operators/equals",
+                            "shape": "boolean",
+                            "mode": "equals",
+                            "inputs": [
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "接管"}]},
+                              {"type": "number", "value": "0"}
+                            ]
+                          }
+                        ],
+                        "bodies": [
+                          [
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "上次偏角"},
+                                {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "偏角"}]}
+                              ]
+                            },
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "更新时刻"},
+                                {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "时刻"}]}
+                              ]
+                            },
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "接管"},
+                                {"type": "number", "value": "1"}
+                              ]
+                            }
+                          ]
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:data/define_variable",
+                        "shape": "command",
+                        "inputs": [
+                          {"type": "text", "value": "角差"},
+                          {
+                            "op": "create_biotech:operators/subtract",
+                            "shape": "reporter",
+                            "inputs": [
+                              {
+                                "op": "create_biotech:operators/mod",
+                                "shape": "reporter",
+                                "inputs": [
+                                  {
+                                    "op": "create_biotech:operators/add",
+                                    "shape": "reporter",
+                                    "inputs": [
+                                      {
+                                        "op": "create_biotech:operators/subtract",
+                                        "shape": "reporter",
+                                        "inputs": [
+                                          {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "偏角"}]},
+                                          {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "上次偏角"}]}
+                                        ]
+                                      },
+                                      {"type": "number", "value": "90"}
+                                    ]
+                                  },
+                                  {"type": "number", "value": "60"}
+                                ]
+                              },
+                              {"type": "number", "value": "30"}
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:data/set",
+                        "shape": "command",
+                        "inputs": [
+                          {"type": "text", "value": "偏转趋势"},
+                          {
+                            "op": "create_biotech:operators/add",
+                            "shape": "reporter",
+                            "inputs": [
+                              {
+                                "op": "create_biotech:operators/multiply",
+                                "shape": "reporter",
+                                "inputs": [
+                                  {"type": "number", "value": "0.8"},
+                                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "偏转趋势"}]}
+                                ]
+                              },
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "角差"}]}
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:data/set",
+                        "shape": "command",
+                        "inputs": [
+                          {"type": "text", "value": "上次偏角"},
+                          {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "偏角"}]}
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:data/define_variable",
+                        "shape": "command",
+                        "inputs": [
+                          {"type": "text", "value": "舵量"},
+                          {
+                            "op": "create_biotech:operators/add",
+                            "shape": "reporter",
+                            "inputs": [
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "偏角"}]},
+                              {
+                                "op": "create_biotech:operators/multiply",
+                                "shape": "reporter",
+                                "inputs": [
+                                  {"type": "number", "value": "2.5"},
+                                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "偏转趋势"}]}
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:data/define_variable",
+                        "shape": "command",
+                        "inputs": [
+                          {"type": "text", "value": "限速档"},
+                          {"type": "number", "value": "8"}
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:flow/if",
+                        "shape": "command",
+                        "inputs": [
+                          {
+                            "op": "create_biotech:operators/equals",
+                            "shape": "boolean",
+                            "mode": "less",
+                            "inputs": [
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "距离"}]},
+                              {
+                                "op": "create_biotech:operators/add",
+                                "shape": "reporter",
+                                "inputs": [
+                                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "停推半径"}]},
+                                  {"type": "number", "value": "36"}
+                                ]
+                              }
+                            ]
+                          }
+                        ],
+                        "bodies": [
+                          [
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "限速档"},
+                                {"type": "number", "value": "3"}
+                              ]
+                            }
+                          ]
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:data/set",
+                        "shape": "command",
+                        "inputs": [
+                          {"type": "text", "value": "状态"},
+                          {"type": "text", "value": "滑行"}
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:flow/if",
+                        "shape": "command",
+                        "inputs": [
+                          {
+                            "op": "create_biotech:operators/and",
+                            "shape": "boolean",
+                            "inputs": [
+                              {
+                                "op": "create_biotech:operators/and",
+                                "shape": "boolean",
+                                "inputs": [
+                                  {
+                                    "op": "create_biotech:operators/equals",
+                                    "shape": "boolean",
+                                    "mode": "greater_equal",
+                                    "inputs": [
+                                      {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "前读数"}]},
+                                      {"type": "number", "value": "13"}
+                                    ]
+                                  },
+                                  {
+                                    "op": "create_biotech:operators/equals",
+                                    "shape": "boolean",
+                                    "mode": "less",
+                                    "inputs": [
+                                      {
+                                        "op": "create_biotech:operators/abs",
+                                        "shape": "reporter",
+                                        "inputs": [
+                                          {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "舵量"}]}
+                                        ]
+                                      },
+                                      {"type": "number", "value": "1.6"}
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "create_biotech:operators/equals",
+                                "shape": "boolean",
+                                "mode": "less",
+                                "inputs": [
+                                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "航速读数"}]},
+                                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "限速档"}]}
+                                ]
+                              }
+                            ]
+                          }
+                        ],
+                        "bodies": [
+                          [
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "左推"},
+                                {"type": "number", "value": "15"}
+                              ]
+                            },
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "右推"},
+                                {"type": "number", "value": "15"}
+                              ]
+                            },
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "状态"},
+                                {"type": "text", "value": "直行"}
+                              ]
+                            }
+                          ]
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:flow/if",
+                        "shape": "command",
+                        "inputs": [
+                          {
+                            "op": "create_biotech:operators/equals",
+                            "shape": "boolean",
+                            "mode": "greater_equal",
+                            "inputs": [
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "舵量"}]},
+                              {"type": "number", "value": "1.6"}
+                            ]
+                          }
+                        ],
+                        "bodies": [
+                          [
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "左推"},
+                                {"type": "number", "value": "15"}
+                              ]
+                            },
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "状态"},
+                                {"type": "text", "value": "向右修正"}
+                              ]
+                            }
+                          ]
+                        ]
+                      },
+                      {
+                        "op": "create_biotech:flow/if",
+                        "shape": "command",
+                        "inputs": [
+                          {
+                            "op": "create_biotech:operators/equals",
+                            "shape": "boolean",
+                            "mode": "less_equal",
+                            "inputs": [
+                              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "舵量"}]},
+                              {"type": "number", "value": "-1.6"}
+                            ]
+                          }
+                        ],
+                        "bodies": [
+                          [
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "右推"},
+                                {"type": "number", "value": "15"}
+                              ]
+                            },
+                            {
+                              "op": "create_biotech:data/set",
+                              "shape": "command",
+                              "inputs": [
+                                {"type": "text", "value": "状态"},
+                                {"type": "text", "value": "向左修正"}
+                              ]
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "op": "create_biotech:flow/if",
+            "shape": "command",
+            "inputs": [
+              {
+                "op": "create_biotech:operators/equals",
+                "shape": "boolean",
+                "mode": "equals",
+                "inputs": [
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "锁停"}]},
+                  {"type": "number", "value": "1"}
+                ]
+              }
+            ],
+            "bodies": [
+              [
+                {
+                  "op": "create_biotech:data/set",
+                  "shape": "command",
+                  "inputs": [
+                    {"type": "text", "value": "状态"},
+                    {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "停因"}]}
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "op": "create_biotech:redstone/set_redstone",
+            "shape": "command",
+            "inputs": [
+              {"type": "channel_name", "value": "左桨"},
+              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "左推"}]}
+            ]
+          },
+          {
+            "op": "create_biotech:redstone/set_redstone",
+            "shape": "command",
+            "inputs": [
+              {"type": "channel_name", "value": "右桨"},
+              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "右推"}]}
+            ]
+          },
+          {
+            "op": "create_biotech:display/set_line",
+            "shape": "command",
+            "inputs": [
+              {"type": "number", "value": "1"},
+              {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "状态"}]}
+            ]
+          },
+          {
+            "op": "create_biotech:display/set_line",
+            "shape": "command",
+            "inputs": [
+              {"type": "number", "value": "2"},
+              {
+                "op": "create_biotech:text/join",
+                "shape": "reporter",
+                "inputs": [
+                  {"type": "text", "value": "目标距离 "},
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "距离"}]}
+                ]
+              }
+            ]
+          },
+          {
+            "op": "create_biotech:display/set_line",
+            "shape": "command",
+            "inputs": [
+              {"type": "number", "value": "3"},
+              {
+                "op": "create_biotech:text/join",
+                "shape": "reporter",
+                "inputs": [
+                  {"type": "text", "value": "前进速度档 "},
+                  {"op": "create_biotech:data/variable", "shape": "reporter", "inputs": [{"type": "text", "value": "航速读数"}]}
+                ]
+              }
+            ]
+          }
+        ]
+      ],
+      "x": 0,
+      "y": 352
+    }
+  ]
+}

@@ -23,7 +23,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 	public static final int BLOCKS_PER_COMPUTER = 128;
 	// Storage and packet readers accept a full workspace independently of the current network.
 	public static final int MAX_BLOCKS = 8192;
-	public static final int MAX_TREE_NODES = 65536;
+	public static final int MAX_TREE_NODES = 65536 + 1; // Room for the previously implicit startup hat.
 	public static final int MAX_DETACHED_VALUES = 4096;
 	public static final int MAX_DEPTH = 32;
 	public static final int MAX_LITERAL_LENGTH = 48;
@@ -47,11 +47,8 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 			commands = List.copyOf(commands);
 			if (commands.isEmpty())
 				throw new IllegalArgumentException("A detached stack requires a command");
-			for (Block block : commands) {
+			for (Block block : commands)
 				requireCommand(block);
-				if (block.definition().isDeclaration())
-					throw new IllegalArgumentException("Declarations have their own script roots");
-			}
 		}
 	}
 
@@ -72,7 +69,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		if (detachedValues.size() > MAX_DETACHED_VALUES)
 			throw new IllegalArgumentException("Too many detached values");
 		for (int index : declarationPositions.keySet())
-			if (index < 0 || index >= commands.size() || !commands.get(index).definition().isDeclaration())
+			if (index < 0 || index >= commands.size())
 				throw new IllegalArgumentException("Only root declarations have canvas positions");
 		validateBounds(commands, detachedStacks, detachedValues);
 	}
@@ -81,11 +78,22 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		return countStepBlocks(commands, detachedStacks) <= blockLimit;
 	}
 
+	/** Empty startup hats alone should not let a fresh computer start or replace a group's program. */
+	boolean hasCommands() {
+		return commands.stream().anyMatch(block -> block.op() != Op.STARTUP || !block.bodies().getFirst().isEmpty());
+	}
+
+	// The original startup hat never used a step slot. Additional hats cost one just like other declarations.
+	private static int startupAllowance(List<Block> commands) {
+		return commands.stream().anyMatch(block -> block.definition().isStartupHat()) ? 1 : 0;
+	}
+
 	private static void validateBounds(List<Block> commands, List<DetachedStack> detachedStacks, List<DetachedValue> detachedValues) {
-		int[] budget = { MAX_BLOCKS, MAX_TREE_NODES };
+		int[] budget = { MAX_BLOCKS + startupAllowance(commands), MAX_TREE_NODES };
 		for (Block command : commands) {
-			requireCommand(command);
-			measure(command, 1, budget);
+			if (!command.definition().isDeclaration())
+				throw new IllegalArgumentException("Executable stacks require a declaration");
+			measure(command, command.definition().isStartupHat() ? 0 : 1, budget);
 		}
 		for (DetachedStack stack : detachedStacks)
 			for (Block command : stack.commands())
@@ -96,7 +104,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 	}
 
 	private static int countStepBlocks(List<Block> commands, List<DetachedStack> detachedStacks) {
-		int steps = 0;
+		int steps = -startupAllowance(commands);
 		for (Block command : commands)
 			steps += countSteps(command);
 		for (DetachedStack stack : detachedStacks)
@@ -193,6 +201,10 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 
 	/** Assigns pre-order indices in saved program order for execution and editor diagnostics. */
 	public Map<Block, Integer> indexBlocks() {
+		return indexBlocks(commands);
+	}
+
+	static Map<Block, Integer> indexBlocks(List<Block> commands) {
 		Map<Block, Integer> indices = new IdentityHashMap<>();
 		int next = 0;
 		for (Block command : commands)
@@ -216,8 +228,6 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		budget[1]--;
 		if (depth > MAX_DEPTH || budget[0] < 0 || budget[1] < 0)
 			throw new IllegalArgumentException("Computer program exceeds its block or nesting limit");
-		if (depth > 1 && block.definition().isDeclaration())
-			throw new IllegalArgumentException("Declarations belong at the top level");
 		for (Input input : block.inputs())
 			if (input instanceof Block reporter)
 				measure(reporter, depth + 1, budget);
@@ -229,6 +239,8 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 	private static void requireCommand(Block block) {
 		if (block.definition().shape() != Shape.COMMAND)
 			throw new IllegalArgumentException("A script body requires command blocks");
+		if (block.definition().isDeclaration())
+			throw new IllegalArgumentException("Declarations belong at the top level");
 	}
 
 	public sealed interface Input permits Block, Literal, EmptyInput {}
@@ -414,6 +426,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 
 	/** Native execution signatures. The catalog supplies the palette, modes, defaults and unlock rules. */
 	public enum Op {
+		STARTUP(1),
 		WAIT(0, Socket.VALUE),
 		WAIT_UNTIL(0, Socket.CONDITION),
 		WAIT_STABLE(0, Socket.CONDITION, Socket.VALUE),
@@ -605,7 +618,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 
 		public boolean isDeclaration() {
 			return switch (this) {
-				case EVERY, DEFINE_PROCEDURE, ON_BROADCAST,
+				case STARTUP, EVERY, DEFINE_PROCEDURE, ON_BROADCAST,
 					DEFINE_FREQUENCY, WHEN_SIGNAL_CHANGED, WHEN_SIGNAL_RISES, WHEN_SIGNAL_FALLS,
 					WHEN_INPUT_PORT_CHANGED, SET_STOCK_FREQUENCY -> true;
 				default -> false;

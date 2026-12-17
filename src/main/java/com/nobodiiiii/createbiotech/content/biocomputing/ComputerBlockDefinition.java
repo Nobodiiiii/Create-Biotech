@@ -48,6 +48,12 @@ public record ComputerBlockDefinition(Saved saved, Op op, ResourceLocation opera
 	public Shape shape() { return saved.shape(); }
 	public boolean isDeclaration() { return saved.declaration(); }
 	public boolean missing() { return op == Op.MISSING; }
+
+	/** A missing startup definition must still fit the original workspace's depth and step limits. */
+	public boolean isStartupHat() {
+		return op == Op.STARTUP || missing() && saved.equals(ComputerCatalog.STARTUP) && slots.isEmpty() && bodyCount == 1;
+	}
+
 	public boolean requiresStockAccess() { return op == Op.SET_STOCK_FREQUENCY || op.hasStockNetworkInput(); }
 	public Slot slot(int index) { return slots.get(op.hasVariableInputs() ? index % slots.size() : index); }
 	public int bodyCount(int inputs) { return op.hasVariableInputs() ? op.bodyCount(inputs) : bodyCount; }

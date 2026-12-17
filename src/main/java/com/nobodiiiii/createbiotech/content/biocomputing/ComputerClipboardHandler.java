@@ -80,7 +80,7 @@ public final class ComputerClipboardHandler {
 		if (event.getLevel().isClientSide() || !canAccess(player, computer))
 			return;
 		ComputerProgram program = computer.program();
-		if (program.equals(ComputerProgram.EMPTY)) {
+		if (!program.hasCommands() && program.detachedStacks().isEmpty() && program.detachedValues().isEmpty()) {
 			computer.showInteractionMessage(player, "no_program");
 			return;
 		}

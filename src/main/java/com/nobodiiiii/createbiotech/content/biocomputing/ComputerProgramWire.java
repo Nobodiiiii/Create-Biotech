@@ -44,7 +44,7 @@ final class ComputerProgramWire {
 			List<DetachedValue> values = new ArrayList<>(valueCount);
 			for (int i = 0; i < valueCount; i++)
 				values.add(new DetachedValue(new CanvasPosition(buffer.readInt(), buffer.readInt()), reader.input(1)));
-			return new ComputerProgram(commands, positions, stacks, values);
+			return reader.program(commands, positions, stacks, values);
 		} catch (IllegalArgumentException invalid) {
 			throw new DecoderException("Invalid computer program", invalid);
 		}

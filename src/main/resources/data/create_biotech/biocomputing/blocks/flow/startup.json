@@ -1,0 +1,10 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:core",
+  "order": 0,
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.startup"
+  },
+  "shape": "command",
+  "operation": "create_biotech:startup"
+}

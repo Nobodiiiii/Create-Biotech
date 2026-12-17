@@ -80,9 +80,9 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private static final String KEY_VILLAGER_DATA = "VillagerData";
 	private static final String KEY_VILLAGER_APPEARANCE = "VillagerAppearance";
 
-	private ComputerProgram program = ComputerProgram.EMPTY;
-	private long programRevision;
 	private ComputerCatalog catalog = ComputerCatalog.server();
+	private ComputerProgram program = catalog.initialProgram();
+	private long programRevision;
 	private String profession = "";
 	@Nullable
 	private ComputerProgram restartProgram;
@@ -388,7 +388,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	@Nullable
 	private String savedProgramError(ComputerNetwork group) {
-		if (program.commands().isEmpty())
+		if (!program.hasCommands())
 			return "no_program";
 		if (!program.fits(group.blockLimit()))
 			return "scratch.block_limit";
@@ -428,7 +428,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	}
 
 	void startExecution(ComputerProgram submitted, ComputerNetwork io) {
-		restartProgram = submitted.commands().isEmpty() ? null : submitted;
+		restartProgram = submitted.hasCommands() ? submitted : null;
 		pendingAutoStart = false;
 		runtime.start(submitted, io);
 		setChanged();
@@ -811,20 +811,22 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		mergeEnabled = tag.getBoolean(KEY_MERGE_ENABLED);
 		redstonePowered = tag.getBoolean(KEY_REDSTONE_POWERED);
 		catalog = ComputerCatalog.server();
+		boolean separateExecution = tag.contains(KEY_RUNNING_PROGRAM, Tag.TAG_COMPOUND);
+		CompoundTag diagnostic = tag.getCompound(KEY_DIAGNOSTIC).copy();
 		ComputerProgram savedProgram = tag.contains(KEY_PROGRAM, Tag.TAG_COMPOUND)
-			? ComputerProgramNbt.read(tag.getCompound(KEY_PROGRAM))
-			: ComputerProgram.EMPTY;
+			? ComputerProgramNbt.read(tag.getCompound(KEY_PROGRAM), separateExecution ? null : diagnostic)
+			: catalog.initialProgram();
 		if (!program.equals(savedProgram)) {
 			program = savedProgram;
 			programRevision++;
 		}
-		ComputerProgram savedRunningProgram = tag.contains(KEY_RUNNING_PROGRAM, Tag.TAG_COMPOUND)
-			? ComputerProgramNbt.read(tag.getCompound(KEY_RUNNING_PROGRAM))
+		ComputerProgram savedRunningProgram = separateExecution
+			? ComputerProgramNbt.read(tag.getCompound(KEY_RUNNING_PROGRAM), diagnostic)
 			: program;
-		restartProgram = tag.getBoolean(KEY_AUTO_RUN) && !savedRunningProgram.commands().isEmpty() && !savedRunningProgram.hasEmptyInputs()
+		restartProgram = tag.getBoolean(KEY_AUTO_RUN) && savedRunningProgram.hasCommands() && !savedRunningProgram.hasEmptyInputs()
 			? savedRunningProgram : null;
 		pendingAutoStart = restartProgram != null;
-		runtime.loadError(savedRunningProgram, tag.getCompound(KEY_DIAGNOSTIC));
+		runtime.loadError(savedRunningProgram, diagnostic);
 		// A program in its final display interval must never replay its startup side effects.
 		if (restartProgram != null && tag.getLong(KEY_FINISH_AT) > 0) {
 			pendingAutoStart = false;
