@@ -202,6 +202,13 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		setChanged();
 	}
 
+	void clearLastOutput() {
+		if (!lastOutputLines.isEmpty()) {
+			lastOutputLines = List.of();
+			markIoChanged();
+		}
+	}
+
 	ComputerLibrary.LibrarySet localLibraries(ComputerCatalog next) {
 		if (catalog != next)
 			villagerLibraries = next.forProfession(profession);

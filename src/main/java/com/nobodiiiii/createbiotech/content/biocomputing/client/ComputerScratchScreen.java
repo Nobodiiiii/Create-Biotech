@@ -1208,11 +1208,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			} else {
 				statusShort = statusFull = text("status." + status.name().toLowerCase(Locale.ROOT));
 			}
-			statusColor = switch (status) {
-				case RUNNING -> 0xff8efc1a;
-				case EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, MISSING_BLOCK, DEFINITION_CHANGED, STACK_LIMIT, COLLECTION_LIMIT -> 0xffff8983;
-				default -> 0xffdce8ff;
-			};
+			statusColor = status == Status.RUNNING ? 0xff8efc1a : 0xffdce8ff;
 		}
 		boolean allowTooltips = drag == null && scrollbarDrag == null && inventoryPick == null
 			&& nameDropdown == null && contextActions == null;

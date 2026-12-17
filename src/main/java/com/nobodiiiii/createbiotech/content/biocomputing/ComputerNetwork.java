@@ -37,6 +37,7 @@ import net.minecraft.world.level.Level;
 /** One interpreter over the hardware of a loaded horizontal component. Only the machines persist data. */
 final class ComputerNetwork implements ComputerIO {
 	private final List<ComputerBlockEntity> members;
+	private final ComputerExecutionBudget executionBudget = new ComputerExecutionBudget();
 	private final ComputerChannelNames wirelessNames;
 	private final ComputerChannelNames stockNames;
 	private ComputerBlockEntity host;
@@ -239,8 +240,12 @@ final class ComputerNetwork implements ComputerIO {
 		host = source;
 		setOperator(operator);
 		resetDisplay();
+		clearLastOutput();
 		host.startExecution(program, this);
-		syncRunning();
+		if (host.runtime.hasError())
+			finish();
+		else
+			syncRunning();
 	}
 
 	private void setOperator(@Nullable UUID operator) {
@@ -334,6 +339,11 @@ final class ComputerNetwork implements ComputerIO {
 		return false;
 	}
 
+	private void clearLastOutput() {
+		for (ComputerBlockEntity member : members)
+			member.clearLastOutput();
+	}
+
 	// Capture the entire group together, including pages emptied by a shorter run.
 	private void rememberOutput() {
 		if (!hasOutputText())
@@ -396,6 +406,7 @@ final class ComputerNetwork implements ComputerIO {
 	}
 
 	@Override public int computerCount() { return members.size(); }
+	@Override public ComputerExecutionBudget executionBudget() { return executionBudget; }
 	@Override public ComputerChannelNames wirelessNames() { return wirelessNames; }
 	@Override public ComputerChannelNames stockNames() { return stockNames; }
 

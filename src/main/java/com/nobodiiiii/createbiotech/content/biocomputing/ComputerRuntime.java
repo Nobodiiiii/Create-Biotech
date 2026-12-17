@@ -40,7 +40,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 
-/** Deterministic tick-driven Scratch interpreter with bounded budgets and decoupled I/O. */
+/** Tick-driven Scratch interpreter with bounded budgets and decoupled I/O. */
 public final class ComputerRuntime {
 	public static final int MAX_VARIABLES = 1024;
 	static final int MAX_VALUE_LENGTH = 1024;
@@ -102,16 +102,25 @@ public final class ComputerRuntime {
 		variables.clear();
 		inlineCollections.clear();
 		cooldowns.clear();
-		blockIndices = program.indexBlocks();
 		currentBlock = null;
 		executionProgram = program;
 		diagnostic = null;
 		nextScript = 0;
 		activeBlockIndex = -1;
 		lastOrder = OrderResult.NONE;
-		connect(io);
-		evalBudget = Math.max(MIN_EVALS_PER_TICK, blockLimit * 8);
 		timerStartTick = io.gameTick();
+		try (var budget = io.executionBudget().begin(timerStartTick)) {
+			blockIndices = program.indexBlocks();
+			connect(io);
+			budget.check();
+			loadScripts(program, io);
+		} catch (ComputerExecutionBudget.Exceeded ignored) {
+			fail(Status.EXECUTION_LIMIT, io);
+		}
+	}
+
+	private void loadScripts(ComputerProgram program, ComputerIO io) {
+		evalBudget = Math.max(MIN_EVALS_PER_TICK, blockLimit * 8);
 		List<Block> startup = new ArrayList<>();
 		List<Block> scriptDeclarations = new ArrayList<>();
 		for (Block command : program.commands()) {
@@ -132,6 +141,7 @@ public final class ComputerRuntime {
 			script.begin(timerStartTick);
 			scripts.addFirst(script);
 		}
+		io.executionBudget().check();
 		if (scripts.isEmpty()) {
 			finish(Status.FINISHED);
 		} else {
@@ -157,6 +167,7 @@ public final class ComputerRuntime {
 	}
 
 	private boolean loadDeclaration(Block command, ComputerIO io) {
+		io.executionBudget().check();
 		currentBlock = command;
 		try {
 			if (command.op() == Op.DEFINE_FREQUENCY) {
@@ -274,6 +285,10 @@ public final class ComputerRuntime {
 		return status == Status.RUNNING;
 	}
 
+	boolean hasError() {
+		return status.isError();
+	}
+
 	void tick(ComputerIO io) {
 		if (status != Status.RUNNING)
 			return;
@@ -285,29 +300,30 @@ public final class ComputerRuntime {
 		}
 		stepBudget = Math.max(MIN_STEPS_PER_TICK, blockLimit * 4);
 		evalBudget = Math.max(MIN_EVALS_PER_TICK, blockLimit * 8);
-		try {
+		try (var budget = io.executionBudget().begin(now)) {
 			detectEvents(io);
+			budget.check();
+			tickScripts(io, now);
+		} catch (ComputerExecutionBudget.Exceeded ignored) {
+			fail(Status.EXECUTION_LIMIT, io);
 		} catch (ComputerValue.LimitExceeded ignored) {
 			fail(Status.COLLECTION_LIMIT, io);
-			return;
+		} finally {
+			activeScript = null;
 		}
+		if (isRunning() && !hasLiveScripts())
+			finishAfterOutputs(io);
+	}
+
+	private void tickScripts(ComputerIO io, long now) {
 		for (int i = 0; i < scripts.size() && stepBudget > 0 && evalBudget > 0 && status == Status.RUNNING; i++) {
 			Script script = scripts.get(nextScript);
 			nextScript = (nextScript + 1) % scripts.size();
 			if (script.frames.isEmpty() && script.pending)
 				script.begin(now);
 			activeScript = script;
-			try {
-				tickScript(script, io, now);
-			} catch (ComputerValue.LimitExceeded ignored) {
-				fail(Status.COLLECTION_LIMIT, io);
-				return;
-			} finally {
-				activeScript = null;
-			}
+			tickScript(script, io, now);
 		}
-		if (isRunning() && !hasLiveScripts())
-			finishAfterOutputs(io);
 	}
 
 	private boolean hasLiveScripts() {
@@ -343,6 +359,7 @@ public final class ComputerRuntime {
 				report(invalid.problem, io);
 			}
 			script.broadcast = false;
+			io.executionBudget().check();
 		}
 		changedInputPorts.clear();
 	}
@@ -396,6 +413,8 @@ public final class ComputerRuntime {
 				report(invalid.problem, io);
 				script.stopInvocation();
 			}
+			if (isRunning())
+				io.executionBudget().check();
 		}
 	}
 
@@ -659,6 +678,7 @@ public final class ComputerRuntime {
 				Block parent = currentBlock;
 				currentBlock = reporter;
 				ComputerValue result = evaluate(reporter, io);
+				io.executionBudget().check();
 				// On failure the diagnostic needs the innermost reporter that did not return.
 				currentBlock = parent;
 				yield result;
@@ -1314,12 +1334,13 @@ public final class ComputerRuntime {
 
 	public enum Status {
 		// STOPPED keeps its old network ordinal and diagnostic name. All normal exits now use FINISHED.
-		READY, RUNNING, FINISHED, STOPPED, EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, MISSING_BLOCK, DEFINITION_CHANGED, STACK_LIMIT, COLLECTION_LIMIT;
+		READY, RUNNING, FINISHED, STOPPED, EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, MISSING_BLOCK, DEFINITION_CHANGED, STACK_LIMIT, COLLECTION_LIMIT,
+		EXECUTION_LIMIT;
 
 		public boolean isError() {
 			return switch (this) {
 				case READY, RUNNING, FINISHED, STOPPED -> false;
-				case EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, MISSING_BLOCK, DEFINITION_CHANGED, STACK_LIMIT, COLLECTION_LIMIT -> true;
+				case EMPTY_VARIABLE, VARIABLE_LIMIT, LIBRARY_LOCKED, MISSING_BLOCK, DEFINITION_CHANGED, STACK_LIMIT, COLLECTION_LIMIT, EXECUTION_LIMIT -> true;
 			};
 		}
 	}

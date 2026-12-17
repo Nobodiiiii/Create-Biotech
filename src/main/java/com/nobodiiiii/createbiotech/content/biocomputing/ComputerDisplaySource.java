@@ -22,7 +22,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 /** Exposes the computer's (or merged group's) output lines to Create Display Links. */
 public final class ComputerDisplaySource extends DisplaySource {
-	// 0 = "All" (from line 1); 1..N = "From line X" (1-based)
+	// 0-based start line index: 0 = "From line 1", 1 = "From line 2", ...
 	private static final String KEY_START_LINE = "StartLine";
 	// 0 = "To last line"; 1..N = "To line X" (1-based, inclusive)
 	private static final String KEY_END_LINE = "EndLine";
@@ -36,13 +36,12 @@ public final class ComputerDisplaySource extends DisplaySource {
 		computer.pulseDisplayLink();
 		int totalLines = computer.outputLineCount();
 		CompoundTag config = context.sourceConfig();
-		int startOption = config.getInt(KEY_START_LINE);
+		int startIndex = config.getInt(KEY_START_LINE);
 		int endOption = config.getInt(KEY_END_LINE);
 		// Discard reads whose configured range is invalid or exceeds the current merged group size.
-		if (startOption < 0 || endOption < 0 || startOption > totalLines)
+		if (startIndex < 0 || startIndex >= totalLines || endOption < 0)
 			return EMPTY;
 
-		int startIndex = startOption == 0 ? 0 : startOption - 1;
 		int endExclusive = endOption == 0 ? totalLines : Math.min(endOption, totalLines);
 		if (endExclusive <= startIndex)
 			return EMPTY;
@@ -70,12 +69,10 @@ public final class ComputerDisplaySource extends DisplaySource {
 		int totalLines = computer == null ? ComputerIO.OUTPUT_LINES : Math.max(ComputerIO.OUTPUT_LINES, computer.outputLineCount());
 		if (isFirstLine) {
 			builder.addScrollInput(0, 137, (si, l) -> si
-					.withRange(0, totalLines + 1)
+					.withRange(0, totalLines)
 					.withShiftStep(ComputerIO.OUTPUT_LINES)
 					.titled(Component.translatable("create_biotech.display_source.computer_output.start_line"))
-					.format(i -> i == 0
-						? Component.translatable("create_biotech.display_source.computer_output.all_lines")
-						: Component.translatable("create_biotech.display_source.computer_output.from_line", i)),
+					.format(i -> Component.translatable("create_biotech.display_source.computer_output.from_line", i + 1)),
 				KEY_START_LINE);
 		} else {
 			builder.addScrollInput(0, 137, (si, l) -> si

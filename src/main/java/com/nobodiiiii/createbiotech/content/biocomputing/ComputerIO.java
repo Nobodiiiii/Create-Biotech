@@ -21,6 +21,8 @@ public interface ComputerIO {
 
 	int computerCount();
 
+	ComputerExecutionBudget executionBudget();
+
 	ComputerChannelNames wirelessNames();
 
 	ComputerChannelNames stockNames();
