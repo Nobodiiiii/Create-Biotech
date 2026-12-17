@@ -38,6 +38,7 @@ final class ScratchPanelArt {
 	private static final ResourceLocation HELP = CreateBiotech.asResource("biocomputing/help");
 	static final ScreenElement HELP_ICON = (graphics, x, y) -> graphics.blitSprite(HELP, x, y, 16, 16);
 	static final int CONSOLE_BORDER = 2;
+	static final int CONSOLE_ICON_SIZE = 10;
 	private static final int ITEM_SIZE = 12;
 	static final int LABEL_COLOR = 0xfff2ecdf;
 	private static final int BRASS_HIGHLIGHT = 0xffd4ad67;
@@ -224,11 +225,11 @@ final class ScratchPanelArt {
 			graphics.fill(area.x(), area.y(), area.right(), area.bottom(), color);
 	}
 
-	static void item(GuiGraphics graphics, ItemStack stack, int x, int y, int size) {
+	static void rowItem(GuiGraphics graphics, ItemStack stack, Rect row, int x, int size) {
 		if (stack.isEmpty())
 			return;
 		graphics.pose().pushPose();
-		graphics.pose().translate(x, y, 0);
+		graphics.pose().translate(x, row.centeredY(size), 0);
 		graphics.pose().scale(size / 16f, size / 16f, 1);
 		graphics.renderFakeItem(stack, 0, 0);
 		graphics.pose().popPose();
@@ -350,7 +351,7 @@ final class ScratchPanelArt {
 			int iconSpace = itemIcon == null || itemIcon.isEmpty() ? 0 : ITEM_SIZE + 2;
 			int x = (area.width() - font.width(caption) - (caption.isEmpty() ? ITEM_SIZE : iconSpace)) / 2;
 			if (itemIcon != null && !itemIcon.isEmpty())
-				item(graphics, itemIcon, x, area.centeredY(ITEM_SIZE), ITEM_SIZE);
+				rowItem(graphics, itemIcon, area, x, ITEM_SIZE);
 			graphics.drawString(font, caption, x + iconSpace, y, LABEL_COLOR, true);
 		}
 
@@ -364,8 +365,7 @@ final class ScratchPanelArt {
 			if (isHovered())
 				graphics.fill(2, 2, area.width() - 2, area.height() - 1, 0x30ffffff);
 			if (iconOnlyConsoleTab() && itemIcon != null) {
-				int iconSize = 10;
-				item(graphics, itemIcon, (area.width() - iconSize) / 2, area.centeredY(iconSize), iconSize);
+				rowItem(graphics, itemIcon, area, (area.width() - CONSOLE_ICON_SIZE) / 2, CONSOLE_ICON_SIZE);
 			} else {
 				graphics.drawString(font, caption, (area.width() - font.width(caption)) / 2, y, 0xffffffff, !selected);
 			}

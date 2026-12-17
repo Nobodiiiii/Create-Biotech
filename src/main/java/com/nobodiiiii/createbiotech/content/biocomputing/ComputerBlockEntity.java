@@ -52,7 +52,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	public static final ModelProperty<LeverLight> LEVER_LIGHT = new ModelProperty<>();
 	private static final int LEVER_TRAVEL_TICKS = 3;
 	private static final int LEVER_ACK_TIMEOUT = 10;
-	private static final int DISPLAY_NOTIFY_COOLDOWN = 5;
 	private static final int STOCK_REQUEST_EVENT = 1;
 	private static final int DISPLAY_PULSE_EVENT = 2;
 	private static final int RECEIVING = 1;
@@ -103,7 +102,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private boolean redstonePowered;
 	private boolean checkRedstoneOnLoad;
 	private boolean displayDirty;
-	private int displayCooldown;
 	private long displayPulseTick = -1;
 	private byte wirelessLights;
 	@Nullable
@@ -527,16 +525,9 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		super.setRemoved();
 	}
 
-	void tickDisplayOutput() {
-		if (displayCooldown > 0)
-			displayCooldown--;
-		flushDisplayOutput();
-	}
-
 	void flushDisplayOutput() {
-		if (displayDirty && displayCooldown == 0 && level instanceof ServerLevel) {
+		if (displayDirty && level instanceof ServerLevel) {
 			displayDirty = false;
-			displayCooldown = DISPLAY_NOTIFY_COOLDOWN;
 			publishDisplayOutput(worldPosition);
 			publishDisplayOutput(worldPosition.above());
 		}
@@ -686,8 +677,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	void markOutputChanged() {
 		displayDirty = true;
-		// Coalesce writes within the tick, but never shorten a new line's visible time.
-		displayCooldown = 0;
 		markIoChanged();
 	}
 
@@ -867,7 +856,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		}
 
 		displayDirty = true;
-		displayCooldown = 0;
 	}
 
 	/** Immutable model data. Ignore clothing and badge variants that vanilla never displays. */

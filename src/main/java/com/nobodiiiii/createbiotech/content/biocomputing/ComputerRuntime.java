@@ -42,11 +42,13 @@ import net.minecraft.network.chat.Component;
 
 /** Deterministic tick-driven Scratch interpreter with bounded budgets and decoupled I/O. */
 public final class ComputerRuntime {
-	public static final int MAX_VARIABLES = 24;
-	static final int MAX_VALUE_LENGTH = 128;
-	private static final int MAX_WAIT_TICKS = 20 * 60 * 60;
-	private static final int MAX_EXECUTION_FRAMES = 32;
-	static final int MAX_ENTRIES = 64;
+	public static final int MAX_VARIABLES = 1024;
+	static final int MAX_VALUE_LENGTH = 1024;
+	private static final int MAX_EXECUTION_FRAMES = 128;
+	static final int MAX_ENTRIES = 1024;
+	private static final int MIN_STEPS_PER_TICK = 4096;
+	private static final int MIN_EVALS_PER_TICK = 16384;
+	private static final int MIN_SCRIPT_STEPS_PER_TICK = 2048;
 	private static final ListValue EMPTY_LIST = new ListValue(List.of());
 	private static final MapValue EMPTY_MAP = new MapValue(Map.of());
 
@@ -108,7 +110,7 @@ public final class ComputerRuntime {
 		activeBlockIndex = -1;
 		lastOrder = OrderResult.NONE;
 		connect(io);
-		evalBudget = blockLimit * 4;
+		evalBudget = Math.max(MIN_EVALS_PER_TICK, blockLimit * 8);
 		timerStartTick = io.gameTick();
 		List<Block> startup = new ArrayList<>();
 		List<Block> scriptDeclarations = new ArrayList<>();
@@ -281,8 +283,8 @@ public final class ComputerRuntime {
 				stop();
 			return;
 		}
-		stepBudget = blockLimit * 4;
-		evalBudget = blockLimit * 4;
+		stepBudget = Math.max(MIN_STEPS_PER_TICK, blockLimit * 4);
+		evalBudget = Math.max(MIN_EVALS_PER_TICK, blockLimit * 8);
 		try {
 			detectEvents(io);
 		} catch (ComputerValue.LimitExceeded ignored) {
@@ -353,7 +355,8 @@ public final class ComputerRuntime {
 	private void tickScript(Script script, ComputerIO io, long now) {
 		boolean executedThisTick = false;
 		Deque<Frame> frames = script.frames;
-		for (int steps = 0; steps < blockLimit * 2 && stepBudget > 0 && evalBudget > 0
+		int maxSteps = Math.max(MIN_SCRIPT_STEPS_PER_TICK, blockLimit * 2);
+		for (int steps = 0; steps < maxSteps && stepBudget > 0 && evalBudget > 0
 			&& !frames.isEmpty() && now >= script.wakeTick && status == Status.RUNNING; steps++, stepBudget--) {
 			Frame frame = frames.getFirst();
 			currentBlock = frame.loop;
@@ -568,7 +571,7 @@ public final class ComputerRuntime {
 			case SEND_REDSTONE -> writeRedstone(block, condition(block, 1, io) ? 15 : 0, 0, io);
 			case SET_REDSTONE -> writeRedstone(block, power(block, io), 0, io);
 			case PULSE_REDSTONE -> writeRedstone(block, power(block, io),
-				block.definition().timeUnit().duration(requireNumber(value(block, 2, io), Problem.DURATION), MAX_WAIT_TICKS), io);
+				block.definition().timeUnit().duration(requireNumber(value(block, 2, io), Problem.DURATION)), io);
 			case SET_LINE -> io.setOutputLine(index(block, io, io.computerCount() * ComputerIO.OUTPUT_LINES, Problem.OUTPUT_LINE),
 				value(block, 1, io).asDisplayLine());
 			case DISPLAY -> io.appendOutput(value(block, 0, io).asDisplayLine());
@@ -851,13 +854,13 @@ public final class ComputerRuntime {
 			}
 			case FORMAT_NUMBER -> {
 				double value = args.apply(0).asNumber();
-				int decimals = Math.clamp(Math.round(args.apply(1).asNumber()), 0, 8);
+				int decimals = Math.clamp(Math.round(args.apply(1).asNumber()), 0, 16);
 				yield new Scalar(String.format(Locale.ROOT, "%." + decimals + "f", value));
 			}
 			case PROGRESS_BAR -> {
 				double value = args.apply(0).asNumber();
 				double total = args.apply(1).asNumber();
-				int width = Math.clamp(Math.round(args.apply(2).asNumber()), 1, 32);
+				int width = Math.clamp(Math.round(args.apply(2).asNumber()), 1, 128);
 				int filled = total <= 0 ? 0 : Math.clamp(Math.round(value / total * width), 0, width);
 				yield new Scalar("█".repeat(filled) + "░".repeat(width - filled));
 			}
@@ -1082,7 +1085,7 @@ public final class ComputerRuntime {
 	}
 
 	private int duration(Block block, int slot, ComputerIO io) {
-		return block.definition().timeUnit().duration(number(block, slot, io), MAX_WAIT_TICKS);
+		return block.definition().timeUnit().duration(number(block, slot, io));
 	}
 
 	private static double lerp(double a, double b, double share) {

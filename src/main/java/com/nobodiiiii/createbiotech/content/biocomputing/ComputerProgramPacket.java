@@ -215,9 +215,9 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 
 		private static Snapshot readSnapshot(RegistryFriendlyByteBuf buffer) {
 			Status status = buffer.readEnum(Status.class);
-			int activeBlockIndex = Math.clamp(buffer.readVarInt(), -1, ComputerProgram.MAX_BLOCKS - 1);
+			int activeBlockIndex = Math.clamp(buffer.readVarInt(), -1, ComputerProgram.MAX_TREE_NODES - 1);
 			Diagnostic diagnostic = buffer.readBoolean()
-				? new Diagnostic(buffer.readEnum(Problem.class), Math.clamp(buffer.readVarInt(), -1, ComputerProgram.MAX_BLOCKS - 1))
+				? new Diagnostic(buffer.readEnum(Problem.class), Math.clamp(buffer.readVarInt(), -1, ComputerProgram.MAX_TREE_NODES - 1))
 				: null;
 
 			// Even unbound channels require two string lengths and two signal bytes on the wire.

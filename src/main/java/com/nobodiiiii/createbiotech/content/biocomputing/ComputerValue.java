@@ -293,6 +293,8 @@ sealed interface ComputerValue permits ComputerValue.Scalar, ComputerValue.ListV
 		}
 	}
 
+	int MAX_COLLECTION_NODES = 16384;
+
 	private static Bounds measure(Collection<ComputerValue> entries) {
 		int size = 1;
 		int depth = 1;
@@ -301,7 +303,7 @@ sealed interface ComputerValue permits ComputerValue.Scalar, ComputerValue.ListV
 			size += bounds.size;
 			depth = Math.max(depth, bounds.depth + 1);
 		}
-		if (size > ComputerRuntime.MAX_ENTRIES * ComputerProgram.MAX_DEPTH || depth > ComputerProgram.MAX_DEPTH)
+		if (size > MAX_COLLECTION_NODES || depth > ComputerProgram.MAX_DEPTH)
 			throw new LimitExceeded();
 		return new Bounds(size, depth);
 	}

@@ -13,7 +13,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Literal
 abstract class ComputerProgramReader {
 	final ComputerCatalog catalog;
 	final int version;
-	int remaining = ComputerProgram.MAX_BLOCKS;
+	int remaining = ComputerProgram.MAX_TREE_NODES;
 
 	ComputerProgramReader(ComputerCatalog catalog, int version) {
 		this.catalog = catalog;
@@ -34,11 +34,7 @@ abstract class ComputerProgramReader {
 	}
 
 	final Block finish(Saved saved, List<Input> inputs, List<List<Block>> bodies) {
-		Block block = catalog.bind(saved, inputs, bodies);
-		remaining -= block.definition().blockCost(inputs.size()) - 1;
-		if (remaining < 0)
-			throw new IllegalArgumentException("Too many branches");
-		return block;
+		return catalog.bind(saved, inputs, bodies);
 	}
 
 	final Block legacy(String op, List<Input> inputs, List<List<Block>> bodies) {

@@ -99,7 +99,7 @@ final class ComputerProgramNbt {
 					reader.commands(entry.getList(KEY_COMMANDS, Tag.TAG_COMPOUND), 1)));
 			}
 			ListTag detachedValues = tag.getList(KEY_DETACHED_VALUES, Tag.TAG_COMPOUND);
-			if (detachedValues.size() > ComputerProgram.MAX_BLOCKS)
+			if (detachedValues.size() > ComputerProgram.MAX_DETACHED_VALUES)
 				throw new IllegalArgumentException("Too many detached values");
 			List<DetachedValue> values = new ArrayList<>(detachedValues.size());
 			for (int i = 0; i < detachedValues.size(); i++) {

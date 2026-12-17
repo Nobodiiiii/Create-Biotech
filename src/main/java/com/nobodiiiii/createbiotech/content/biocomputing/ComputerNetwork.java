@@ -302,7 +302,7 @@ final class ComputerNetwork implements ComputerIO {
 		}
 		for (ComputerBlockEntity member : members) {
 			member.wireless.flushOutputs();
-			member.tickDisplayOutput();
+			member.flushDisplayOutput();
 		}
 	}
 
@@ -541,7 +541,7 @@ final class ComputerNetwork implements ComputerIO {
 	public OrderResult orderStock(int slot, String address, List<OrderEntry> items) {
 		ComputerBlockEntity member = stock(slot);
 		return libraries.includesLogistics()
-			? member.logistics.order(slot % STOCK_NETWORK_SLOTS, address.strip(), items, gameTick(), member::setChanged, member::pulseStockRequest)
+			? member.logistics.order(slot % STOCK_NETWORK_SLOTS, address.strip(), items, member::pulseStockRequest)
 			: OrderResult.NETWORK_UNAVAILABLE;
 	}
 

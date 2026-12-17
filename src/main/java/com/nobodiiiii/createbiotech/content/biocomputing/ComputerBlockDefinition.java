@@ -52,10 +52,12 @@ public record ComputerBlockDefinition(Saved saved, Op op, ResourceLocation opera
 	public Slot slot(int index) { return slots.get(op.hasVariableInputs() ? index % slots.size() : index); }
 	public int bodyCount(int inputs) { return op.hasVariableInputs() ? op.bodyCount(inputs) : bodyCount; }
 	public int blockCost(int inputs) {
+		if (shape() != Shape.COMMAND)
+			return 0;
 		if (!missing())
 			return op.blockCost(inputs);
-		// A missing variable-branch block must still consume the workspace budget.
-		return Math.max(Math.max(1, Math.ceilDiv(inputs, ComputerOperations.MAX_INPUTS)), bodyCount - 1);
+		// A missing variable-branch command still consumes the workspace budget.
+		return Math.max(1, bodyCount - 1);
 	}
 	public boolean fits(int inputs, int bodies) {
 		return (op.hasVariableInputs() ? op.acceptsInputCount(inputs) : inputs == slots.size()) && bodies == bodyCount(inputs);

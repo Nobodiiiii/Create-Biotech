@@ -43,6 +43,7 @@ final class ScratchDraft {
 	private int blockLimit = ComputerProgram.BLOCKS_PER_COMPUTER;
 	private long countRevision = -1;
 	private int cachedCount;
+	private int cachedNodes;
 
 	final List<Tile> commands = new ArrayList<>();
 	final List<CanvasStack> detachedStacks = new ArrayList<>();
@@ -82,16 +83,30 @@ final class ScratchDraft {
 
 	void setBlockLimit(int limit) { blockLimit = limit; }
 	int blockLimit() { return blockLimit; }
-	boolean overLimit() { return looseData.size() > blockLimit || blockCount() > blockLimit; }
+	boolean overLimit() {
+		return blockCount() > blockLimit || totalNodeCount() > ComputerProgram.MAX_TREE_NODES
+			|| looseData.size() > ComputerProgram.MAX_DETACHED_VALUES;
+	}
 
 	int blockCount() {
+		refreshCounts();
+		return cachedCount;
+	}
+
+	private int totalNodeCount() {
+		refreshCounts();
+		return cachedNodes;
+	}
+
+	private void refreshCounts() {
 		if (countRevision != revision) {
 			cachedCount = commands.stream().mapToInt(Tile::count).sum()
-				+ detachedStacks.stream().flatMap(stack -> stack.tiles.stream()).mapToInt(Tile::count).sum()
-				+ looseData.stream().mapToInt(data -> data.element.count()).sum();
+				+ detachedStacks.stream().flatMap(stack -> stack.tiles.stream()).mapToInt(Tile::count).sum();
+			cachedNodes = commands.stream().mapToInt(Tile::nodes).sum()
+				+ detachedStacks.stream().flatMap(stack -> stack.tiles.stream()).mapToInt(Tile::nodes).sum()
+				+ looseData.stream().mapToInt(data -> data.element.nodes()).sum();
 			countRevision = revision;
 		}
-		return cachedCount;
 	}
 
 	long layer(Object root) {
@@ -334,7 +349,7 @@ final class ScratchDraft {
 				if (!point.declarations && seenStacks.add(point.stack))
 					copySelectedRuns(point.stack, positions, stacks);
 			} else {
-				if (values.size() >= ComputerProgram.MAX_BLOCKS)
+				if (values.size() >= ComputerProgram.MAX_DETACHED_VALUES)
 					return Optional.empty();
 				values.add(new DetachedValue(pos, element.snapshot()));
 			}
@@ -370,8 +385,9 @@ final class ScratchDraft {
 	private boolean fitsSelection(ScratchDraft selection) {
 		return !(selection.commands.isEmpty() && selection.detachedStacks.isEmpty() && selection.looseData.isEmpty())
 			&& selection.commands.stream().allMatch(tile -> tile.definition.isDeclaration() && tile.position != null)
-			&& looseData.size() + selection.looseData.size() <= blockLimit
-			&& blockCount() + selection.blockCount() <= blockLimit;
+			&& looseData.size() + selection.looseData.size() <= ComputerProgram.MAX_DETACHED_VALUES
+			&& totalNodeCount() + selection.totalNodeCount() <= ComputerProgram.MAX_TREE_NODES
+			&& (selection.blockCount() == 0 || blockCount() + selection.blockCount() <= blockLimit);
 	}
 
 	List<Element> pasteSelection(ComputerProgram selection, int x, int y, Map<Tile, CanvasPosition> currentDeclarationPositions) {
@@ -429,8 +445,7 @@ final class ScratchDraft {
 	void setData(Location location, Datum datum, DataType targetType, String value) {
 		if (targetType == DataType.NUMBER && value.isEmpty() && !isChannelLabel(location))
 			value = DataType.NUMBER.initial();
-		DataType type = value.length() <= targetType.maxLength() && targetType.isValid(value)
-			&& canConvertDatum(location, datum.type, targetType, null) ? targetType : DataType.TEXT;
+		DataType type = value.length() <= targetType.maxLength() && targetType.isValid(value) ? targetType : DataType.TEXT;
 		if (datum.type != type || !datum.text.equals(value)) {
 			DeclarationName before = DeclarationName.at(location);
 			recordUndo();
@@ -440,15 +455,6 @@ final class ScratchDraft {
 			raiseContaining(location);
 			revision++;
 		}
-	}
-
-	boolean canConvertDatum(Location location, DataType fromType, DataType toType, @Nullable Element replaced) {
-		if (!toType.countsAsBlock() || fromType.countsAsBlock())
-			return true;
-		if (location != null && location.depth() > ComputerProgram.MAX_DEPTH)
-			return false;
-		int removedBlocks = replaced == null ? 0 : replaced.count();
-		return blockCount() - removedBlocks + 1 <= blockLimit;
 	}
 
 	static Op nameFamily(Op op) {
@@ -575,23 +581,14 @@ final class ScratchDraft {
 		return true;
 	}
 
-	void editCollection(Tile list, int row, int depth) {
+	void editCollection(Tile list, int row) {
 		int rowSize = list.definition.slots().size();
 		if (row < 0) {
 			if (list.fields.size() >= list.op().maxInputs())
 				return;
 			recordUndo();
-			int available = depth >= ComputerProgram.MAX_DEPTH ? 0 : blockLimit - blockCount();
-			for (Slot slot : list.definition.slots()) {
-				Field field = Field.withDefault(slot);
-				if (field.value != null && field.value.count() > 0) {
-					if (available <= 0)
-						field.value = null;
-					else
-						available--;
-				}
-				list.fields.add(field);
-			}
+			for (Slot slot : list.definition.slots())
+				list.fields.add(Field.withDefault(slot));
 		} else {
 			recordUndo();
 			list.fields.subList(row * rowSize, (row + 1) * rowSize).clear();
@@ -632,12 +629,15 @@ final class ScratchDraft {
 		if (from != null && replaced != null && replaced.contains(from.owner()))
 			return false;
 		boolean addsLooseValue = to instanceof LoosePoint || (keepReplaced && replaced != null);
-		if (addsLooseValue && !(from instanceof LoosePoint) && looseData.size() >= blockLimit)
+		if (addsLooseValue && !(from instanceof LoosePoint) && looseData.size() >= ComputerProgram.MAX_DETACHED_VALUES)
 			return false;
 		if (from != null)
 			return true;
 		int removedBlocks = keepReplaced || replaced == null ? 0 : replaced.count();
-		return blockCount() - removedBlocks + element.count() <= blockLimit;
+		int removedNodes = keepReplaced || replaced == null ? 0 : replaced.nodes();
+		if (totalNodeCount() - removedNodes + element.nodes() > ComputerProgram.MAX_TREE_NODES)
+			return false;
+		return element.count() == 0 || blockCount() - removedBlocks + element.count() <= blockLimit;
 	}
 
 	private static boolean fitsAt(Element element, Location to) {
@@ -741,6 +741,7 @@ final class ScratchDraft {
 	sealed interface Element permits Tile, Datum {
 		Input snapshot();
 		int count();
+		int nodes();
 		int depth();
 		boolean isValue();
 		default boolean contains(Tile tile) { return false; }
@@ -760,8 +761,9 @@ final class ScratchDraft {
 			return new Literal(text, type);
 		}
 
-		@Override public int count() { return type.countsAsBlock() ? 1 : 0; }
-		@Override public int depth() { return count(); }
+		@Override public int count() { return 0; }
+		@Override public int nodes() { return 0; }
+		@Override public int depth() { return 0; }
 		@Override public boolean isValue() { return true; }
 	}
 
@@ -876,7 +878,13 @@ final class ScratchDraft {
 		}
 
 		@Override public int depth() { return 1 + children().mapToInt(Element::depth).max().orElse(0); }
-		@Override public int count() { return definition.blockCost(fields.size()) + children().mapToInt(Element::count).sum(); }
+		@Override public int count() {
+			if (definition.shape() != Shape.COMMAND)
+				return 0;
+			return definition.blockCost(fields.size())
+				+ bodies.stream().flatMap(List::stream).mapToInt(Tile::count).sum();
+		}
+		@Override public int nodes() { return 1 + children().mapToInt(Element::nodes).sum(); }
 		@Override public boolean isValue() { return definition.shape() != Shape.COMMAND; }
 
 		private Stream<Element> children() {

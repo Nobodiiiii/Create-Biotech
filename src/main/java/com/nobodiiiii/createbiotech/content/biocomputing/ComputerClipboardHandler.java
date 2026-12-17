@@ -159,7 +159,7 @@ public final class ComputerClipboardHandler {
 			return ComputerProgram.EMPTY;
 		try (var gzip = new GZIPInputStream(new ByteArrayInputStream(data));
 			var input = new DataInputStream(new BufferedInputStream(gzip))) {
-			CompoundTag tag = NbtIo.read(input, new NbtAccounter(MAX_NBT_BYTES, 64));
+			CompoundTag tag = NbtIo.read(input, new NbtAccounter(MAX_NBT_BYTES, 512));
 			// Read through the gzip trailer to verify the checksum before replacing anyone's program.
 			return input.read() == -1 ? ComputerProgramNbt.read(tag) : ComputerProgram.EMPTY;
 		} catch (IOException | RuntimeException invalid) {

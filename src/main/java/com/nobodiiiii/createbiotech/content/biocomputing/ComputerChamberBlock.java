@@ -75,11 +75,7 @@ public class ComputerChamberBlock extends Block implements CBMultiBlockLifecycle
 
 	@Override
 	public BlockState getStateForPlacement(BlockPlaceContext context) {
-		Level level = context.getLevel();
-		BlockPos upper = context.getClickedPos().above();
-		Player player = context.getPlayer();
-		if (level.isOutsideBuildHeight(upper) || !level.getWorldBorder().isWithinBounds(upper)
-			|| !level.getBlockState(upper).canBeReplaced() || (player != null && !level.mayInteract(player, upper)))
+		if (!CBMultiBlockLifecycle.canPlaceUpperHalf(context.getClickedPos(), context))
 			return null;
 		return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
 	}
@@ -91,10 +87,7 @@ public class ComputerChamberBlock extends Block implements CBMultiBlockLifecycle
 
 	@Override
 	protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
-		if (state.getValue(HALF) == DoubleBlockHalf.UPPER)
-			return level.getBlockState(pos.below()) == state.setValue(HALF, DoubleBlockHalf.LOWER);
-		BlockPos below = pos.below();
-		return level.getBlockState(below).isFaceSturdy(level, below, Direction.UP);
+		return isLower(state) || level.getBlockState(pos.below()) == state.setValue(HALF, DoubleBlockHalf.LOWER);
 	}
 
 	@Override
@@ -106,7 +99,7 @@ public class ComputerChamberBlock extends Block implements CBMultiBlockLifecycle
 	@Override
 	protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbour, LevelAccessor level,
 		BlockPos pos, BlockPos neighbourPos) {
-		if (direction.getAxis().isVertical())
+		if (direction == state.getValue(HALF).getDirectionToOther())
 			CBMultiBlockLifecycle.scheduleValidation(level, pos, this);
 		return super.updateShape(state, direction, neighbour, level, pos, neighbourPos);
 	}
@@ -114,7 +107,7 @@ public class ComputerChamberBlock extends Block implements CBMultiBlockLifecycle
 	@Override
 	protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
 		BlockPos lowerPos = getMultiBlockAnchor(pos, state);
-		if (!hasPair(level, lowerPos, state.setValue(HALF, DoubleBlockHalf.LOWER)) || !state.canSurvive(level, pos))
+		if (!hasPair(level, lowerPos, state.setValue(HALF, DoubleBlockHalf.LOWER)))
 			level.destroyBlock(pos, isLower(state));
 	}
 

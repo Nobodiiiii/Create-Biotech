@@ -1,0 +1,44 @@
+{
+  "type": "create:mechanical_crafting",
+  "category": "misc",
+  "pattern": [
+    "SDR",
+    "PLE",
+    " H ",
+    " T ",
+    " C "
+  ],
+  "key": {
+    "S": {
+      "item": "create:stock_link"
+    },
+    "D": {
+      "item": "create:display_link"
+    },
+    "R": {
+      "item": "create:redstone_link"
+    },
+    "P": {
+      "item": "create:precision_mechanism"
+    },
+    "L": {
+      "item": "minecraft:lever"
+    },
+    "E": {
+      "item": "create_biotech:bio_electrode"
+    },
+    "H": {
+      "item": "create:brass_sheet"
+    },
+    "T": {
+      "item": "create:sturdy_sheet"
+    },
+    "C": {
+      "item": "create:brass_casing"
+    }
+  },
+  "result": {
+    "id": "create_biotech:empty_biocomputer"
+  },
+  "accept_mirrored": true
+}

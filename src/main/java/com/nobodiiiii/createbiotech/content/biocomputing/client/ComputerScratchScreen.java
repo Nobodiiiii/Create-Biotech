@@ -139,6 +139,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	// JEI's IngredientGridWithNavigationLayout insets each side by 6 + 5 + 2 with the background on.
 	private static final int JEI_WIDTH = 5 * SLOT_SIZE + 2 * (6 + 5 + 2);
 
+	// Share the player's adjustments across editors until the client exits.
+	private static int sessionWidthAdjustment, sessionHeightAdjustment;
+
 	private final ScratchDraft draft;
 	private final CanvasViewport viewport = new CanvasViewport();
 	private final ScratchTerminal terminal = new ScratchTerminal();
@@ -154,7 +157,6 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private int unavailableIndex = -1;
 	private ScratchCanvas canvas;
 	private float panelScale = 1;
-	private int widthAdjustment, heightAdjustment;
 	private ResizeDrag resizeDrag;
 	private DoubleConsumer scrollbarDrag;
 	private Rect panelArea, titleVillager, paletteArea, workspaceArea, canvasArea, consoleArea, consoleBody, inventoryArea, resizeGrip;
@@ -233,7 +235,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		}
 		reload = iconButton("reload_program", AllIcons.I_REFRESH, this::reloadProgram);
 		reload.setTooltip(Tooltip.create(text("reload_program_tooltip")));
-		sizePanel(availableWidth() + widthAdjustment, availableHeight() + heightAdjustment);
+		sizePanel(availableWidth() + sessionWidthAdjustment, availableHeight() + sessionHeightAdjustment);
 	}
 
 	private void initToolbar() {
@@ -1375,9 +1377,17 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				layout = canvas.layout(draft, input);
 			finishInput();
 		}
-		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && overResizeGrip(screenX, screenY)) {
-			resizeDrag = new ResizeDrag(screenX, screenY, getXSize(), getYSize());
-			return true;
+		if (overResizeGrip(screenX, screenY)) {
+			if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+				resizeDrag = new ResizeDrag(screenX, screenY, getXSize(), getYSize());
+				return true;
+			}
+			if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+				sessionWidthAdjustment = 0;
+				sessionHeightAdjustment = 0;
+				sizePanel(availableWidth(), availableHeight());
+				return true;
+			}
 		}
 		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && paletteArea.contains(mouseX, mouseY)) {
 			for (PaletteRow item : paletteRows) {
@@ -1449,7 +1459,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				if (!draft.editElseIf(control.tile(), control.row()))
 					flashStatus(text("else_if_limit", draft.blockLimit()), 0xffff8983);
 			} else {
-				draft.editCollection(control.tile(), control.row(), picked.location().depth());
+				draft.editCollection(control.tile(), control.row());
 			}
 			return true;
 		}
@@ -1585,9 +1595,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 						if (tag != null)
 							coerced = new Datum(DataType.ITEM_TAG, tag);
 					}
-					Element replaced = ejection == null ? point.field().value : null;
-					if (coerced != null && draft.canConvertDatum(point, datum.type, coerced.type, replaced)
-						&& draft.canDrop(coerced, released.from(), point, ejection != null)) {
+					if (coerced != null && draft.canDrop(coerced, released.from(), point, ejection != null)) {
 						dropped = coerced;
 					}
 				}
@@ -1629,8 +1637,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		if (requestedWidth == imageWidth && requestedHeight == imageHeight)
 			return;
 		sizePanel(requestedWidth, requestedHeight);
-		widthAdjustment = imageWidth - availableWidth();
-		heightAdjustment = imageHeight - availableHeight();
+		sessionWidthAdjustment = imageWidth - availableWidth();
+		sessionHeightAdjustment = imageHeight - availableHeight();
 	}
 
 	@Override

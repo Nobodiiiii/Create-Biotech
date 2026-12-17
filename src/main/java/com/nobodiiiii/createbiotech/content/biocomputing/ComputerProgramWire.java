@@ -40,7 +40,7 @@ final class ComputerProgramWire {
 			List<DetachedStack> stacks = new ArrayList<>(count);
 			for (int i = 0; i < count; i++)
 				stacks.add(new DetachedStack(new CanvasPosition(buffer.readInt(), buffer.readInt()), reader.commands(1)));
-			int valueCount = readCount(buffer, ComputerProgram.MAX_BLOCKS);
+			int valueCount = readCount(buffer, ComputerProgram.MAX_DETACHED_VALUES);
 			List<DetachedValue> values = new ArrayList<>(valueCount);
 			for (int i = 0; i < valueCount; i++)
 				values.add(new DetachedValue(new CanvasPosition(buffer.readInt(), buffer.readInt()), reader.input(1)));

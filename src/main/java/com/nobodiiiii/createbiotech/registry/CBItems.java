@@ -60,6 +60,7 @@ import com.nobodiiiii.createbiotech.content.allay.item.allaycourier.IncompleteAl
 
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.DoubleHighBlockItem;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -131,13 +132,13 @@ public class CBItems {
 		() -> new SlimeCultureChamberItem(CBBlocks.SLIME_CULTURE_CHAMBER.get(), new Item.Properties()));
 
 	public static final DeferredHolder<Item, Item> EMPTY_COMPUTER = ITEMS.register("empty_biocomputer",
-		() -> new BlockItem(CBBlocks.EMPTY_COMPUTER.get(), new Item.Properties()));
+		() -> new DoubleHighBlockItem(CBBlocks.EMPTY_COMPUTER.get(), new Item.Properties()));
 
 	public static final DeferredHolder<Item, Item> COMPUTER = ITEMS.register("biocomputer",
-		() -> new BlockItem(CBBlocks.COMPUTER.get(), new Item.Properties()));
+		() -> new DoubleHighBlockItem(CBBlocks.COMPUTER.get(), new Item.Properties()));
 
 	public static final DeferredHolder<Item, Item> CREATIVE_COMPUTER = ITEMS.register("creative_biocomputer",
-		() -> new BlockItem(CBBlocks.CREATIVE_COMPUTER.get(), new Item.Properties()));
+		() -> new DoubleHighBlockItem(CBBlocks.CREATIVE_COMPUTER.get(), new Item.Properties()));
 
 	public static final DeferredHolder<Item, Item> SURGICAL_TABLE = ITEMS.register("surgical_table",
 		() -> new BlockItem(CBBlocks.SURGICAL_TABLE.get(), new Item.Properties()));

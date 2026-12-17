@@ -63,7 +63,7 @@ public interface ComputerIO {
 	OrderResult orderStock(int slot, String address, List<OrderEntry> items);
 
 	enum OrderResult {
-		NONE, PACKED, PARTIAL, NOT_PACKED, COOLDOWN, INSUFFICIENT_STOCK, PACKAGER_BUSY, NETWORK_UNAVAILABLE, INVALID_ORDER, ORDER_TOO_LARGE;
+		NONE, PACKED, PARTIAL, NOT_PACKED, INSUFFICIENT_STOCK, PACKAGER_BUSY, NETWORK_UNAVAILABLE, INVALID_ORDER;
 
 		private static final List<String> KEYS = Arrays.stream(values()).map(OrderResult::key).toList();
 		private final String key = name().toLowerCase(Locale.ROOT);

@@ -18,7 +18,6 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderEntry;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.logistics.BigItemStack;
-import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.packager.InventorySummary;
 import com.simibubi.create.content.logistics.packager.PackagingRequest;
 import com.simibubi.create.content.logistics.packagerLink.LogisticsManager;
@@ -36,15 +35,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 final class ComputerLogistics {
-	private static final int ORDER_COOLDOWN = 20;
-	private static final int MAX_ORDER_ITEMS = PackageItem.SLOTS * 64;
-	// Create's performPackageRequests calls each packager at most this many times.
-	private static final int MAX_PACKAGES_PER_PACKAGER = 100;
-
 	private final UUID[] networks = new UUID[ComputerIO.STOCK_NETWORK_SLOTS];
 	@Nullable
 	private UUID operator;
-	private long nextOrderTick;
 
 	boolean matches(int slot, UUID frequency) {
 		return frequency.equals(networks[slot]);
@@ -166,20 +159,18 @@ final class ComputerLogistics {
 			.filter(entries -> entries.stream().anyMatch(entry -> entry.count > 0)).count();
 	}
 
-	OrderResult order(int slot, String address, List<OrderEntry> items, long now, Runnable markChanged, Runnable onDispatch) {
+	OrderResult order(int slot, String address, List<OrderEntry> items, Runnable onDispatch) {
 		UUID network = networks[slot];
 		if (!mayUseNetwork(network))
 			return OrderResult.NETWORK_UNAVAILABLE;
-		if (now < nextOrderTick)
-			return OrderResult.COOLDOWN;
 		if (address.isBlank())
 			return OrderResult.INVALID_ORDER;
 		List<OrderEntry> concreteEntries = new ArrayList<>();
 		List<TagOrder> tagEntries = new ArrayList<>();
-		int total = 0;
+		long total = 0;
 		for (OrderEntry entry : items) {
 			long amount = entry.count();
-			if (amount <= 0 || amount > MAX_ORDER_ITEMS - total)
+			if (amount <= 0 || amount > Integer.MAX_VALUE - total)
 				return OrderResult.INVALID_ORDER;
 			if (entry.item().startsWith("#")) {
 				TagKey<Item> tag = ComputerItemReference.parseTag(entry.item(), false);
@@ -192,13 +183,11 @@ final class ComputerLogistics {
 					return OrderResult.INVALID_ORDER;
 				concreteEntries.add(entry);
 			}
-			total += (int) amount;
+			total += amount;
 		}
 		if (total == 0)
 			return OrderResult.INVALID_ORDER;
 
-		nextOrderTick = now + ORDER_COOLDOWN;
-		markChanged.run();
 		List<BigItemStack> stacks = tagEntries.isEmpty() ? orderItems(concreteEntries)
 			: resolveOrderWithTags(network, concreteEntries, tagEntries);
 		if (stacks == null)
@@ -213,15 +202,6 @@ final class ComputerLogistics {
 			return OrderResult.INSUFFICIENT_STOCK;
 		if (requests.keySet().stream().anyMatch(packager -> packager.isTooBusyFor(RequestType.REDSTONE)))
 			return OrderResult.PACKAGER_BUSY;
-		for (var requestsAtPackager : requests.asMap().values()) {
-			int packages = 0;
-			for (PackagingRequest request : requestsAtPackager) {
-				int itemsPerPackage = request.item().canFitInsideContainerItems() ? PackageItem.SLOTS : 1;
-				packages += Math.ceilDiv(request.getCount(), itemsPerPackage);
-			}
-			if (packages > MAX_PACKAGES_PER_PACKAGER)
-				return OrderResult.ORDER_TOO_LARGE;
-		}
 		onDispatch.run();
 		LogisticsManager.performPackageRequests(requests);
 		int remaining = requests.values().stream().mapToInt(PackagingRequest::getCount).sum();
@@ -260,7 +240,7 @@ final class ComputerLogistics {
 		for (OrderEntry entry : entries) {
 			Item item = item(entry.item());
 			long amount = entry.count();
-			if (item == null || item.getDefaultInstance().isEmpty() || amount <= 0 || amount > MAX_ORDER_ITEMS - total)
+			if (item == null || item.getDefaultInstance().isEmpty() || amount <= 0 || amount > Integer.MAX_VALUE - total)
 				return List.of();
 			int count = (int) amount;
 			total += count;
@@ -338,7 +318,6 @@ final class ComputerLogistics {
 				tag.putUUID("Network" + (slot + 1), networks[slot]);
 		if (executionHost && operator != null)
 			tag.putUUID("Operator", operator);
-		tag.putLong("NextOrderTick", nextOrderTick);
 		return tag;
 	}
 
@@ -348,6 +327,5 @@ final class ComputerLogistics {
 			networks[slot] = hasName.test(slot) && tag.hasUUID(key) ? tag.getUUID(key) : null;
 		}
 		operator = tag.hasUUID("Operator") ? tag.getUUID("Operator") : null;
-		nextOrderTick = tag.getLong("NextOrderTick");
 	}
 }

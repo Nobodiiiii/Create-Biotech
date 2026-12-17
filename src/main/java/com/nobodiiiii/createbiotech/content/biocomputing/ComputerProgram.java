@@ -23,9 +23,11 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 	public static final int BLOCKS_PER_COMPUTER = 128;
 	// Storage and packet readers accept a full workspace independently of the current network.
 	public static final int MAX_BLOCKS = 8192;
-	public static final int MAX_DEPTH = 10;
+	public static final int MAX_TREE_NODES = 65536;
+	public static final int MAX_DETACHED_VALUES = 4096;
+	public static final int MAX_DEPTH = 32;
 	public static final int MAX_LITERAL_LENGTH = 48;
-	public static final int MAX_COLLECTION_ROWS = 8;
+	public static final int MAX_COLLECTION_ROWS = 64;
 	private static final String DEFAULT_NUMBER = "0";
 	public static final ComputerProgram EMPTY = new ComputerProgram(List.of(), Map.of(), List.of(), List.of());
 
@@ -67,37 +69,50 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		declarationPositions = Map.copyOf(declarationPositions);
 		detachedStacks = List.copyOf(detachedStacks);
 		detachedValues = List.copyOf(detachedValues);
-		if (detachedValues.size() > MAX_BLOCKS)
+		if (detachedValues.size() > MAX_DETACHED_VALUES)
 			throw new IllegalArgumentException("Too many detached values");
 		for (int index : declarationPositions.keySet())
 			if (index < 0 || index >= commands.size() || !commands.get(index).definition().isDeclaration())
 				throw new IllegalArgumentException("Only root declarations have canvas positions");
-		countBlocks(commands, detachedStacks, detachedValues);
+		validateBounds(commands, detachedStacks, detachedValues);
 	}
 
 	public boolean fits(int blockLimit) {
-		return detachedValues.size() <= blockLimit && countBlocks(commands, detachedStacks, detachedValues) <= blockLimit;
+		return countStepBlocks(commands, detachedStacks) <= blockLimit;
 	}
 
-	private static int countBlocks(List<Block> commands, List<DetachedStack> detachedStacks, List<DetachedValue> detachedValues) {
-		int remaining = MAX_BLOCKS;
+	private static void validateBounds(List<Block> commands, List<DetachedStack> detachedStacks, List<DetachedValue> detachedValues) {
+		int[] budget = { MAX_BLOCKS, MAX_TREE_NODES };
 		for (Block command : commands) {
 			requireCommand(command);
-			remaining = count(command, 1, remaining);
+			measure(command, 1, budget);
 		}
 		for (DetachedStack stack : detachedStacks)
 			for (Block command : stack.commands())
-				remaining = count(command, 1, remaining);
-		for (DetachedValue value : detachedValues) {
+				measure(command, 1, budget);
+		for (DetachedValue value : detachedValues)
 			if (value.value() instanceof Block reporter)
-				remaining = count(reporter, 1, remaining);
-			else if (value.value() instanceof Literal literal && literal.type().countsAsBlock()) {
-				if (remaining == 0)
-					throw new IllegalArgumentException("Computer program exceeds its block limit");
-				remaining--;
-			}
-		}
-		return MAX_BLOCKS - remaining;
+				measure(reporter, 1, budget);
+	}
+
+	private static int countStepBlocks(List<Block> commands, List<DetachedStack> detachedStacks) {
+		int steps = 0;
+		for (Block command : commands)
+			steps += countSteps(command);
+		for (DetachedStack stack : detachedStacks)
+			for (Block command : stack.commands())
+				steps += countSteps(command);
+		return steps;
+	}
+
+	private static int countSteps(Block block) {
+		if (block.definition().shape() != Shape.COMMAND)
+			return 0;
+		int steps = block.definition().blockCost(block.inputs().size());
+		for (List<Block> body : block.bodies())
+			for (Block command : body)
+				steps += countSteps(command);
+		return steps;
 	}
 
 	Set<UUID> stockFrequencies() {
@@ -196,25 +211,19 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		return next;
 	}
 
-	private static int count(Block block, int depth, int remaining) {
-		remaining -= block.definition().blockCost(block.inputs().size());
-		if (depth > MAX_DEPTH || remaining < 0)
+	private static void measure(Block block, int depth, int[] budget) {
+		budget[0] -= block.definition().blockCost(block.inputs().size());
+		budget[1]--;
+		if (depth > MAX_DEPTH || budget[0] < 0 || budget[1] < 0)
 			throw new IllegalArgumentException("Computer program exceeds its block or nesting limit");
 		if (depth > 1 && block.definition().isDeclaration())
 			throw new IllegalArgumentException("Declarations belong at the top level");
-		for (Input input : block.inputs()) {
+		for (Input input : block.inputs())
 			if (input instanceof Block reporter)
-				remaining = count(reporter, depth + 1, remaining);
-			else if (input instanceof Literal literal && literal.type().countsAsBlock()) {
-				if (depth >= MAX_DEPTH || remaining <= 0)
-					throw new IllegalArgumentException("Computer program exceeds its block or nesting limit");
-				remaining--;
-			}
-		}
+				measure(reporter, depth + 1, budget);
 		for (List<Block> body : block.bodies())
 			for (Block command : body)
-				remaining = count(command, depth + 1, remaining);
-		return remaining;
+				measure(command, depth + 1, budget);
 	}
 
 	private static void requireCommand(Block block) {
@@ -326,10 +335,6 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		public String initial() { return initial; }
 		public String key() { return key; }
 
-		public boolean countsAsBlock() {
-			return this == ITEM || this == ITEM_TAG;
-		}
-
 		public int maxLength() {
 			return this == NUMBER || this == BOOLEAN ? MAX_LITERAL_LENGTH : ComputerRuntime.MAX_VALUE_LENGTH;
 		}
@@ -399,9 +404,9 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 	public enum TimeUnit {
 		SECONDS, TICKS;
 
-		int duration(double value, int limit) {
-			return this == SECONDS ? Math.clamp((long) Math.ceil(value * 20), 1, limit)
-				: Math.clamp(Math.round(value), 1, limit);
+		int duration(double value) {
+			return this == SECONDS ? Math.clamp((long) Math.ceil(value * 20), 1, Integer.MAX_VALUE)
+				: Math.clamp(Math.round(value), 1, Integer.MAX_VALUE);
 		}
 
 		double elapsed(long ticks) { return this == SECONDS ? ticks / 20.0 : ticks; }
@@ -570,7 +575,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 			};
 		}
 		public int bodyCount(int inputs) { return this == IF_ELSE ? inputs + 1 : bodyCount; }
-		public int blockCost(int inputs) { return this == IF_ELSE ? inputs : 1; }
+		public int blockCost(int inputs) { return shape != Shape.COMMAND ? 0 : this == IF_ELSE ? inputs : 1; }
 		public boolean hasVariableInputs() { return isCollection() || this == IF_ELSE; }
 		public String key() { return key; }
 

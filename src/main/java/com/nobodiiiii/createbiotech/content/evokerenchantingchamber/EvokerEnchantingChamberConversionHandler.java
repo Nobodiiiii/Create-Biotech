@@ -3,12 +3,15 @@ package com.nobodiiiii.createbiotech.content.evokerenchantingchamber;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.foundation.advancement.CBAdvancements;
+import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
+import com.nobodiiiii.createbiotech.registry.CBItems;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -31,7 +34,9 @@ public class EvokerEnchantingChamberConversionHandler {
 		if (!CapturedEntityBoxHelper.containsEntityType(heldItem, EntityType.EVOKER))
 			return;
 
-		if (EvokerEnchantingChamberBlock.hasSpaceForUpperHalf(level, event.getPos()))
+		BlockPlaceContext context = new BlockPlaceContext(event.getEntity(), event.getHand(),
+			CBItems.EVOKER_ENCHANTING_CHAMBER.get().getDefaultInstance(), event.getHitVec());
+		if (CBMultiBlockLifecycle.canPlaceUpperHalf(event.getPos(), context))
 			return;
 
 		event.setCanceled(true);

@@ -67,17 +67,9 @@ public class EvokerEnchantingChamberBlock extends BaseEntityBlock
 
 	@Override
 	public BlockState getStateForPlacement(BlockPlaceContext context) {
-		BlockPos pos = context.getClickedPos();
-		Level level = context.getLevel();
-		if (!hasSpaceForUpperHalf(level, pos))
+		if (!CBMultiBlockLifecycle.canPlaceUpperHalf(context.getClickedPos(), context))
 			return null;
-		if (!level.getWorldBorder().isWithinBounds(pos.above()))
-			return null;
-		if (!level.getBlockState(pos.above()).canBeReplaced(context))
-			return null;
-		return defaultBlockState()
-			.setValue(FACING, context.getHorizontalDirection().getOpposite())
-			.setValue(HALF, DoubleBlockHalf.LOWER);
+		return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
 	}
 
 	@Override
@@ -100,7 +92,8 @@ public class EvokerEnchantingChamberBlock extends BaseEntityBlock
 		// non-brittle block. Validating immediately would see the counterpart as air and
 		// erase this state before either half reaches the world. Defer exactly like the
 		// project's other logical multiblocks so the complete placement can settle first.
-		scheduleStructureCheck(level, currentPos, state);
+		if (direction == state.getValue(HALF).getDirectionToOther())
+			scheduleStructureCheck(level, currentPos, state);
 		return super.updateShape(state, direction, neighborState, level, currentPos, neighborPos);
 	}
 
@@ -113,13 +106,8 @@ public class EvokerEnchantingChamberBlock extends BaseEntityBlock
 
 	@Override
 	public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
-		if (state.getValue(HALF) == DoubleBlockHalf.UPPER) {
-			BlockState belowState = level.getBlockState(pos.below());
-			return belowState.is(this) && belowState.getValue(HALF) == DoubleBlockHalf.LOWER;
-		}
-
-		BlockPos belowPos = pos.below();
-		return level.getBlockState(belowPos).isFaceSturdy(level, belowPos, Direction.UP);
+		return state.getValue(HALF) == DoubleBlockHalf.LOWER
+			|| level.getBlockState(pos.below()) == state.setValue(HALF, DoubleBlockHalf.LOWER);
 	}
 
 	@Override
@@ -236,8 +224,6 @@ public class EvokerEnchantingChamberBlock extends BaseEntityBlock
 			.getClockWise(context.getClickedFace().getAxis());
 		BlockState rotatedLower = lowerState.setValue(FACING, rotatedFacing);
 		BlockState rotatedUpper = upperState.setValue(FACING, rotatedFacing);
-		if (!rotatedLower.canSurvive(level, lowerPos) || !rotatedUpper.canSurvive(level, upperPos))
-			return InteractionResult.PASS;
 		if (level.isClientSide())
 			return InteractionResult.SUCCESS;
 
@@ -292,11 +278,7 @@ public class EvokerEnchantingChamberBlock extends BaseEntityBlock
 			|| !CBMultiBlockLifecycle.isLoaded(level, upperPos))
 			return true;
 
-		BlockState lowerState = level.getBlockState(lowerPos);
-		BlockState upperState = level.getBlockState(upperPos);
-		return isHalf(lowerState, DoubleBlockHalf.LOWER)
-			&& isHalf(upperState, DoubleBlockHalf.UPPER)
-			&& lowerState.canSurvive(level, lowerPos);
+		return isCompleteStructure(level.getBlockState(lowerPos), level.getBlockState(upperPos));
 	}
 
 	private void scheduleStructureCheck(LevelAccessor level, BlockPos pos, BlockState state) {
@@ -360,11 +342,5 @@ public class EvokerEnchantingChamberBlock extends BaseEntityBlock
 		BlockPos basePos = state.getValue(HALF) == DoubleBlockHalf.LOWER ? pos : pos.below();
 		BlockEntity blockEntity = level.getBlockEntity(basePos);
 		return blockEntity instanceof EvokerEnchantingChamberBlockEntity chamber ? chamber : null;
-	}
-
-	public static boolean hasSpaceForUpperHalf(Level level, BlockPos lowerPos) {
-		if (lowerPos.getY() >= level.getMaxBuildHeight() - 1)
-			return false;
-		return level.getBlockState(lowerPos.above()).canBeReplaced();
 	}
 }

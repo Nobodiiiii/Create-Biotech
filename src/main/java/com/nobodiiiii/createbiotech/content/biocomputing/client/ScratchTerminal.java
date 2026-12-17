@@ -1,6 +1,7 @@
 package com.nobodiiiii.createbiotech.content.biocomputing.client;
 
 import static com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.text;
+import static com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchPanelArt.CONSOLE_ICON_SIZE;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -20,7 +21,6 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLibrary;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLibrary.LibrarySet;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.ProgramState;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.UnitInfo;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.ChannelState;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.InputPortInfo;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Snapshot;
@@ -48,11 +48,12 @@ import net.minecraft.world.item.Items;
 final class ScratchTerminal {
 	private static final int SCROLL_STEP = 14;
 	private static final int BANNER_HEIGHT = 14;
-	private static final int SECTION_HEIGHT = 13;
-	private static final int SECTION_GAP = 3;
 	private static final int ROW_HEIGHT = 12;
+	private static final int SECTION_HEIGHT = ROW_HEIGHT + 1; // Bottom divider is outside the content row.
+	private static final int SECTION_GAP = 3;
 	private static final int SUB_ROW_HEIGHT = 11;
 	private static final int REDSTONE_ROW_HEIGHT = 14;
+	private static final int FREQUENCY_SLOT_SIZE = CONSOLE_ICON_SIZE + 2;
 	private static final int SUB_GUIDE_X = 6;
 	private static final int SUB_INDENT_X = 11;
 	private static final int SCROLLBAR_GUTTER = Scrollbar.WIDTH + 3;
@@ -93,7 +94,7 @@ final class ScratchTerminal {
 		ItemStack icon() {
 			return switch (this) {
 				case OUTPUT -> AllBlocks.DISPLAY_BOARD.asStack();
-				case VARIABLES -> AllBlocks.CLIPBOARD.asStack();
+				case VARIABLES -> Items.PAPER.getDefaultInstance();
 				case LINKS -> AllBlocks.REDSTONE_LINK.asStack();
 				case INFO -> CBBlocks.COMPUTER.get().asItem().getDefaultInstance();
 			};
@@ -367,10 +368,8 @@ final class ScratchTerminal {
 		Rect fullArea = new Rect(body.x() + 2, body.y() + 2, body.width() - 4, Math.max(1, body.height() - 4));
 		List<Variable> variables = state.snapshot().variables();
 		int count = variables.size();
-		int countColor = count >= ComputerRuntime.MAX_VARIABLES ? COLOR_ERROR
-			: count >= ComputerRuntime.MAX_VARIABLES - 4 ? COLOR_WARN : TEXT_MUTED;
 		Rect headerRect = drawSectionHeader(graphics, font, fullArea, fullArea.y(), fullArea.right() - 1,
-			AllBlocks.CLIPBOARD.asStack(), text("variables"), count + "/" + ComputerRuntime.MAX_VARIABLES, countColor);
+			Mode.VARIABLES.icon(), text("variables"), Integer.toString(count), TEXT_MUTED);
 
 		Rect view = new Rect(fullArea.x(), headerRect.bottom() + 1, fullArea.width(), Math.max(1, fullArea.bottom() - headerRect.bottom() - 1));
 		lastScrollArea = view;
@@ -414,8 +413,8 @@ final class ScratchTerminal {
 				if (variable.kind() == VariableKind.ITEM) {
 					ItemStack stack = ComputerItemReference.read(variable.itemReference(), true);
 					if (!stack.isEmpty()) {
-						ScratchPanelArt.item(graphics, stack, x, y + 1, 10);
-						x += 12;
+						ScratchPanelArt.rowItem(graphics, stack, row, x, CONSOLE_ICON_SIZE);
+						x += CONSOLE_ICON_SIZE + 2;
 					} else {
 						drawAccentBar(graphics, x, row, kindColor(variable.kind()));
 						x += 5;
@@ -711,15 +710,16 @@ final class ScratchTerminal {
 						: channel.input() > 0 ? COLOR_RS_IN : COLOR_RS_OFF;
 					drawAccentBar(graphics, row.x() + 3, row, accentColor);
 
-					int signalX = drawSignalReadout(graphics, font, row.right() - 2, y + 1, channel.input(), channel.output());
-					int slotsWidth = 27;
-					int slotX = Math.max(row.x() + 26, signalX - slotsWidth - 4);
-					drawFrequencySlot(graphics, font, slotX, y + 1, channel.first());
-					drawFrequencySlot(graphics, font, slotX + 14, y + 1, channel.second());
+					int textY = row.centeredTextY(font);
+					int signalX = drawSignalReadout(graphics, font, row.right() - 2, textY, channel.input(), channel.output());
+					int slotStep = FREQUENCY_SLOT_SIZE + 2;
+					int slotX = Math.max(row.x() + 26, signalX - slotStep - FREQUENCY_SLOT_SIZE - 5);
+					drawFrequencySlot(graphics, font, row, slotX, channel.first());
+					drawFrequencySlot(graphics, font, row, slotX + slotStep, channel.second());
 
 					int nameX = row.x() + 8;
 					int nameWidth = Math.max(0, slotX - nameX - 3);
-					graphics.drawString(font, ScratchCanvas.shorten(font, name, nameWidth), nameX, row.centeredTextY(font), TEXT_PRIMARY, false);
+					graphics.drawString(font, ScratchCanvas.shorten(font, name, nameWidth), nameX, textY, TEXT_PRIMARY, false);
 
 					if (hovered)
 						setTooltip.accept(redstoneTooltip(name, channel));
@@ -779,19 +779,21 @@ final class ScratchTerminal {
 		bar.render(graphics, mouseX, mouseY);
 	}
 
-	private void drawFrequencySlot(GuiGraphics graphics, Font font, int x, int y, String reference) {
-		Rect slot = new Rect(x, y, 12, 12);
+	private void drawFrequencySlot(GuiGraphics graphics, Font font, Rect row, int x, String reference) {
+		Rect slot = new Rect(x, row.centeredY(FREQUENCY_SLOT_SIZE), FREQUENCY_SLOT_SIZE, FREQUENCY_SLOT_SIZE);
 		ScratchPanelArt.fill(graphics, slot, RECESS_FILL);
 		graphics.renderOutline(slot.x(), slot.y(), slot.width(), slot.height(), RECESS_BORDER);
 		ItemStack stack = reference.isEmpty() ? ItemStack.EMPTY : ComputerItemReference.read(reference, true);
-		if (!stack.isEmpty())
-			ScratchPanelArt.item(graphics, stack, x + 1, y + 1, 10);
-		else
-			graphics.drawString(font, "—", x + 3, slot.centeredTextY(font), TEXT_FAINT, false);
+		if (!stack.isEmpty()) {
+			ScratchPanelArt.rowItem(graphics, stack, slot, slot.x() + (slot.width() - CONSOLE_ICON_SIZE) / 2, CONSOLE_ICON_SIZE);
+		} else {
+			int dashX = slot.x() + (slot.width() - font.width("—")) / 2;
+			graphics.drawString(font, "—", dashX, slot.centeredTextY(font), TEXT_FAINT, false);
+		}
 	}
 
 	/** Draws compact receive/transmit power indicators aligned to rightX, returning left edge. */
-	private int drawSignalReadout(GuiGraphics graphics, Font font, int rightX, int y, int input, int output) {
+	private int drawSignalReadout(GuiGraphics graphics, Font font, int rightX, int textY, int input, int output) {
 		String outStr = "↑" + output;
 		String inStr = "↓" + input;
 		int outW = Math.max(16, font.width(outStr));
@@ -801,10 +803,11 @@ final class ScratchTerminal {
 
 		int inColor = input > 0 ? COLOR_RS_IN : COLOR_RS_OFF;
 		int outColor = output > 0 ? COLOR_RS_OUT : COLOR_RS_OFF;
-		graphics.drawString(font, inStr, inX, y + 1, inColor, false);
-		graphics.drawString(font, outStr, outX, y + 1, outColor, false);
-		drawPowerBar(graphics, inX, y + 10, inW, input, COLOR_RS_IN);
-		drawPowerBar(graphics, outX, y + 10, outW, output, COLOR_RS_OUT);
+		graphics.drawString(font, inStr, inX, textY, inColor, false);
+		graphics.drawString(font, outStr, outX, textY, outColor, false);
+		int barY = textY + font.lineHeight;
+		drawPowerBar(graphics, inX, barY, inW, input, COLOR_RS_IN);
+		drawPowerBar(graphics, outX, barY, outW, output, COLOR_RS_OUT);
 		return inX;
 	}
 
@@ -883,8 +886,8 @@ final class ScratchTerminal {
 		return switch (result) {
 			case NONE -> TEXT_MUTED;
 			case PACKED -> COLOR_OK;
-			case PARTIAL, COOLDOWN, PACKAGER_BUSY -> COLOR_WARN;
-			case NOT_PACKED, INSUFFICIENT_STOCK, NETWORK_UNAVAILABLE, INVALID_ORDER, ORDER_TOO_LARGE -> COLOR_ERROR;
+			case PARTIAL, PACKAGER_BUSY -> COLOR_WARN;
+			case NOT_PACKED, INSUFFICIENT_STOCK, NETWORK_UNAVAILABLE, INVALID_ORDER -> COLOR_ERROR;
 		};
 	}
 
@@ -1087,10 +1090,11 @@ final class ScratchTerminal {
 		Rect header = new Rect(view.x() + 1, y, Math.max(1, contentRight - view.x() - 1), SECTION_HEIGHT);
 		if (header.bottom() >= view.y() && header.y() <= view.bottom()) {
 			ScratchPanelArt.fill(graphics, header, SECTION_FILL);
-			graphics.fill(header.x(), header.bottom() - 1, header.right(), header.bottom(), SECTION_BORDER);
-			ScratchPanelArt.item(graphics, icon, header.x() + 2, header.y() + 1, 10);
-			int textY = header.centeredTextY(font);
-			int titleX = header.x() + 14;
+			Rect row = new Rect(header.x(), header.y(), header.width(), ROW_HEIGHT);
+			graphics.fill(header.x(), row.bottom(), header.right(), header.bottom(), SECTION_BORDER);
+			ScratchPanelArt.rowItem(graphics, icon, row, row.x() + 2, CONSOLE_ICON_SIZE);
+			int textY = row.centeredTextY(font);
+			int titleX = row.x() + CONSOLE_ICON_SIZE + 4;
 			int rightLimit = header.right() - 2;
 			if (!meta.isEmpty()) {
 				int maxMetaW = Math.max(20, (header.width() - 18) / 2);

@@ -113,7 +113,7 @@ public final class ComputerProgramJson {
 			List<DetachedValue> values = new ArrayList<>();
 			if (root.has("detachedValues")) {
 				JsonArray detached = root.get("detachedValues").getAsJsonArray();
-				if (detached.size() > ComputerProgram.MAX_BLOCKS)
+				if (detached.size() > ComputerProgram.MAX_DETACHED_VALUES)
 					return Optional.empty();
 				for (JsonElement element : detached) {
 					JsonObject entry = element.getAsJsonObject();

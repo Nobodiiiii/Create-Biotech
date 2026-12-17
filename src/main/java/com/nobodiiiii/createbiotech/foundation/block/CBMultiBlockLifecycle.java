@@ -8,6 +8,7 @@ import com.simibubi.create.api.contraption.BlockMovementChecks.CheckResult;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
@@ -41,6 +42,17 @@ public final class CBMultiBlockLifecycle {
 	private static boolean movementChecksRegistered;
 
 	private CBMultiBlockLifecycle() {}
+
+	/** The lower position is the placement target, or the block being converted in place. */
+	public static boolean canPlaceUpperHalf(BlockPos lowerPos, BlockPlaceContext context) {
+		Level level = context.getLevel();
+		BlockPos upper = lowerPos.above();
+		Player player = context.getPlayer();
+		return !level.isOutsideBuildHeight(lowerPos) && !level.isOutsideBuildHeight(upper)
+			&& level.getWorldBorder().isWithinBounds(upper)
+			&& (player == null || level.mayInteract(player, upper))
+			&& BlockPlaceContext.at(context, upper, Direction.UP).replacingClickedOnBlock();
+	}
 
 	/**
 	 * A block occupying one position of a larger logical block. Every part reports
