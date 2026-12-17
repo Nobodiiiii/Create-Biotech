@@ -14,6 +14,8 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Rect;
+import com.nobodiiiii.createbiotech.registry.CBConfigs;
+import com.nobodiiiii.createbiotech.registry.CBConfigs.ComputerPanelStyle;
 import com.simibubi.create.AllKeys;
 import com.simibubi.create.foundation.gui.AllGuiTextures;
 
@@ -31,10 +33,7 @@ import net.minecraft.world.item.ItemStack;
 final class ScratchPanelArt {
 	private static final ResourceLocation FRAME = CreateBiotech.asResource("biocomputing/editor_frame");
 	private static final ResourceLocation TITLE_VILLAGER = CreateBiotech.asResource("biocomputing/title_villager");
-	private static final ResourceLocation PALETTE = CreateBiotech.asResource("biocomputing/palette");
-	private static final ResourceLocation WORKSPACE = CreateBiotech.asResource("biocomputing/workspace");
-	private static final ResourceLocation CONSOLE = CreateBiotech.asResource("biocomputing/console");
-	private static final ResourceLocation CONSOLE_TAB = CreateBiotech.asResource("biocomputing/console_tab");
+	private static final ResourceLocation BRASS_CORNERS = CreateBiotech.asResource("biocomputing/brass/corners");
 	private static final ResourceLocation HELP = CreateBiotech.asResource("biocomputing/help");
 	static final ScreenElement HELP_ICON = (graphics, x, y) -> graphics.blitSprite(HELP, x, y, 16, 16);
 	static final int CONSOLE_BORDER = 2;
@@ -51,27 +50,76 @@ final class ScratchPanelArt {
 
 	private ScratchPanelArt() {}
 
+	enum Theme implements ScreenElement {
+		WOOD("wood/", 0xff705339),
+		PANEL_COLORS("", 0xff6a503a),
+		BRASS("brass/", 0xff634b36);
+
+		private final ResourceLocation palette, workspace, console, consoleTab, icon;
+		private final Finish paletteTrack;
+
+		Theme(String folder, int trackLip) {
+			String path = "biocomputing/" + folder;
+			palette = CreateBiotech.asResource(path + "palette");
+			workspace = CreateBiotech.asResource(path + "workspace");
+			console = CreateBiotech.asResource(path + "console");
+			consoleTab = CreateBiotech.asResource(path + "console_tab");
+			icon = CreateBiotech.asResource(path + "border_icon");
+			paletteTrack = new Finish(0xff303030, 0xff202020, 0xff202020, trackLip);
+		}
+
+		private static Theme current() {
+			return forStyle(CBConfigs.CLIENT.computerPanelStyle.get());
+		}
+
+		static Theme forStyle(ComputerPanelStyle style) {
+			return switch (style) {
+				case A -> WOOD;
+				case C -> PANEL_COLORS;
+				case E -> BRASS;
+			};
+		}
+
+		@Override
+		public void render(GuiGraphics graphics, int x, int y) {
+			graphics.blitSprite(icon, x, y, 16, 16);
+		}
+
+		private void drawPanel(GuiGraphics graphics, ResourceLocation sprite, Rect area) {
+			panel(graphics, sprite, area);
+			if (this != BRASS)
+				return;
+			// Keep fixed corners out of the repeating grid and striped header tiles.
+			int x = area.x(), y = area.y(), right = area.right() - 10, bottom = area.bottom() - 10;
+			graphics.blitSprite(BRASS_CORNERS, 20, 20, 0, 0, x, y, 10, 10);
+			graphics.blitSprite(BRASS_CORNERS, 20, 20, 10, 0, right, y, 10, 10);
+			graphics.blitSprite(BRASS_CORNERS, 20, 20, 0, 10, x, bottom, 10, 10);
+			graphics.blitSprite(BRASS_CORNERS, 20, 20, 10, 10, right, bottom, 10, 10);
+		}
+	}
+
 	static void background(GuiGraphics graphics, Rect frame, Rect titleVillager, Rect palette, Rect workspace,
 		Rect console, PanelButton[] consoleTabs) {
+		Theme theme = Theme.current();
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
 		panel(graphics, FRAME, frame);
 		graphics.blitSprite(TITLE_VILLAGER, titleVillager.x(), titleVillager.y(), titleVillager.width(), titleVillager.height());
-		panel(graphics, PALETTE, palette);
-		panel(graphics, WORKSPACE, workspace);
+		theme.drawPanel(graphics, theme.palette, palette);
+		theme.drawPanel(graphics, theme.workspace, workspace);
 		if (console.height() > 0)
-			consoleBackground(graphics, console, consoleTabs);
+			consoleBackground(graphics, theme, console, consoleTabs);
 		RenderSystem.disableBlend();
 	}
 
-	private static void consoleBackground(GuiGraphics graphics, Rect console, PanelButton[] consoleTabs) {
-		panel(graphics, CONSOLE, console);
+	private static void consoleBackground(GuiGraphics graphics, Theme theme, Rect console, PanelButton[] consoleTabs) {
+		theme.drawPanel(graphics, theme.console, console);
 		for (int i = 0; i < consoleTabs.length; i++) {
 			PanelButton tab = consoleTabs[i];
 			Rect bounds = tab.panelBounds;
 			if (tab.selected) {
 				// Open the console's two-pixel rim into the selected page.
-				panel(graphics, CONSOLE_TAB, new Rect(bounds.x(), bounds.y(), bounds.width(), bounds.height() + CONSOLE_BORDER));
+				panel(graphics, theme.consoleTab, new Rect(bounds.x(), bounds.y(), bounds.width(), bounds.height() + CONSOLE_BORDER));
 			} else if (i > 0 && !consoleTabs[i - 1].selected) {
 				int x = bounds.x(), y = bounds.y() + 4;
 				graphics.fill(x - 1, y, x, y + 8, 0xff44485a);
@@ -183,9 +231,17 @@ final class ScratchPanelArt {
 		}
 
 		void render(GuiGraphics graphics, double mouseX, double mouseY) {
+			render(graphics, mouseX, mouseY, TRACK);
+		}
+
+		void renderOnPalette(GuiGraphics graphics, double mouseX, double mouseY) {
+			render(graphics, mouseX, mouseY, Theme.current().paletteTrack);
+		}
+
+		private void render(GuiGraphics graphics, double mouseX, double mouseY, Finish track) {
 			if (height <= 1 || limit() == 0)
 				return;
-			bevel(graphics, new Rect(x, y, WIDTH, height), TRACK);
+			bevel(graphics, new Rect(x, y, WIDTH, height), track);
 			int top = thumbTop(), h = thumbHeight();
 			AllGuiTextures cap = AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_TOP;
 			AllGuiTextures pad = AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_PAD;

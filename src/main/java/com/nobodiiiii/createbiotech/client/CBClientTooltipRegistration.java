@@ -56,6 +56,9 @@ final class CBClientTooltipRegistration {
 		registerCreateStyleTooltip(CBItems.FROG_STOMACH_FUNGUS_STEM.get());
 		registerCreateStyleTooltip(CBItems.FROG_STOMACH_FUNGUS_CAP.get());
 		registerCreateStyleTooltip(CBItems.FROG_STOMACH_SECRETION.get());
+		registerCreateStyleTooltip(CBItems.EMPTY_COMPUTER.get());
+		registerCreateStyleTooltip(CBItems.COMPUTER.get());
+		registerCreateStyleTooltip(CBItems.CREATIVE_COMPUTER.get());
 		registerCreateStyleTooltip(CBItems.SURGICAL_KIT.get());
 		registerCreateStyleTooltip(CBItems.SURGICAL_JOINT.get());
 		registerCreateStyleTooltip(CBItems.CREATIVE_SURGICAL_KIT.get());

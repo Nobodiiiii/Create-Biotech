@@ -166,6 +166,10 @@ public class CBConfigs {
 		DENYLIST
 	}
 
+	public enum ComputerPanelStyle {
+		A, C, E
+	}
+
 	public static class Common {
 		Common(ModConfigSpec.Builder builder) {
 		}
@@ -178,6 +182,7 @@ public class CBConfigs {
 		public final ModConfigSpec.BooleanValue renderCapturedEntitiesOnBoxes;
 		public final ModConfigSpec.BooleanValue showBionicTraitDonorsInJei;
 		public final ModConfigSpec.BooleanValue showBionicAttackRange;
+		public final ModConfigSpec.EnumValue<ComputerPanelStyle> computerPanelStyle;
 		public final ClientCreeperBlastChamber creeperBlastChamber;
 		public final ClientUniversalJoint universalJoint;
 		public final BeltParticles beltParticles;
@@ -198,6 +203,10 @@ public class CBConfigs {
 				.comment("Show the melee attack range preview while bionic creatures swing their arms.")
 				.translation("create_biotech.configuration.showBionicAttackRange")
 				.define("showBionicAttackRange", false);
+			computerPanelStyle = builder
+				.comment("Biocomputer editor borders. A = recessed wood, C = per-panel colors (default), E = brass corners.")
+				.translation("create_biotech.configuration.computerPanelStyle")
+				.defineEnum("computerPanelStyle", ComputerPanelStyle.C);
 			creeperBlastChamber = new ClientCreeperBlastChamber(builder);
 			universalJoint = new ClientUniversalJoint(builder);
 			beltParticles = new BeltParticles(builder);

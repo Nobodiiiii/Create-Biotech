@@ -1,0 +1,217 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 904" width="1260" height="904" role="img" aria-labelledby="title desc">
+<title id="title">单主桨定高飞控 · 创造版硬件图</title>
+<desc id="desc">左侧为九乘七甲板，机头朝上。右侧为升力传动剖面，底部为无线红石终端的羊毛配对。</desc>
+<g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1260" height="904" rx="0" fill="#081c2b" stroke="none"/>
+<text x="40" y="53" text-anchor="start" font-size="32" fill="#eef6fa" font-weight="700">单主桨定高飞控</text>
+<text x="300" y="51" text-anchor="start" font-size="20" fill="#69dfca" font-weight="400">创造版硬件图</text>
+<text x="1220" y="46" text-anchor="end" font-size="18" fill="#a3bdcd" font-weight="400">Biotech_Altitude_Hold.nbt     /     9 × 7 × 6</text>
+<path d="M40 83L1220 83" fill="none" stroke="#284858" stroke-width="1.5"/>
+<path d="M798 114L798 745" fill="none" stroke="#284858" stroke-width="1.5"/>
+<text x="40" y="134" text-anchor="start" font-size="22" fill="#eef6fa" font-weight="700">01    甲板俯视</text>
+<text x="757" y="133" text-anchor="end" font-size="16" fill="#a3bdcd" font-weight="400">机头 ↑     ·     每格 1 方块</text>
+<text x="102.5" y="181" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">A</text>
+<text x="179.5" y="181" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">B</text>
+<text x="256.5" y="181" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">C</text>
+<text x="333.5" y="181" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">D</text>
+<text x="410.5" y="181" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">E</text>
+<text x="487.5" y="181" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">F</text>
+<text x="564.5" y="181" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">G</text>
+<text x="641.5" y="181" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">H</text>
+<text x="718.5" y="181" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">I</text>
+<text x="39" y="242" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">1</text>
+<rect x="218" y="198" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="295" y="198" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="299" y="202" width="69" height="69" rx="6" fill="#081c2b" stroke="#ffdd6a"/>
+<text x="333.5" y="231" text-anchor="middle" font-size="16" fill="#ffdd6a" font-weight="600">主桨</text>
+<text x="333.5" y="254" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">接收</text>
+<rect x="372" y="198" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="376" y="202" width="69" height="69" rx="6" fill="#081c2b" stroke="#ffbc71"/>
+<text x="410.5" y="231" text-anchor="middle" font-size="16" fill="#ffbc71" font-weight="600">机头</text>
+<text x="410.5" y="254" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">橙羊毛</text>
+<rect x="449" y="198" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="526" y="198" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<text x="39" y="319" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">2</text>
+<rect x="141" y="275" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="218" y="275" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="295" y="275" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="299" y="279" width="69" height="69" rx="6" fill="#081c2b" stroke="#fe8584"/>
+<text x="333.5" y="308" text-anchor="middle" font-size="16" fill="#fe8584" font-weight="600">红石粉</text>
+<text x="333.5" y="331" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">↓</text>
+<rect x="372" y="275" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="449" y="275" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="526" y="275" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="530" y="279" width="69" height="69" rx="6" fill="#081c2b" stroke="#69dfca"/>
+<text x="564.5" y="308" text-anchor="middle" font-size="16" fill="#69dfca" font-weight="600">能工</text>
+<text x="564.5" y="331" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">智人</text>
+<rect x="603" y="275" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<text x="39" y="396" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">3</text>
+<rect x="64" y="352" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="68" y="356" width="69" height="69" rx="6" fill="#081c2b" stroke="#a3bdcd"/>
+<text x="102.5" y="385" text-anchor="middle" font-size="16" fill="#a3bdcd" font-weight="600">马达</text>
+<text x="102.5" y="408" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">32</text>
+<rect x="141" y="352" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="218" y="352" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="222" y="356" width="69" height="69" rx="6" fill="#081c2b" stroke="#fe8584"/>
+<text x="256.5" y="385" text-anchor="middle" font-size="16" fill="#fe8584" font-weight="600">红石块</text>
+<text x="256.5" y="408" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">→</text>
+<rect x="295" y="352" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="299" y="356" width="69" height="69" rx="6" fill="#081c2b" stroke="#fe8584"/>
+<text x="333.5" y="385" text-anchor="middle" font-size="16" fill="#fe8584" font-weight="600">比较器</text>
+<text x="333.5" y="408" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">减法 →</text>
+<rect x="372" y="352" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="376" y="356" width="69" height="69" rx="6" fill="#081c2b" stroke="#ffbc71"/>
+<text x="410.5" y="385" text-anchor="middle" font-size="16" fill="#ffbc71" font-weight="600">模拟</text>
+<text x="410.5" y="408" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">传动器</text>
+<rect x="449" y="352" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="453" y="356" width="69" height="69" rx="6" fill="#081c2b" stroke="#ffbc71"/>
+<text x="487.5" y="385" text-anchor="middle" font-size="16" fill="#ffbc71" font-weight="600">模拟杆</text>
+<text x="487.5" y="408" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">初始 15</text>
+<rect x="526" y="352" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="603" y="352" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="680" y="352" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="684" y="356" width="69" height="69" rx="6" fill="#081c2b" stroke="#a3bdcd"/>
+<text x="718.5" y="385" text-anchor="middle" font-size="16" fill="#a3bdcd" font-weight="600">马达</text>
+<text x="718.5" y="408" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">32</text>
+<text x="39" y="473" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">4</text>
+<rect x="64" y="429" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="68" y="433" width="69" height="69" rx="6" fill="#081c2b" stroke="#a3bdcd"/>
+<text x="102.5" y="462" text-anchor="middle" font-size="16" fill="#a3bdcd" font-weight="600">离合器</text>
+<text x="102.5" y="485" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">↓</text>
+<rect x="141" y="429" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="145" y="433" width="69" height="69" rx="6" fill="#081c2b" stroke="#fe8584"/>
+<text x="179.5" y="462" text-anchor="middle" font-size="16" fill="#fe8584" font-weight="600">火把</text>
+<text x="179.5" y="485" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">←</text>
+<rect x="218" y="429" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="295" y="429" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="372" y="429" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="376" y="433" width="69" height="69" rx="6" fill="#081c2b" stroke="#ffbc71"/>
+<text x="410.5" y="462" text-anchor="middle" font-size="16" fill="#ffbc71" font-weight="600">小齿轮</text>
+<text x="410.5" y="485" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">主轴 ↑</text>
+<rect x="449" y="429" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="526" y="429" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="603" y="429" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="607" y="433" width="69" height="69" rx="6" fill="#081c2b" stroke="#fe8584"/>
+<text x="641.5" y="462" text-anchor="middle" font-size="16" fill="#fe8584" font-weight="600">火把</text>
+<text x="641.5" y="485" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">→</text>
+<rect x="680" y="429" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="684" y="433" width="69" height="69" rx="6" fill="#081c2b" stroke="#a3bdcd"/>
+<text x="718.5" y="462" text-anchor="middle" font-size="16" fill="#a3bdcd" font-weight="600">离合器</text>
+<text x="718.5" y="485" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">↓</text>
+<text x="39" y="550" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">5</text>
+<rect x="64" y="506" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="68" y="510" width="69" height="69" rx="6" fill="#081c2b" stroke="#f19ddb"/>
+<text x="102.5" y="539" text-anchor="middle" font-size="16" fill="#f19ddb" font-weight="600">左推桨</text>
+<text x="102.5" y="562" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">D</text>
+<rect x="141" y="506" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="145" y="510" width="69" height="69" rx="6" fill="#081c2b" stroke="#f19ddb"/>
+<text x="179.5" y="539" text-anchor="middle" font-size="16" fill="#f19ddb" font-weight="600">左桨</text>
+<text x="179.5" y="562" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">接收</text>
+<rect x="218" y="506" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="295" y="506" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="299" y="510" width="69" height="69" rx="6" fill="#081c2b" stroke="#69dfca"/>
+<text x="333.5" y="539" text-anchor="middle" font-size="16" fill="#69dfca" font-weight="600">垂速</text>
+<text x="333.5" y="562" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">分两路</text>
+<rect x="372" y="506" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="376" y="510" width="69" height="69" rx="6" fill="#081c2b" stroke="#a3bdcd"/>
+<text x="410.5" y="550" text-anchor="middle" font-size="16" fill="#a3bdcd" font-weight="600">支架</text>
+<rect x="449" y="506" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="453" y="510" width="69" height="69" rx="6" fill="#081c2b" stroke="#7cb9ff"/>
+<text x="487.5" y="550" text-anchor="middle" font-size="16" fill="#7cb9ff" font-weight="600">驾驶座</text>
+<rect x="526" y="506" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="603" y="506" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="607" y="510" width="69" height="69" rx="6" fill="#081c2b" stroke="#5eddf6"/>
+<text x="641.5" y="539" text-anchor="middle" font-size="16" fill="#5eddf6" font-weight="600">右桨</text>
+<text x="641.5" y="562" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">接收</text>
+<rect x="680" y="506" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="684" y="510" width="69" height="69" rx="6" fill="#081c2b" stroke="#5eddf6"/>
+<text x="718.5" y="539" text-anchor="middle" font-size="16" fill="#5eddf6" font-weight="600">右推桨</text>
+<text x="718.5" y="562" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">A</text>
+<text x="39" y="627" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">6</text>
+<rect x="141" y="583" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="218" y="583" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="222" y="587" width="69" height="69" rx="6" fill="#081c2b" stroke="#69dfca"/>
+<text x="256.5" y="616" text-anchor="middle" font-size="16" fill="#69dfca" font-weight="600">物理</text>
+<text x="256.5" y="639" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">组装器</text>
+<rect x="295" y="583" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="372" y="583" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="449" y="583" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="526" y="583" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="603" y="583" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<text x="39" y="704" text-anchor="middle" font-size="15" fill="#a3bdcd" font-weight="600">7</text>
+<rect x="218" y="660" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="295" y="660" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="372" y="660" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="376" y="664" width="69" height="69" rx="6" fill="#081c2b" stroke="#7cb9ff"/>
+<text x="410.5" y="693" text-anchor="middle" font-size="16" fill="#7cb9ff" font-weight="600">高度</text>
+<text x="410.5" y="716" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">发送</text>
+<rect x="449" y="660" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<rect x="453" y="664" width="69" height="69" rx="6" fill="#081c2b" stroke="#7cb9ff"/>
+<text x="487.5" y="693" text-anchor="middle" font-size="16" fill="#7cb9ff" font-weight="600">高度</text>
+<text x="487.5" y="716" text-anchor="middle" font-size="15" fill="#eef6fa" font-weight="400">传感器</text>
+<rect x="526" y="660" width="77" height="77" rx="0" fill="#102c3d" stroke="#284858"/>
+<text x="830" y="134" text-anchor="start" font-size="22" fill="#eef6fa" font-weight="700">02    主轴侧视</text>
+<text x="1220" y="133" text-anchor="end" font-size="16" fill="#a3bdcd" font-weight="400">机头 ←</text>
+<text x="832" y="209" text-anchor="start" font-size="14" fill="#a3bdcd" font-weight="400">Y+5</text>
+<text x="832" y="271" text-anchor="start" font-size="14" fill="#a3bdcd" font-weight="400">Y+4</text>
+<text x="832" y="333" text-anchor="start" font-size="14" fill="#a3bdcd" font-weight="400">Y+3</text>
+<text x="832" y="395" text-anchor="start" font-size="14" fill="#a3bdcd" font-weight="400">Y+2</text>
+<text x="832" y="457" text-anchor="start" font-size="14" fill="#a3bdcd" font-weight="400">Y+1</text>
+<text x="832" y="519" text-anchor="start" font-size="14" fill="#a3bdcd" font-weight="400">Y+0</text>
+<path d="M1077.5 225L1077.5 242" fill="none" stroke="#ffbc71" stroke-width="1.5"/>
+<path d="M1077.5 287L1077.5 304" fill="none" stroke="#ffbc71" stroke-width="1.5"/>
+<path d="M1077.5 349L1077.5 366" fill="none" stroke="#ffbc71" stroke-width="1.5"/>
+<path d="M1077.5 411L1077.5 428" fill="none" stroke="#ffbc71" stroke-width="1.5"/>
+<path d="M962.5 473L962.5 490" fill="none" stroke="#ffbc71" stroke-width="1.5"/>
+<path d="M990 450L1045 450" fill="none" stroke="#ffbc71" stroke-width="1.5"/>
+<rect x="1020" y="180" width="115" height="45" rx="5" fill="#102c3d" stroke="#ffbc71"/>
+<text x="1077.5" y="209" text-anchor="middle" font-size="16" fill="#ffbc71" font-weight="600">桨毂</text>
+<rect x="1020" y="242" width="115" height="45" rx="5" fill="#102c3d" stroke="#ffbc71"/>
+<text x="1077.5" y="271" text-anchor="middle" font-size="16" fill="#ffbc71" font-weight="600">陀螺仪轴承</text>
+<rect x="1020" y="304" width="115" height="45" rx="5" fill="#102c3d" stroke="#ffbc71"/>
+<text x="1077.5" y="333" text-anchor="middle" font-size="16" fill="#ffbc71" font-weight="600">传动杆</text>
+<rect x="1020" y="366" width="115" height="45" rx="5" fill="#102c3d" stroke="#ffbc71"/>
+<text x="1077.5" y="395" text-anchor="middle" font-size="16" fill="#ffbc71" font-weight="600">传动杆</text>
+<rect x="1020" y="428" width="115" height="45" rx="5" fill="#102c3d" stroke="#ffbc71"/>
+<text x="1077.5" y="457" text-anchor="middle" font-size="16" fill="#ffbc71" font-weight="600">小齿轮</text>
+<rect x="890" y="428" width="115" height="45" rx="5" fill="#102c3d" stroke="#ffbc71"/>
+<text x="947.5" y="457" text-anchor="middle" font-size="16" fill="#ffbc71" font-weight="600">模拟传动器</text>
+<rect x="890" y="490" width="115" height="45" rx="5" fill="#102c3d" stroke="#ffbc71"/>
+<text x="947.5" y="519" text-anchor="middle" font-size="16" fill="#ffbc71" font-weight="600">马达 128</text>
+<rect x="890" y="180" width="115" height="45" rx="5" fill="#102c3d" stroke="#a3bdcd"/>
+<text x="947.5" y="209" text-anchor="middle" font-size="16" fill="#a3bdcd" font-weight="600">前桨叶</text>
+<text x="1150" y="209" text-anchor="start" font-size="16" fill="#a3bdcd" font-weight="400">× 4 臂</text>
+<text x="1150" y="271" text-anchor="start" font-size="15" fill="#a3bdcd" font-weight="400">朝上</text>
+<text x="1150" y="457" text-anchor="start" font-size="15" fill="#a3bdcd" font-weight="400">啮合</text>
+<text x="1022" y="518" text-anchor="start" font-size="16" fill="#a3bdcd" font-weight="400">竖轴输入  /  RPM</text>
+<path d="M830 558L1220 558" fill="none" stroke="#284858" stroke-width="1.5"/>
+<text x="830" y="598" text-anchor="start" font-size="21" fill="#eef6fa" font-weight="700">03    D5 垂速传感器</text>
+<rect x="890" y="614" width="115" height="40" rx="5" fill="#102c3d" stroke="#b8e879"/>
+<text x="947.5" y="640" text-anchor="middle" font-size="16" fill="#b8e879" font-weight="600">上升发送端</text>
+<rect x="890" y="660" width="115" height="40" rx="5" fill="#102c3d" stroke="#69dfca"/>
+<text x="947.5" y="686" text-anchor="middle" font-size="16" fill="#69dfca" font-weight="600">速度传感器</text>
+<rect x="890" y="706" width="115" height="40" rx="5" fill="#102c3d" stroke="#fe8584"/>
+<text x="947.5" y="732" text-anchor="middle" font-size="16" fill="#fe8584" font-weight="600">下降发送端</text>
+<text x="832" y="640" font-size="14" fill="#a3bdcd">Y+3</text>
+<text x="832" y="686" font-size="14" fill="#a3bdcd">Y+2</text>
+<text x="832" y="732" font-size="14" fill="#a3bdcd">Y+1</text>
+<text x="1022" y="640" font-size="15" fill="#b8e879">紧贴顶面</text>
+<text x="1022" y="686" font-size="16" fill="#69dfca">正向 · 5 m/s</text>
+<text x="1022" y="732" font-size="15" fill="#fe8584">紧贴底面</text>
+<path d="M40 768L1220 768" fill="none" stroke="#284858" stroke-width="1.5"/>
+<text x="40" y="806" text-anchor="start" font-size="19" fill="#eef6fa" font-weight="700">无线红石频道</text>
+<text x="188" y="806" text-anchor="start" font-size="15" fill="#a3bdcd" font-weight="400">每个终端的两个槽放同色羊毛</text>
+<rect x="40" y="836" width="16" height="16" rx="3" fill="#7cb9ff" stroke="none"/>
+<text x="66" y="851" text-anchor="start" font-size="16" fill="#eef6fa" font-weight="400">高度  蓝色</text>
+<rect x="237" y="836" width="16" height="16" rx="3" fill="#b8e879" stroke="none"/>
+<text x="263" y="851" text-anchor="start" font-size="16" fill="#eef6fa" font-weight="400">上升  黄绿色</text>
+<rect x="434" y="836" width="16" height="16" rx="3" fill="#fe8584" stroke="none"/>
+<text x="460" y="851" text-anchor="start" font-size="16" fill="#eef6fa" font-weight="400">下降  红色</text>
+<rect x="631" y="836" width="16" height="16" rx="3" fill="#ffdd6a" stroke="none"/>
+<text x="657" y="851" text-anchor="start" font-size="16" fill="#eef6fa" font-weight="400">主桨  黄色</text>
+<rect x="828" y="836" width="16" height="16" rx="3" fill="#5eddf6" stroke="none"/>
+<text x="854" y="851" text-anchor="start" font-size="16" fill="#eef6fa" font-weight="400">A  右桨  青色</text>
+<rect x="1025" y="836" width="16" height="16" rx="3" fill="#f19ddb" stroke="none"/>
+<text x="1051" y="851" text-anchor="start" font-size="16" fill="#eef6fa" font-weight="400">D  左桨  品红色</text>
+</g>
+</svg>

@@ -62,8 +62,11 @@ import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.Sta
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.Tile;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchPanelArt.PanelButton;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchPanelArt.Scrollbar;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchPanelArt.Theme;
 import com.nobodiiiii.createbiotech.foundation.gui.CanvasViewport;
 import com.nobodiiiii.createbiotech.network.CBPackets;
+import com.nobodiiiii.createbiotech.registry.CBConfigs;
+import com.nobodiiiii.createbiotech.registry.CBConfigs.ComputerPanelStyle;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBlockItem;
 import com.simibubi.create.foundation.gui.AllGuiTextures;
@@ -111,6 +114,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private static final int CONFIRM_RIGHT_MARGIN = 7;
 	// FactoryPanelScreen places separate 18 px actions on a 22 px pitch.
 	private static final int ACTION_STEP = BUTTON_SIZE + 4;
+	// SchematicannonScreen starts its adjacent options 25 px from the settings button.
+	private static final int STYLE_OPTIONS_OFFSET = 25;
 	private static final int DIVIDER_GAP = 4;
 	private static final int WIDE_CATEGORY_COLUMNS = 4;
 	private static final int NARROW_CATEGORY_COLUMNS = 2;
@@ -164,7 +169,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private Rect categoryArea;
 	private int categoryColumns, firstCategoryRow;
 	private final PanelButton[] consoleTabs = new PanelButton[ScratchTerminal.Mode.values().length];
-	private PanelButton help, inventoryToggle, independent, merge, run, stop, save, reset, reload;
+	private PanelButton help, styleToggle, inventoryToggle, independent, merge, run, stop, save, reset, reload;
+	private final PanelButton[] styleButtons = new PanelButton[ComputerPanelStyle.values().length];
+	private boolean showPanelStyles;
 	private int paletteScroll;
 	private Drag drag;
 	private InventoryPick inventoryPick;
@@ -240,7 +247,15 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	private void initToolbar() {
 		help = iconButton("help_title", ScratchPanelArt.HELP_ICON, () -> {});
-		help.setTooltip(Tooltip.create(text("help")));
+		help.setTooltip(Tooltip.create(text("help_title").append("\n").append(text("help").withStyle(ChatFormatting.GRAY))));
+		styleToggle = iconButton("panel_style", AllIcons.I_PLACEMENT_SETTINGS, this::togglePanelStyles);
+		for (ComputerPanelStyle style : ComputerPanelStyle.values()) {
+			Theme theme = Theme.forStyle(style);
+			PanelButton button = iconButton("panel_style." + theme.name().toLowerCase(Locale.ROOT), theme,
+				() -> selectPanelStyle(style));
+			button.visible = showPanelStyles;
+			styleButtons[style.ordinal()] = button;
+		}
 		inventoryToggle = iconButton("inventory", AllIcons.I_TOOLBOX, this::toggleInventory);
 		updateInventoryToggle();
 		independent = mergeButton(false, AllIcons.I_FX_BLEND_OFF);
@@ -250,6 +265,20 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		save = iconButton("save", AllIcons.I_CONFIRM, this::saveProgram);
 		reset = iconButton("reset_view", AllIcons.I_TARGET, this::resetView);
 		reset.canvasOverlay = true;
+	}
+
+	private void togglePanelStyles() {
+		showPanelStyles = !showPanelStyles;
+		for (PanelButton button : styleButtons)
+			button.visible = showPanelStyles;
+	}
+
+	private static void selectPanelStyle(ComputerPanelStyle style) {
+		var preference = CBConfigs.CLIENT.computerPanelStyle;
+		if (preference.get() == style)
+			return;
+		preference.set(style);
+		preference.save();
 	}
 
 	private void toggleInventory() {
@@ -271,7 +300,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private PanelButton mergeButton(boolean enabled, AllIcons icon) {
 		String key = enabled ? "merge_on" : "merge_off";
 		PanelButton button = iconButton(key, icon, () -> setMerge(enabled));
-		button.setTooltip(Tooltip.create(text(key).append("\n").append(text("merge_help").withStyle(ChatFormatting.GRAY))));
+		button.setTooltip(Tooltip.create(text(key).append("\n").append(text(key + "_help").withStyle(ChatFormatting.GRAY))));
 		return button;
 	}
 
@@ -374,6 +403,10 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		placeButton(reset, canvasArea.right() - BUTTON_SIZE - 4, canvasArea.bottom() - BUTTON_SIZE - 4);
 		int y = toolbarY + (TOOLBAR_HEIGHT - BUTTON_SIZE) / 2;
 		placeButton(help, left, y);
+		placeButton(styleToggle, left + ACTION_STEP, y);
+		int stylesX = styleToggle.panelBounds.x() + STYLE_OPTIONS_OFFSET;
+		for (int i = 0; i < styleButtons.length; i++)
+			placeButton(styleButtons[i], stylesX + i * BUTTON_SIZE, y);
 		placeButton(inventoryToggle, inventoryArea.x() + INVENTORY_ARROW_CENTER - BUTTON_SIZE / 2, y);
 		placeButton(save, panelArea.right() - CONFIRM_RIGHT_MARGIN - BUTTON_SIZE, y);
 		placeButton(stop, save.panelBounds.x() - ACTION_STEP, y);
@@ -873,6 +906,11 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		run.active = canSubmit && unavailableBlock() == null;
 		run.selected = running;
 		save.active = canSubmit && lockedBlock() == null;
+		if (showPanelStyles) {
+			int current = CBConfigs.CLIENT.computerPanelStyle.get().ordinal();
+			for (int i = 0; i < styleButtons.length; i++)
+				styleButtons[i].selected = i == current;
+		}
 		merge.selected = menu.programState().mergeEnabled();
 		independent.selected = !merge.selected;
 		independent.active = merge.active = pendingAction == null && drag == null;
@@ -1015,7 +1053,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			}
 		}
 		graphics.disableScissor();
-		paletteScrollbar().render(graphics, mouseX, mouseY);
+		paletteScrollbar().renderOnPalette(graphics, mouseX, mouseY);
 	}
 
 	private static Component paletteTooltip(ComputerLibrary library) {
