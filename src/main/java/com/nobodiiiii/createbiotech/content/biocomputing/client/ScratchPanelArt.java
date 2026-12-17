@@ -35,25 +35,17 @@ final class ScratchPanelArt {
 	private static final ResourceLocation WORKSPACE = CreateBiotech.asResource("biocomputing/workspace");
 	private static final ResourceLocation CONSOLE = CreateBiotech.asResource("biocomputing/console");
 	private static final ResourceLocation CONSOLE_TAB = CreateBiotech.asResource("biocomputing/console_tab");
-	// Ponderer's Nikoichu masks: Icons_Software (208, 176) and action_icons PICK_ITEM (16, 0).
-	static final ScreenElement HELP_ICON = toolbarIcon("help");
-	static final ScreenElement INVENTORY_ICON = toolbarIcon("inventory_toggle");
 	static final int CONSOLE_BORDER = 2;
 	private static final int ITEM_SIZE = 12;
 	static final int LABEL_COLOR = 0xfff2ecdf;
+	private static final int BRASS_HIGHLIGHT = 0xffd4ad67;
 
 	private static final Finish HOVER = new Finish(0xff8892c9, 0xffffffff, 0xffafb6da, 0xff444964);
 	private static final Finish TAB = new Finish(0xff747474, 0xffe2e2e2, 0xffe2e2e2, 0xff000000);
-	// Create's green button bevel with the brass colours of the Display Link.
-	private static final Finish SELECTED_TAB = new Finish(0xffe4b763, 0xffffeb8c, 0xffffeb8c, 0xff592424, 0xff9c6846);
-	private static final Finish SELECTED_HOVER = new Finish(0xfff4c86a, 0xffffeb8c, 0xffffeb8c, 0xff592424, 0xff9c6846);
+	private static final Finish SELECTED_TAB = new Finish(0xff72583a, BRASS_HIGHLIGHT, BRASS_HIGHLIGHT, 0xff48351f);
+	private static final Finish SELECTED_HOVER = new Finish(0xff916d40, 0xffffeb8c, 0xffffeb8c, 0xff48351f);
 
 	private ScratchPanelArt() {}
-
-	private static ScreenElement toolbarIcon(String name) {
-		ResourceLocation sprite = CreateBiotech.asResource("biocomputing/" + name);
-		return (graphics, x, y) -> graphics.blitSprite(sprite, x, y, 16, 16);
-	}
 
 	static void background(GuiGraphics graphics, Rect frame, Rect titleVillager, Rect palette, Rect workspace,
 		Rect console, PanelButton[] consoleTabs) {
@@ -242,7 +234,7 @@ final class ScratchPanelArt {
 	private static void bevel(GuiGraphics graphics, Rect bounds, Finish finish) {
 		int x = bounds.x(), y = bounds.y(), right = bounds.right(), bottom = bounds.bottom();
 		// Offset the two edges by one pixel to leave the top-right and bottom-left corners exposed.
-		fill(graphics, bounds, finish.corner());
+		fill(graphics, bounds, finish.face());
 		graphics.fill(x, y, right - 1, bottom - 1, finish.left());
 		if (finish.top() != finish.left())
 			graphics.fill(x, y, right - 1, y + 1, finish.top());
@@ -259,6 +251,7 @@ final class ScratchPanelArt {
 		Rect panelBounds;
 		private float drawX, drawY, drawScale = 1;
 		boolean selected;
+		boolean canvasOverlay;
 		int alertColor;
 
 		PanelButton(int size, Component label, ScreenElement icon, Runnable action) {
@@ -311,7 +304,8 @@ final class ScratchPanelArt {
 		protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 			// Screen-space bounds drive the standard button's hover, focus, click and tooltip handling.
 			graphics.pose().pushPose();
-			graphics.pose().translate(drawX, drawY, 0);
+			// Keep the floating icon above blocks but below drag previews and menus.
+			graphics.pose().translate(drawX, drawY, canvasOverlay ? 100 : 0);
 			graphics.pose().scale(drawScale, drawScale, 1);
 			drawButton(graphics, new Rect(0, 0, panelBounds.width(), panelBounds.height()));
 			graphics.pose().popPose();
@@ -319,6 +313,13 @@ final class ScratchPanelArt {
 
 		private void drawButton(GuiGraphics graphics, Rect area) {
 			if (icon != null) {
+				if (canvasOverlay) {
+					float shade = isHoveredOrFocused() ? 1f : 0.75f;
+					graphics.setColor(shade, shade, shade, 1);
+					icon.render(graphics, (area.width() - 16) / 2, area.centeredY(16));
+					graphics.setColor(1, 1, 1, 1);
+					return;
+				}
 				// Use the same textures and states as Create's IconButton at the panel's scale.
 				AllGuiTextures background = !active ? AllGuiTextures.BUTTON_DISABLED
 					: isHovered() && AllKeys.isMouseButtonDown(0) ? AllGuiTextures.BUTTON_DOWN
@@ -342,13 +343,18 @@ final class ScratchPanelArt {
 				return;
 			}
 
-			boolean hover = isHovered();
-			bevel(graphics, area, selected ? (hover ? SELECTED_HOVER : SELECTED_TAB) : (hover ? HOVER : TAB));
+			bevel(graphics, area, tabFinish());
 			int iconSpace = itemIcon == null || itemIcon.isEmpty() ? 0 : ITEM_SIZE + 2;
 			int x = (area.width() - font.width(caption) - (caption.isEmpty() ? ITEM_SIZE : iconSpace)) / 2;
 			if (itemIcon != null && !itemIcon.isEmpty())
 				item(graphics, itemIcon, x, area.centeredY(ITEM_SIZE), ITEM_SIZE);
-			graphics.drawString(font, caption, x + iconSpace, y, selected ? 0xff442b15 : LABEL_COLOR, !selected);
+			graphics.drawString(font, caption, x + iconSpace, y, LABEL_COLOR, true);
+		}
+
+		private Finish tabFinish() {
+			if (selected)
+				return isHovered() ? SELECTED_HOVER : SELECTED_TAB;
+			return isHovered() ? HOVER : TAB;
 		}
 
 		private void drawConsoleTab(GuiGraphics graphics, Rect area, Font font, String caption, int y) {
@@ -359,16 +365,12 @@ final class ScratchPanelArt {
 				item(graphics, itemIcon, (area.width() - iconSize) / 2, area.centeredY(iconSize), iconSize);
 			} else {
 				graphics.drawString(font, caption, (area.width() - font.width(caption)) / 2, y,
-					selected ? 0xffffeb8c : LABEL_COLOR, !selected);
+					selected ? BRASS_HIGHLIGHT : LABEL_COLOR, !selected);
 			}
 			if (!selected && alertColor != 0)
 				graphics.fill(area.width() - 5, 2, area.width() - 2, 5, alertColor);
 		}
 	}
 
-	private record Finish(int face, int top, int left, int shade, int corner) {
-		Finish(int face, int top, int left, int shade) {
-			this(face, top, left, shade, face);
-		}
-	}
+	private record Finish(int face, int top, int left, int shade) {}
 }

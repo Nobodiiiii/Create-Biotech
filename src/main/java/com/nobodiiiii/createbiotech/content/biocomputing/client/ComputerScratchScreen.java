@@ -94,7 +94,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private static final int SCREEN_MARGIN = 6;
 	private static final int MIN_PANEL_WIDTH = 224;
 	private static final int MIN_PANEL_HEIGHT = 160;
-	private static final int MIN_LAYOUT_HEIGHT = 228;
+	private static final int MIN_LAYOUT_HEIGHT = 320;
 	private static final int PREFERRED_LAYOUT_WIDTH = 600;
 	private static final int PREFERRED_LAYOUT_HEIGHT = 360;
 	private static final float MIN_RELATIVE_TEXT_SCALE = 0.75f;
@@ -132,16 +132,12 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	// Four compact tabs (icon-only when narrow) plus status text, reload and their margins.
 	private static final int CONSOLE_CONTROLS_WIDTH = 44;
 	private static final int MIN_CONSOLE_WIDTH = ScratchTerminal.Mode.values().length * 22 + CONSOLE_CONTROLS_WIDTH;
-	private static final int MIN_STACKED_LAYOUT_WIDTH = 2 * PANEL_PADDING + MIN_CONSOLE_WIDTH + PANE_GAP + INVENTORY_WIDTH;
-	private static final int MIN_WIDE_LAYOUT_WIDTH = MIN_STACKED_LAYOUT_WIDTH + sidebarWidth(WIDE_CATEGORY_COLUMNS) + PANE_GAP;
+	// Both layouts keep the complete palette beside the terminal and inventory.
+	private static final int MIN_WORKSPACE_WIDTH = MIN_CONSOLE_WIDTH + PANE_GAP + INVENTORY_WIDTH;
+	private static final int MIN_LAYOUT_WIDTH = minLayoutWidth(NARROW_CATEGORY_COLUMNS);
+	private static final int MIN_WIDE_LAYOUT_WIDTH = minLayoutWidth(WIDE_CATEGORY_COLUMNS);
 	// JEI's IngredientGridWithNavigationLayout insets each side by 6 + 5 + 2 with the background on.
 	private static final int JEI_WIDTH = 5 * SLOT_SIZE + 2 * (6 + 5 + 2);
-	private static final int COMPACT_GAP = 4;
-	private static final int MIN_PAIRED_WIDTH = INVENTORY_WIDTH + 3 * COMPACT_GAP
-		+ ScratchTerminal.Mode.values().length * BUTTON_SIZE + CONSOLE_CONTROLS_WIDTH;
-	private static final int MIN_NATIVE_WIDTH = INVENTORY_WIDTH + 2 * PANEL_PADDING;
-	private static final int STACK_GAP = 2;
-	private static final int MIN_TERMINAL_HEIGHT = 44;
 
 	private final ScratchDraft draft;
 	private final CanvasViewport viewport = new CanvasViewport();
@@ -241,9 +237,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	}
 
 	private void initToolbar() {
-		help = iconButton("help_title", ScratchPanelArt.HELP_ICON, () -> {});
+		help = iconButton("help_title", AllGuiTextures.JEI_QUESTION_MARK, () -> {});
 		help.setTooltip(Tooltip.create(text("help")));
-		inventoryToggle = iconButton("inventory", ScratchPanelArt.INVENTORY_ICON, this::toggleInventory);
+		inventoryToggle = iconButton("inventory", AllIcons.I_TOOLBOX, this::toggleInventory);
 		updateInventoryToggle();
 		independent = mergeButton(false, AllIcons.I_FX_BLEND_OFF);
 		merge = mergeButton(true, AllIcons.I_FX_BLEND);
@@ -251,6 +247,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		stop = iconButton("stop", AllIcons.I_STOP, this::stopProgram);
 		save = iconButton("save", AllIcons.I_CONFIRM, this::saveProgram);
 		reset = iconButton("reset_view", AllIcons.I_TARGET, this::resetView);
+		reset.canvasOverlay = true;
 	}
 
 	private void toggleInventory() {
@@ -282,18 +279,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		return button;
 	}
 
-	private int defaultLeft() {
-		// Keep the right item list intact before giving space to the bookmark column on the left.
-		return Math.clamp(width - JEI_WIDTH - MIN_STACKED_LAYOUT_WIDTH, SCREEN_MARGIN, JEI_WIDTH);
-	}
-
-	private int leftLimit() {
-		// Center freely when the default has equal side margins. Otherwise keep its left anchor.
-		return defaultLeft() == JEI_WIDTH ? width / 2 : defaultLeft();
-	}
-
 	private int availableWidth() {
-		return Math.max(1, width - defaultLeft() - JEI_WIDTH);
+		return Math.max(1, width - 2 * JEI_WIDTH);
 	}
 
 	private int availableHeight() {
@@ -304,36 +291,35 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		int maxWidth = Math.max(1, width - 2 * SCREEN_MARGIN);
 		int nativeWidth = availableWidth();
 		int nativeHeight = availableHeight();
-		imageWidth = Math.clamp(requestedWidth, Math.min(MIN_PANEL_WIDTH, nativeWidth), maxWidth);
-		imageHeight = Math.clamp(requestedHeight, Math.min(MIN_PANEL_HEIGHT, nativeHeight), nativeHeight);
+		// Preserve equal margins when the screen is odd-sized, even at the drag limits.
+		imageWidth = Math.clamp(requestedWidth, Math.min(MIN_PANEL_WIDTH + (width & 1), nativeWidth), maxWidth);
+		imageHeight = Math.clamp(requestedHeight, Math.min(MIN_PANEL_HEIGHT + (height & 1), nativeHeight), nativeHeight);
 		panelScale = fitPanelScale(nativeWidth, nativeHeight, minecraft.getWindow().getGuiScale());
-		leftPos = Math.min(leftLimit(), (width - imageWidth) / 2);
+		leftPos = (width - imageWidth) / 2;
 		topPos = (height - imageHeight) / 2;
 		panelArea = new Rect(leftPos, topPos, Math.round(imageWidth / panelScale), Math.round(imageHeight / panelScale));
 		layoutAreas();
 	}
 
 	private float fitPanelScale(int nativeWidth, int nativeHeight, double guiScale) {
-		// The preferred canvas and the stacked layout must both fit the space beside JEI at 1:1.
-		// Constrain their targets, not the result, so the same curve applies throughout a drag.
-		int targetWidth = Math.clamp(nativeWidth, MIN_NATIVE_WIDTH, PREFERRED_LAYOUT_WIDTH);
+		int targetWidth = Math.clamp(nativeWidth, MIN_LAYOUT_WIDTH, PREFERRED_LAYOUT_WIDTH);
 		int targetHeight = Math.clamp(nativeHeight, MIN_LAYOUT_HEIGHT, PREFERRED_LAYOUT_HEIGHT);
 		float preferredFit = Math.min(imageWidth / (float) targetWidth, imageHeight / (float) targetHeight);
-		float wideFit = Math.min(imageWidth / (float) MIN_WIDE_LAYOUT_WIDTH, imageHeight / (float) MIN_LAYOUT_HEIGHT);
-		int stackedRows = Math.min(Math.ceilDiv(tabs.length, NARROW_CATEGORY_COLUMNS), 4);
-		int stackedHeight = BODY_TOP + stackedRows * CATEGORY_ROW_HEIGHT + CATEGORY_PALETTE_GAP
-			+ MIN_PALETTE_HEIGHT + 2 * PANE_GAP + CONSOLE_HEIGHT + TOOLBAR_HEIGHT;
-		float stackedFit = Math.min(imageWidth / (float) Math.min(MIN_STACKED_LAYOUT_WIDTH, targetWidth),
-			imageHeight / (float) Math.clamp(stackedHeight, MIN_LAYOUT_HEIGHT, targetHeight));
 		float pixelScale = (float) (READABLE_PIXEL_SCALE / guiScale);
 		float minScale = Math.clamp(pixelScale, MIN_RELATIVE_TEXT_SCALE, 1f);
 		float maxScale = Math.max(1f, Math.min(pixelScale, imageWidth / (float) nativeWidth));
 		float preferredScale = Math.clamp(preferredFit, minScale, maxScale);
-		return Math.min(Math.max(wideFit, stackedFit), preferredScale);
+		// The entire editor must fit, even if that requires going below the preferred text scale.
+		float layoutFit = Math.min(imageWidth / (float) MIN_LAYOUT_WIDTH, imageHeight / (float) MIN_LAYOUT_HEIGHT);
+		return Math.min(layoutFit, preferredScale);
 	}
 
 	private static int sidebarWidth(int columns) {
 		return columns * (CATEGORY_TAB_WIDTH + CATEGORY_GAP) - CATEGORY_GAP;
+	}
+
+	private static int minLayoutWidth(int columns) {
+		return 2 * PANEL_PADDING + sidebarWidth(columns) + PANE_GAP + MIN_WORKSPACE_WIDTH;
 	}
 
 	private int categoryRows() {
@@ -343,8 +329,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private void layoutAreas() {
 		int left = leftPos + PANEL_PADDING;
 		int right = panelArea.right() - PANEL_PADDING;
-		boolean stackConsole = panelArea.width() < MIN_WIDE_LAYOUT_WIDTH;
-		categoryColumns = stackConsole ? NARROW_CATEGORY_COLUMNS : WIDE_CATEGORY_COLUMNS;
+		categoryColumns = panelArea.width() < MIN_WIDE_LAYOUT_WIDTH ? NARROW_CATEGORY_COLUMNS : WIDE_CATEGORY_COLUMNS;
 		int sidebarWidth = sidebarWidth(categoryColumns);
 		// The sprite's nose is 13 px from the left, and the lamp rises 4 px above the title bar.
 		titleVillager = new Rect(left + sidebarWidth / 2 - 13, topPos + TITLE_TOP - 4, 37, 25);
@@ -353,12 +338,12 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		int toolbarY = panelArea.bottom() - TOOLBAR_HEIGHT;
 		resizeGrip = new Rect(panelArea.right() - RESIZE_GRIP_SIZE, panelArea.bottom() - RESIZE_GRIP_SIZE,
 			RESIZE_GRIP_SIZE, RESIZE_GRIP_SIZE);
-		int workspaceBottom = layoutLowerPanels(left, right, stackConsole ? left : workspaceX, toolbarY);
+		int workspaceBottom = layoutLowerPanels(workspaceX, right, toolbarY);
 		layoutInventorySlots();
 		workspaceArea = new Rect(workspaceX, bodyY, right - workspaceX, workspaceBottom - bodyY);
 		canvasArea = new Rect(workspaceX + 2, bodyY + 2 + WORKSPACE_HEADER_HEIGHT, workspaceArea.width() - 4,
 			workspaceArea.height() - WORKSPACE_HEADER_HEIGHT - 4);
-		int paletteBottom = stackConsole ? workspaceBottom : toolbarY - PANE_GAP;
+		int paletteBottom = toolbarY - PANE_GAP;
 		int available = paletteBottom - bodyY - CATEGORY_PALETTE_GAP;
 		// Reserve at least one usable block row, and more on taller panels.
 		int maxRows = (available - Math.max(MIN_PALETTE_HEIGHT, available / 4)) / CATEGORY_ROW_HEIGHT;
@@ -378,14 +363,13 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		int cx = consoleArea.x() + 5;
 		int tabWidth = Math.min(CONSOLE_TAB_WIDTH, (consoleArea.width() - CONSOLE_CONTROLS_WIDTH) / consoleTabs.length);
 		for (PanelButton tab : consoleTabs) {
-			tab.visible = consoleArea.height() > 0;
 			placeButton(tab, cx, consoleArea.y() + CONSOLE_HEADER_HEIGHT - CONSOLE_TAB_HEIGHT, tabWidth);
 			syncOverflowTooltip(tab);
 			cx += tabWidth;
 		}
-		reload.visible = consoleArea.height() > 0 && canReload();
+		reload.visible = canReload();
 		placeButton(reload, consoleArea.right() - 4 - BUTTON_SIZE, consoleArea.y() + 2);
-		placeButton(reset, workspaceArea.right() - 22, workspaceArea.y() + 2);
+		placeButton(reset, canvasArea.right() - BUTTON_SIZE - 4, canvasArea.bottom() - BUTTON_SIZE - 4);
 		int y = toolbarY + (TOOLBAR_HEIGHT - BUTTON_SIZE) / 2;
 		placeButton(help, left, y);
 		placeButton(inventoryToggle, inventoryArea.x() + INVENTORY_ARROW_CENTER - BUTTON_SIZE / 2, y);
@@ -397,36 +381,15 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		placeButton(independent, merge.panelBounds.x() - BUTTON_SIZE, y);
 	}
 
-	private int layoutLowerPanels(int left, int right, int consoleX, int toolbarY) {
-		boolean stacked = panelArea.width() < MIN_PAIRED_WIDTH;
-		boolean compact = !stacked && panelArea.width() < MIN_STACKED_LAYOUT_WIDTH;
-		int x = compact ? leftPos + COMPACT_GAP : consoleX;
-		int end = compact ? panelArea.right() - COMPACT_GAP : right;
+	private int layoutLowerPanels(int consoleX, int right, int toolbarY) {
 		int y = toolbarY - PANE_GAP - CONSOLE_HEIGHT;
 		// Keep the arrow and its button anchored even when the terminal takes the full row.
-		int inventoryX = stacked ? left + (right - left - INVENTORY_WIDTH) / 2 : end - INVENTORY_WIDTH;
-		inventoryArea = new Rect(inventoryX, y, INVENTORY_WIDTH, AllGuiTextures.PLAYER_INVENTORY.getHeight());
-
-		int gapAbove = PANE_GAP;
-		int terminalHeight = CONSOLE_HEIGHT;
-		if (menu.inventoryVisible() && stacked) {
-			int available = y - (topPos + BODY_TOP) - 2 * STACK_GAP;
-			int minEditor = CATEGORY_ROW_HEIGHT + CATEGORY_PALETTE_GAP + MIN_PALETTE_HEIGHT;
-			// On the shortest screens the two panels share the row. Closing the inventory reveals the terminal.
-			if (available < minEditor + MIN_TERMINAL_HEIGHT) {
-				terminalHeight = 0;
-			} else {
-				gapAbove = STACK_GAP;
-				terminalHeight = Math.clamp(available / 3, MIN_TERMINAL_HEIGHT, CONSOLE_HEIGHT);
-				y -= STACK_GAP + terminalHeight;
-			}
-		} else if (menu.inventoryVisible()) {
-			end = inventoryX - (compact ? COMPACT_GAP : PANE_GAP);
-		}
-		consoleArea = new Rect(x, y, end - x, terminalHeight);
-		consoleBody = terminalHeight == 0 ? consoleArea : new Rect(x, y + CONSOLE_HEADER_HEIGHT, consoleArea.width(),
-			terminalHeight - CONSOLE_HEADER_HEIGHT).inflate(-ScratchPanelArt.CONSOLE_BORDER);
-		return consoleArea.y() - gapAbove;
+		inventoryArea = new Rect(right - INVENTORY_WIDTH, y, INVENTORY_WIDTH, AllGuiTextures.PLAYER_INVENTORY.getHeight());
+		int consoleRight = menu.inventoryVisible() ? inventoryArea.x() - PANE_GAP : right;
+		consoleArea = new Rect(consoleX, y, consoleRight - consoleX, CONSOLE_HEIGHT);
+		consoleBody = new Rect(consoleX, y + CONSOLE_HEADER_HEIGHT, consoleArea.width(),
+			CONSOLE_HEIGHT - CONSOLE_HEADER_HEIGHT).inflate(-ScratchPanelArt.CONSOLE_BORDER);
+		return y - PANE_GAP;
 	}
 
 	private int dividerX() {
@@ -719,7 +682,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		double screenX = minecraft.mouseHandler.xpos() * window.getGuiScaledWidth() / window.getScreenWidth();
 		double screenY = minecraft.mouseHandler.ypos() * window.getGuiScaledHeight() / window.getScreenHeight();
 		double panelX = panelCoordinate(screenX, leftPos), panelY = panelCoordinate(screenY, topPos);
-		if (!canvasArea.contains(panelX, panelY))
+		if (!canvasArea.contains(panelX, panelY) || reset.isMouseOver(screenX, screenY))
 			return false;
 		ScratchCanvas.Layout layout = canvas.layout(draft, null);
 		double x = worldX(panelX), y = worldY(panelY);
@@ -913,7 +876,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		independent.active = merge.active = pendingAction == null && drag == null;
 		stop.active = (pendingAction == null || !pendingAction.changesMerge()) && (running
 			|| menu.snapshot().channels().stream().anyMatch(channel -> channel.output() > 0));
-		reload.visible = consoleArea.height() > 0 && canReload();
+		reload.visible = canReload();
 		reload.active = pendingAction == null;
 		// Container events and screen widgets use the original screen pose and mouse coordinates.
 		super.render(graphics, mouseX, mouseY, partialTick);
@@ -974,8 +937,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		drawPalette(graphics, mouseX, mouseY);
 		drawWorkspaceHeader(graphics);
 		drawCanvas(graphics, mouseX, mouseY);
-		if (consoleArea.height() > 0)
-			drawConsole(graphics, mouseX, mouseY);
+		drawConsole(graphics, mouseX, mouseY);
 		if (menu.inventoryVisible())
 			drawInventory(graphics, mouseX, mouseY);
 		graphics.pose().popPose();
@@ -1016,7 +978,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		String count = blocks + "/" + draft.blockLimit();
 		int countColor = blocks >= draft.blockLimit() ? 0xffff8983
 			: blocks >= draft.blockLimit() * 4 / 5 ? 0xffffd17a : 0xffb7b0a3;
-		int countX = header.right() - 26 - font.width(count);
+		int countX = header.right() - 6 - font.width(count);
 		int labelX = header.x() + 6;
 		int y = header.y() + (header.height() - font.lineHeight) / 2;
 		String label = canvas.shorten(text("program_root").getString(), countX - labelX - 6);
@@ -1102,7 +1064,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		graphics.pose().popPose();
 		graphics.disableScissor();
 		if (drag == null && scrollbarDrag == null && inventoryPick == null && nameDropdown == null && contextActions == null && marqueeStart == null
-			&& input == null && panButton == -1 && canvasArea.contains(mouseX, mouseY)) {
+			&& input == null && panButton == -1 && canvasArea.contains(mouseX, mouseY) && !reset.panelBounds.contains(mouseX, mouseY)) {
 			Placed itemSpot = itemSpotAt(layout, mouseX, mouseY);
 			if (itemSpot != null) {
 				String item = itemSpot.item().text;
@@ -1661,11 +1623,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private record ResizeDrag(double x, double y, int width, int height) {}
 
 	private void resizeToMouse(double mouseX, double mouseY) {
-		// Preserve the half pixel lost when centering an odd width. Invert the same left-edge
-		// constraint as sizePanel, always measuring from the original grab, not the last frame.
-		double startRight = Math.min(leftLimit() + resizeDrag.width(), (width + resizeDrag.width()) / 2.0);
-		double right = startRight + Math.round(mouseX - resizeDrag.x());
-		int requestedWidth = (int) Math.round(Math.max(right - leftLimit(), 2 * right - width));
+		// Each edge moves by the same distance from the original grab.
+		int requestedWidth = resizeDrag.width() + 2 * (int) Math.round(mouseX - resizeDrag.x());
 		int requestedHeight = resizeDrag.height() + 2 * (int) Math.round(mouseY - resizeDrag.y());
 		if (requestedWidth == imageWidth && requestedHeight == imageHeight)
 			return;
