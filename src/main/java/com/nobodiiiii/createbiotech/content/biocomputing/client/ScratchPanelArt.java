@@ -21,6 +21,7 @@ import net.minecraft.world.item.ItemStack;
 final class ScratchPanelArt {
 	private static final ResourceLocation WIDGETS = CreateBiotech.asResource("textures/gui/biocomputing/editor_widgets.png");
 	private static final ResourceLocation FRAME = CreateBiotech.asResource("biocomputing/editor_frame");
+	private static final ResourceLocation TITLE_VILLAGER = CreateBiotech.asResource("biocomputing/title_villager");
 	private static final ResourceLocation PALETTE = CreateBiotech.asResource("biocomputing/palette");
 	private static final ResourceLocation WORKSPACE = CreateBiotech.asResource("biocomputing/workspace");
 	private static final ResourceLocation CONSOLE = CreateBiotech.asResource("biocomputing/console");
@@ -62,11 +63,12 @@ final class ScratchPanelArt {
 
 	private ScratchPanelArt() {}
 
-	static void background(GuiGraphics graphics, Rect frame, Rect palette, Rect workspace, Rect console) {
+	static void background(GuiGraphics graphics, Rect frame, Rect titleVillager, Rect palette, Rect workspace, Rect console) {
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
 		// The frame sprite includes a two-pixel drop shadow beyond the panel bounds.
 		graphics.blitSprite(FRAME, frame.x(), frame.y(), frame.width() + 2, frame.height() + 2);
+		graphics.blitSprite(TITLE_VILLAGER, titleVillager.x(), titleVillager.y(), titleVillager.width(), titleVillager.height());
 		graphics.blitSprite(PALETTE, palette.x(), palette.y(), palette.width(), palette.height());
 		graphics.blitSprite(WORKSPACE, workspace.x(), workspace.y(), workspace.width(), workspace.height());
 		graphics.blitSprite(CONSOLE, console.x(), console.y(), console.width(), console.height());

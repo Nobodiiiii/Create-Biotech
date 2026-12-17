@@ -100,24 +100,27 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private static final int RESIZE_GRIP_SIZE = 14;
 	private static final int PANEL_PADDING = 8;
 	private static final int PANE_GAP = 6;
-	private static final int TITLE_HEIGHT = 17;
+	private static final int TITLE_TOP = 2;
+	private static final int TITLE_HEIGHT = 15;
 	private static final int TOOLBAR_HEIGHT = 25;
 	private static final int TOOLBAR_BUTTON_WIDTH = 50;
 	private static final int MERGE_BUTTON_WIDTH = 80;
 	private static final int BODY_TOP = 24;
-	private static final int CATEGORY_COLUMNS = 4;
+	private static final int WIDE_CATEGORY_COLUMNS = 4;
+	private static final int NARROW_CATEGORY_COLUMNS = 2;
 	private static final int CATEGORY_GAP = 2;
 	private static final int CATEGORY_TAB_WIDTH = 42;
 	private static final int CATEGORY_TAB_HEIGHT = 18;
 	private static final int CATEGORY_ROW_HEIGHT = CATEGORY_TAB_HEIGHT + CATEGORY_GAP;
-	private static final int SIDEBAR_WIDTH = CATEGORY_COLUMNS * (CATEGORY_TAB_WIDTH + CATEGORY_GAP) - CATEGORY_GAP;
 	private static final int CATEGORY_PALETTE_GAP = 3;
 	private static final int MIN_PALETTE_HEIGHT = 4 + 32; // Border and one usable palette row.
 	// Four console tabs, a status light and the reload button share this row.
 	private static final int CONSOLE_HEADER_WIDTH = 236;
+	private static final int MIN_WIDE_LAYOUT_WIDTH = 2 * PANEL_PADDING + sidebarWidth(WIDE_CATEGORY_COLUMNS)
+		+ PANE_GAP + CONSOLE_HEADER_WIDTH;
+	// Keep the four-column scale floor so the narrower sidebar gives space to the canvas without squeezing the toolbar.
 	private static final int MIN_STACKED_LAYOUT_WIDTH = 2 * PANEL_PADDING
-		+ Math.max(CONSOLE_HEADER_WIDTH, SIDEBAR_WIDTH + PANE_GAP + 4 + 2 * ScratchBlockArt.COMMAND_WIDTH);
-	private static final int MIN_WIDE_LAYOUT_WIDTH = 2 * PANEL_PADDING + SIDEBAR_WIDTH + PANE_GAP + CONSOLE_HEADER_WIDTH;
+		+ Math.max(CONSOLE_HEADER_WIDTH, sidebarWidth(WIDE_CATEGORY_COLUMNS) + PANE_GAP + 4 + 2 * ScratchBlockArt.COMMAND_WIDTH);
 	private static final int WORKSPACE_HEADER_HEIGHT = 19;
 	private static final int EJECTED_BLOCK_GAP = 8;
 	private static final int MIN_CONSOLE_HEIGHT = 43;
@@ -148,10 +151,10 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private int preferredWidth, preferredHeight;
 	private ResizeDrag resizeDrag;
 	private DoubleConsumer scrollbarDrag;
-	private Rect panelArea, paletteArea, workspaceArea, canvasArea, consoleArea, consoleBody, resizeGrip;
+	private Rect panelArea, titleVillager, paletteArea, workspaceArea, canvasArea, consoleArea, consoleBody, resizeGrip;
 	private PanelButton[] tabs;
 	private Rect categoryArea;
-	private int firstCategoryRow;
+	private int categoryColumns, firstCategoryRow;
 	private final PanelButton[] consoleTabs = new PanelButton[ConsoleMode.values().length];
 	private PanelButton copy, paste, help, merge, run, save, stop, reset, reload;
 	private int paletteScroll, consoleScroll;
@@ -277,7 +280,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		float preferredFit = Math.min(panelWidth / (float) PREFERRED_LAYOUT_WIDTH, panelHeight / (float) PREFERRED_LAYOUT_HEIGHT);
 		float wideFit = Math.min(panelWidth / (float) MIN_WIDE_LAYOUT_WIDTH, panelHeight / (float) MIN_LAYOUT_HEIGHT);
 		// Size for the inventory console without shrinking the entire editor for very long category lists.
-		int stackedHeight = BODY_TOP + Math.min(categoryRows(), 4) * CATEGORY_ROW_HEIGHT + CATEGORY_PALETTE_GAP
+		int stackedRows = Math.min(Math.ceilDiv(tabs.length, NARROW_CATEGORY_COLUMNS), 4);
+		int stackedHeight = BODY_TOP + stackedRows * CATEGORY_ROW_HEIGHT + CATEGORY_PALETTE_GAP
 			+ MIN_PALETTE_HEIGHT + 2 * PANE_GAP + INVENTORY_CONSOLE_HEIGHT + TOOLBAR_HEIGHT;
 		float stackedFit = Math.min(panelWidth / (float) MIN_STACKED_LAYOUT_WIDTH,
 			panelHeight / (float) Math.max(MIN_LAYOUT_HEIGHT, stackedHeight));
@@ -287,16 +291,24 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		return Math.min(Math.max(wideFit, stackedFit), preferredScale);
 	}
 
+	private static int sidebarWidth(int columns) {
+		return columns * (CATEGORY_TAB_WIDTH + CATEGORY_GAP) - CATEGORY_GAP;
+	}
+
 	private int categoryRows() {
-		return Math.ceilDiv(tabs.length, CATEGORY_COLUMNS);
+		return Math.ceilDiv(tabs.length, categoryColumns);
 	}
 
 	private void layoutAreas() {
 		int left = leftPos + PANEL_PADDING;
 		int right = panelArea.right() - PANEL_PADDING;
-		int bodyY = topPos + BODY_TOP;
 		boolean stackConsole = panelArea.width() < MIN_WIDE_LAYOUT_WIDTH;
-		int workspaceX = left + SIDEBAR_WIDTH + PANE_GAP;
+		categoryColumns = stackConsole ? NARROW_CATEGORY_COLUMNS : WIDE_CATEGORY_COLUMNS;
+		int sidebarWidth = sidebarWidth(categoryColumns);
+		// The sprite's nose is 13 px from the left, and the lamp rises 4 px above the title bar.
+		titleVillager = new Rect(left + sidebarWidth / 2 - 13, topPos + TITLE_TOP - 4, 37, 25);
+		int bodyY = topPos + BODY_TOP;
+		int workspaceX = left + sidebarWidth + PANE_GAP;
 		int toolbarY = panelArea.bottom() - TOOLBAR_HEIGHT;
 		resizeGrip = new Rect(panelArea.right() - RESIZE_GRIP_SIZE, panelArea.bottom() - RESIZE_GRIP_SIZE,
 			RESIZE_GRIP_SIZE, RESIZE_GRIP_SIZE);
@@ -316,14 +328,14 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		// Reserve at least one usable block row, and more on taller panels.
 		int maxRows = (available - Math.max(MIN_PALETTE_HEIGHT, available / 4)) / CATEGORY_ROW_HEIGHT;
 		int visibleRows = Math.min(categoryRows(), Math.max(1, maxRows));
-		categoryArea = new Rect(left, bodyY, SIDEBAR_WIDTH + PANE_GAP, visibleRows * CATEGORY_ROW_HEIGHT);
-		int selectedRow = catalog.categories().indexOf(category) / CATEGORY_COLUMNS;
+		categoryArea = new Rect(left, bodyY, sidebarWidth + PANE_GAP, visibleRows * CATEGORY_ROW_HEIGHT);
+		int selectedRow = catalog.categories().indexOf(category) / categoryColumns;
 		layoutCategoryTabs(Math.clamp(firstCategoryRow, selectedRow - visibleRows + 1, selectedRow));
 
 		int paletteY = categoryArea.bottom() + CATEGORY_PALETTE_GAP;
-		boolean initializePalette = paletteArea == null;
-		paletteArea = new Rect(left + 2, paletteY + 2, SIDEBAR_WIDTH - 4, paletteBottom - paletteY - 4);
-		if (initializePalette)
+		int previousWidth = paletteArea == null ? 0 : paletteArea.width();
+		paletteArea = new Rect(left + 2, paletteY + 2, sidebarWidth - 4, paletteBottom - paletteY - 4);
+		if (paletteArea.width() != previousWidth)
 			rebuildPalette();
 		else
 			paletteScroll = Math.min(paletteScroll, paletteLimit());
@@ -377,10 +389,10 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		int visibleRows = categoryArea.height() / CATEGORY_ROW_HEIGHT;
 		firstCategoryRow = Math.clamp(firstRow, 0, categoryRows() - visibleRows);
 		for (int i = 0; i < tabs.length; i++) {
-			int row = i / CATEGORY_COLUMNS - firstCategoryRow;
+			int row = i / categoryColumns - firstCategoryRow;
 			tabs[i].visible = row >= 0 && row < visibleRows;
 			if (tabs[i].visible)
-				placeButton(tabs[i], categoryArea.x() + i % CATEGORY_COLUMNS * (CATEGORY_TAB_WIDTH + CATEGORY_GAP),
+				placeButton(tabs[i], categoryArea.x() + i % categoryColumns * (CATEGORY_TAB_WIDTH + CATEGORY_GAP),
 					categoryArea.y() + row * CATEGORY_ROW_HEIGHT);
 		}
 	}
@@ -919,7 +931,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		int mouseX = (int) Math.floor(panelCoordinate(screenX, leftPos));
 		int mouseY = (int) Math.floor(panelCoordinate(screenY, topPos));
 		pushPanelPose(graphics);
-		ScratchPanelArt.background(graphics, panelArea, paletteArea.inflate(2), workspaceArea, consoleArea);
+		ScratchPanelArt.background(graphics, panelArea, titleVillager, paletteArea.inflate(2), workspaceArea, consoleArea);
 		categoryScrollbar().render(graphics, mouseX, mouseY);
 		int bodyColor = consoleMode == ConsoleMode.INVENTORY ? 0xff373630 : 0xff263229;
 		ScratchPanelArt.recess(graphics, consoleBody, bodyColor, 0xff6e7865);
@@ -930,9 +942,12 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		ScratchPanelArt.resizeGrip(graphics, resizeGrip, overGrip || resizeDrag != null);
 		if (overGrip && resizeDrag == null)
 			setTooltipForNextRenderPass(text("resize"));
-		String heading = canvas.shorten(title.getString() + (draft.isDirty() ? " *" : ""), panelArea.width() - 2 * PANEL_PADDING);
-		graphics.drawString(font, heading, leftPos + (panelArea.width() - font.width(heading)) / 2,
-			topPos + (TITLE_HEIGHT - font.lineHeight) / 2, 0xff4b2d18, false);
+		int titleLeft = titleVillager.right() + PANEL_PADDING;
+		String heading = canvas.shorten(title.getString() + (draft.isDirty() ? " *" : ""),
+			panelArea.right() - PANEL_PADDING - titleLeft);
+		int titleX = Math.max(titleLeft, leftPos + (panelArea.width() - font.width(heading)) / 2);
+		graphics.drawString(font, heading, titleX, topPos + TITLE_TOP + (TITLE_HEIGHT - font.lineHeight) / 2,
+			ScratchPanelArt.LABEL_COLOR, false);
 
 		drawPalette(graphics, mouseX, mouseY);
 		drawWorkspaceHeader(graphics);

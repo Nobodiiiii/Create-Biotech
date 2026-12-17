@@ -63,7 +63,7 @@
 
 ## 类别和职业库
 
-[类别示例](../examples/biocomputing/datapack/data/example/biocomputing/categories/engineering.json) 控制菜单展示，和职业库相互独立。类别栏每行排列 4 个类别，行数随类别数量变化。面板高度不足时，可在类别栏用滚轮上下滚动，当前选择保持不变。
+[类别示例](../examples/biocomputing/datapack/data/example/biocomputing/categories/engineering.json) 控制菜单展示，和职业库相互独立。宽面板每行排列 4 个类别，面板变窄、控制台移到下方时，每行改为 2 个。面板高度不足时，可在类别栏用滚轮上下滚动，当前选择保持不变。
 
 | 字段 | 说明 |
 | --- | --- |
