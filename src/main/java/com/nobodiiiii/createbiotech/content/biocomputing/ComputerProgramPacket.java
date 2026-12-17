@@ -8,14 +8,19 @@ import java.util.Optional;
 import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.Channel;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.ChannelState;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Diagnostic;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.InputPortInfo;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Problem;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Snapshot;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Status;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.StockStatus;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Variable;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.VariableEntry;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.VariableKind;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
@@ -55,15 +60,32 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			menu.apply(player, action, expectedRevision, catalogRevision, program);
 	}
 
+	public record UnitInfo(int dx, int dz, boolean creative, String profession) {}
+
 	public record ProgramState(long revision, long catalogRevision, ComputerProgram saved,
 		@Nullable ComputerProgram execution, ComputerLibrary.LibrarySet libraries, int computers, int index,
-		boolean differentPrograms, boolean mergeEnabled) {
+		boolean differentPrograms, boolean mergeEnabled, List<UnitInfo> units) {
+		private static final int MAX_UNITS = ComputerProgram.MAX_BLOCKS / ComputerProgram.BLOCKS_PER_COMPUTER;
+
+		public ProgramState {
+			units = List.copyOf(units);
+		}
+
 		public int blockLimit() { return ComputerProgram.blockLimit(computers); }
 
 		ProgramState(RegistryFriendlyByteBuf buffer) {
 			this(buffer.readVarLong(), buffer.readVarLong(), ComputerProgramWire.read(buffer, ComputerCatalog.client()),
 				buffer.readBoolean() ? ComputerProgramWire.read(buffer, ComputerCatalog.client()) : null, readLibraries(buffer),
-				buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean(), buffer.readBoolean());
+				buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean(), buffer.readBoolean(), readUnits(buffer));
+		}
+
+		private static List<UnitInfo> readUnits(RegistryFriendlyByteBuf buffer) {
+			int count = ComputerProgramWire.readCount(buffer, MAX_UNITS);
+			List<UnitInfo> units = new ArrayList<>(count);
+			for (int i = 0; i < count; i++)
+				units.add(new UnitInfo(buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean(),
+					buffer.readUtf(ComputerBlockDefinition.MAX_ID)));
+			return units;
 		}
 
 		private static ComputerLibrary.LibrarySet readLibraries(RegistryFriendlyByteBuf buffer) {
@@ -77,7 +99,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 
 		ProgramState rebind(ComputerCatalog catalog) {
 			return new ProgramState(revision, catalogRevision, saved.rebind(catalog),
-				execution == null ? null : execution.rebind(catalog), libraries, computers, index, differentPrograms, mergeEnabled);
+				execution == null ? null : execution.rebind(catalog), libraries, computers, index, differentPrograms, mergeEnabled, units);
 		}
 
 		void write(RegistryFriendlyByteBuf buffer) {
@@ -95,6 +117,15 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			buffer.writeVarInt(index);
 			buffer.writeBoolean(differentPrograms);
 			buffer.writeBoolean(mergeEnabled);
+			int unitCount = Math.min(units.size(), MAX_UNITS);
+			buffer.writeVarInt(unitCount);
+			for (int i = 0; i < unitCount; i++) {
+				UnitInfo unit = units.get(i);
+				buffer.writeVarInt(unit.dx());
+				buffer.writeVarInt(unit.dz());
+				buffer.writeBoolean(unit.creative());
+				buffer.writeUtf(unit.profession(), ComputerBlockDefinition.MAX_ID);
+			}
 		}
 	}
 
@@ -139,7 +170,16 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			buffer.writeVarInt(snapshot.variables().size());
 			for (Variable variable : snapshot.variables()) {
 				buffer.writeUtf(variable.name(), ComputerRuntime.MAX_VALUE_LENGTH);
+				buffer.writeEnum(variable.kind());
 				ComponentSerialization.STREAM_CODEC.encode(buffer, variable.value());
+				if (variable.kind() == VariableKind.ITEM)
+					buffer.writeUtf(variable.itemReference(), ComputerRuntime.MAX_VALUE_LENGTH);
+				buffer.writeVarInt(variable.entries().size());
+				for (VariableEntry entry : variable.entries()) {
+					if (variable.kind() == VariableKind.MAP)
+						ComponentSerialization.STREAM_CODEC.encode(buffer, entry.key());
+					ComponentSerialization.STREAM_CODEC.encode(buffer, entry.value());
+				}
 			}
 
 			for (ChannelState channel : snapshot.channels()) {
@@ -152,13 +192,24 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				buffer.writeUtf(name, ComputerRuntime.MAX_VALUE_LENGTH);
 			for (String name : snapshot.stockNames())
 				buffer.writeUtf(name, ComputerRuntime.MAX_VALUE_LENGTH);
+			for (StockStatus stockStatus : snapshot.stockStatuses())
+				buffer.writeEnum(stockStatus);
 
 			buffer.writeVarInt(snapshot.inputPorts().size());
 			for (InputPortInfo port : snapshot.inputPorts()) {
 				buffer.writeVarInt(port.number() - 1);
 				buffer.writeBlockPos(port.source());
-				buffer.writeVarInt(port.lineCount());
+				ComponentSerialization.STREAM_CODEC.encode(buffer, port.sourceName());
+				buffer.writeVarInt(port.lines().size());
+				for (String line : port.lines())
+					buffer.writeUtf(line, ComputerRuntime.MAX_VALUE_LENGTH);
 			}
+
+			buffer.writeEnum(snapshot.lastOrder());
+			buffer.writeVarInt(snapshot.activeScripts());
+			buffer.writeVarInt(snapshot.eventListeners());
+			buffer.writeBoolean(snapshot.holdingOutputs());
+			buffer.writeBoolean(snapshot.hasOperator());
 		}
 
 		private static Snapshot readSnapshot(RegistryFriendlyByteBuf buffer) {
@@ -177,9 +228,20 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 
 			int variableCount = ComputerProgramWire.readCount(buffer, ComputerRuntime.MAX_VARIABLES);
 			List<Variable> variables = new ArrayList<>(variableCount);
-			for (int i = 0; i < variableCount; i++)
-				variables.add(new Variable(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH),
-					ComponentSerialization.STREAM_CODEC.decode(buffer)));
+			for (int i = 0; i < variableCount; i++) {
+				String name = buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH);
+				VariableKind kind = buffer.readEnum(VariableKind.class);
+				Component value = ComponentSerialization.STREAM_CODEC.decode(buffer);
+				String itemRef = kind == VariableKind.ITEM ? buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH) : "";
+				int entryCount = ComputerProgramWire.readCount(buffer, ComputerRuntime.MAX_ENTRIES);
+				List<VariableEntry> entries = new ArrayList<>(entryCount);
+				for (int j = 0; j < entryCount; j++) {
+					Component key = kind == VariableKind.MAP ? ComponentSerialization.STREAM_CODEC.decode(buffer) : Component.empty();
+					Component entryValue = ComponentSerialization.STREAM_CODEC.decode(buffer);
+					entries.add(new VariableEntry(key, entryValue));
+				}
+				variables.add(new Variable(name, kind, value, itemRef, entries));
+			}
 
 			int channelCount = computers * Channel.VALUES.length;
 			List<ChannelState> channels = new ArrayList<>(channelCount);
@@ -194,13 +256,30 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			List<String> stockNames = new ArrayList<>(stockCount);
 			for (int i = 0; i < stockCount; i++)
 				stockNames.add(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH));
+			List<StockStatus> stockStatuses = new ArrayList<>(stockCount);
+			for (int i = 0; i < stockCount; i++)
+				stockStatuses.add(buffer.readEnum(StockStatus.class));
 
 			int portCount = ComputerProgramWire.readCount(buffer, computers * ComputerIO.INPUT_PORTS);
 			List<InputPortInfo> ports = new ArrayList<>(portCount);
-			for (int i = 0; i < portCount; i++)
-				ports.add(new InputPortInfo(1 + ComputerProgramWire.readCount(buffer, computers * ComputerIO.INPUT_PORTS - 1),
-					buffer.readBlockPos(), ComputerProgramWire.readCount(buffer, ComputerRuntime.MAX_ENTRIES)));
-			return new Snapshot(status, activeBlockIndex, diagnostic, lines, variables, channels, ports, wirelessNames, stockNames);
+			for (int i = 0; i < portCount; i++) {
+				int number = 1 + ComputerProgramWire.readCount(buffer, computers * ComputerIO.INPUT_PORTS - 1);
+				BlockPos source = buffer.readBlockPos();
+				Component sourceName = ComponentSerialization.STREAM_CODEC.decode(buffer);
+				int rowCount = ComputerProgramWire.readCount(buffer, ComputerRuntime.MAX_ENTRIES);
+				List<String> portLines = new ArrayList<>(rowCount);
+				for (int j = 0; j < rowCount; j++)
+					portLines.add(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH));
+				ports.add(new InputPortInfo(number, source, sourceName, portLines));
+			}
+
+			OrderResult lastOrder = buffer.readEnum(OrderResult.class);
+			int activeScripts = Math.max(0, buffer.readVarInt());
+			int eventListeners = Math.max(0, buffer.readVarInt());
+			boolean holdingOutputs = buffer.readBoolean();
+			boolean hasOperator = buffer.readBoolean();
+			return new Snapshot(status, activeBlockIndex, diagnostic, lines, variables, channels, ports,
+				wirelessNames, stockNames, stockStatuses, lastOrder, activeScripts, eventListeners, holdingOutputs, hasOperator);
 		}
 
 		public void handle(Player player) {

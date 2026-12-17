@@ -4,8 +4,14 @@ import java.util.function.DoubleConsumer;
 import java.util.function.IntConsumer;
 
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Rect;
 import com.simibubi.create.AllKeys;
@@ -16,9 +22,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.resources.metadata.gui.GuiSpriteScaling;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FastColor;
 import net.minecraft.world.item.ItemStack;
 
 final class ScratchPanelArt {
@@ -27,45 +34,123 @@ final class ScratchPanelArt {
 	private static final ResourceLocation PALETTE = CreateBiotech.asResource("biocomputing/palette");
 	private static final ResourceLocation WORKSPACE = CreateBiotech.asResource("biocomputing/workspace");
 	private static final ResourceLocation CONSOLE = CreateBiotech.asResource("biocomputing/console");
+	private static final ResourceLocation CONSOLE_TAB = CreateBiotech.asResource("biocomputing/console_tab");
+	// Ponderer's Nikoichu masks: Icons_Software (208, 176) and action_icons PICK_ITEM (16, 0).
+	static final ScreenElement HELP_ICON = toolbarIcon("help");
+	static final ScreenElement INVENTORY_ICON = toolbarIcon("inventory_toggle");
+	static final int CONSOLE_BORDER = 2;
 	private static final int ITEM_SIZE = 12;
 	static final int LABEL_COLOR = 0xfff2ecdf;
 
 	private static final Finish HOVER = new Finish(0xff8892c9, 0xffffffff, 0xffafb6da, 0xff444964);
 	private static final Finish TAB = new Finish(0xff747474, 0xffe2e2e2, 0xffe2e2e2, 0xff000000);
-	private static final Finish SELECTED_TAB = new Finish(0xff72583a, 0xff48351f, 0xff48351f, 0xffd4ad67);
-	private static final Finish SELECTED_HOVER = new Finish(0xff916d40, 0xff48351f, 0xff48351f, 0xffffeb8c);
+	// Create's green button bevel with the brass colours of the Display Link.
+	private static final Finish SELECTED_TAB = new Finish(0xffe4b763, 0xffffeb8c, 0xffffeb8c, 0xff592424, 0xff9c6846);
+	private static final Finish SELECTED_HOVER = new Finish(0xfff4c86a, 0xffffeb8c, 0xffffeb8c, 0xff592424, 0xff9c6846);
 
 	private ScratchPanelArt() {}
 
-	static void background(GuiGraphics graphics, Rect frame, Rect titleVillager, Rect palette, Rect workspace, Rect console) {
+	private static ScreenElement toolbarIcon(String name) {
+		ResourceLocation sprite = CreateBiotech.asResource("biocomputing/" + name);
+		return (graphics, x, y) -> graphics.blitSprite(sprite, x, y, 16, 16);
+	}
+
+	static void background(GuiGraphics graphics, Rect frame, Rect titleVillager, Rect palette, Rect workspace,
+		Rect console, PanelButton[] consoleTabs) {
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
-		graphics.blitSprite(FRAME, frame.x(), frame.y(), frame.width(), frame.height());
+		panel(graphics, FRAME, frame);
 		graphics.blitSprite(TITLE_VILLAGER, titleVillager.x(), titleVillager.y(), titleVillager.width(), titleVillager.height());
-		graphics.blitSprite(PALETTE, palette.x(), palette.y(), palette.width(), palette.height());
-		graphics.blitSprite(WORKSPACE, workspace.x(), workspace.y(), workspace.width(), workspace.height());
-		graphics.blitSprite(CONSOLE, console.x(), console.y(), console.width(), console.height());
+		panel(graphics, PALETTE, palette);
+		panel(graphics, WORKSPACE, workspace);
+		if (console.height() > 0)
+			consoleBackground(graphics, console, consoleTabs);
 		RenderSystem.disableBlend();
 	}
 
-	static void inventory(GuiGraphics graphics, Rect area) {
-		// The stock inventory is 176 x 100 plus an arrow. Continue the straight edge over the arrow base.
-		AllGuiTextures inv = AllGuiTextures.PLAYER_INVENTORY;
-		graphics.blit(inv.location, area.x(), area.y(), 0, 0, area.width(), area.height());
-		graphics.blit(inv.location, area.x() + 44, area.y() + 97, 64, 97, 16, 3);
+	private static void consoleBackground(GuiGraphics graphics, Rect console, PanelButton[] consoleTabs) {
+		panel(graphics, CONSOLE, console);
+		for (int i = 0; i < consoleTabs.length; i++) {
+			PanelButton tab = consoleTabs[i];
+			Rect bounds = tab.panelBounds;
+			if (tab.selected) {
+				// Open the console's two-pixel rim into the selected page.
+				panel(graphics, CONSOLE_TAB, new Rect(bounds.x(), bounds.y(), bounds.width(), bounds.height() + CONSOLE_BORDER));
+			} else if (i > 0 && !consoleTabs[i - 1].selected) {
+				int x = bounds.x(), y = bounds.y() + 4;
+				graphics.fill(x - 1, y, x, y + 8, 0xff44485a);
+				graphics.fill(x, y, x + 1, y + 8, 0xff90ade0);
+			}
+		}
 	}
 
-	static void statusLamp(GuiGraphics graphics, int x, int y, int color) {
-		// Tint the white cap of the train map switch.
-		AllGuiTextures lamp = AllGuiTextures.TRAINMAP_TOGGLE_ON;
-		graphics.setColor(FastColor.ARGB32.red(color) / 255f, FastColor.ARGB32.green(color) / 255f,
-			FastColor.ARGB32.blue(color) / 255f, 1);
-		graphics.blit(lamp.location, x, y, lamp.getStartX() + 6, lamp.getStartY(), 6, 7);
-		graphics.setColor(1, 1, 1, 1);
+	private static void panel(GuiGraphics graphics, ResourceLocation id, Rect area) {
+		Matrix4f pose = graphics.pose().last().pose();
+		float scale = (float) Minecraft.getInstance().getWindow().getGuiScale();
+		float pixels = pose.m00() * scale;
+		if (pixels == Math.round(pixels)) {
+			graphics.blitSprite(id, area.x(), area.y(), area.width(), area.height());
+			return;
+		}
+
+		// At fractional scales, round shared tile boundaries in framebuffer pixels. Keep the
+		// complete source period and clip just the last tile, including on odd-sized panels.
+		var sprites = Minecraft.getInstance().getGuiSprites();
+		var sprite = sprites.getSprite(id);
+		if (!(sprites.getSpriteScaling(sprite) instanceof GuiSpriteScaling.NineSlice slice)) {
+			graphics.blitSprite(id, area.x(), area.y(), area.width(), area.height());
+			return;
+		}
+		var border = slice.border();
+		var horizontal = new TileAxis(area.width(), slice.width(), border.left(), border.right());
+		var vertical = new TileAxis(area.height(), slice.height(), border.top(), border.bottom());
+		float x0 = (pose.m00() * area.x() + pose.m30()) * scale;
+		float y0 = (pose.m11() * area.y() + pose.m31()) * scale;
+		BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+		for (int y = 0; y < area.height();) {
+			int h = vertical.span(y), v = vertical.source(y);
+			float top = Math.round(y0 + y * pixels) / scale;
+			float bottom = Math.round(y0 + (y + h) * pixels) / scale;
+			float v0 = sprite.getV(v / (float) slice.height());
+			float v1 = sprite.getV((v + h) / (float) slice.height());
+			for (int x = 0; x < area.width();) {
+				int w = horizontal.span(x), u = horizontal.source(x);
+				float left = Math.round(x0 + x * pixels) / scale;
+				float right = Math.round(x0 + (x + w) * pixels) / scale;
+				float u0 = sprite.getU(u / (float) slice.width());
+				float u1 = sprite.getU((u + w) / (float) slice.width());
+				buffer.addVertex(left, top, pose.m32()).setUv(u0, v0);
+				buffer.addVertex(left, bottom, pose.m32()).setUv(u0, v1);
+				buffer.addVertex(right, bottom, pose.m32()).setUv(u1, v1);
+				buffer.addVertex(right, top, pose.m32()).setUv(u1, v0);
+				x += w;
+			}
+			y += h;
+		}
+		RenderSystem.setShaderTexture(0, sprite.atlasLocation());
+		RenderSystem.setShader(GameRenderer::getPositionTexShader);
+		BufferUploader.drawWithShader(buffer.buildOrThrow());
+	}
+
+	private record TileAxis(int length, int sourceLength, int start, int end) {
+		TileAxis {
+			start = Math.min(start, length / 2);
+			end = Math.min(end, length / 2);
+		}
+
+		int span(int at) {
+			if (at < start) return start;
+			if (at >= length - end) return end;
+			return Math.min(length - end - at, sourceLength - start - end);
+		}
+
+		int source(int at) {
+			return at < start ? 0 : at >= length - end ? sourceLength - end : start;
+		}
 	}
 
 	static void resizeGrip(GuiGraphics graphics, Rect area, boolean hovered) {
-		for (int i = 0; i < 3; i++) {
+		for (int i = 0; i < 2; i++) {
 			for (int j = 0; j <= i; j++) {
 				int x = area.right() - 4 - 3 * j;
 				int y = area.bottom() - 4 - 3 * (i - j);
@@ -81,6 +166,7 @@ final class ScratchPanelArt {
 	/** Track geometry is in local pixels. The list position can be in rows or pixels. */
 	record Scrollbar(int x, int y, int height, int visible, int total, int position) {
 		static final int WIDTH = 5;
+		private static final Finish TRACK = new Finish(0xff303030, 0xff202020, 0xff202020, 0xff6f6f6f);
 
 		Scrollbar {
 			position = Math.clamp(position, 0, Math.max(0, total - visible));
@@ -103,24 +189,21 @@ final class ScratchPanelArt {
 		void render(GuiGraphics graphics, double mouseX, double mouseY) {
 			if (height <= 1 || limit() == 0)
 				return;
-			int top = thumbTop();
-			boolean hovered = contains(mouseX, mouseY);
-			recess(graphics, new Rect(x, y, WIDTH, height), 0xff362d24, 0xff594a3b);
-			graphics.fill(x + 1, top, x + WIDTH - 1, top + thumbHeight(), hovered ? 0xffc0a689 : 0xff9a8265);
-			graphics.fill(x + 1, top, x + WIDTH - 1, top + 1, hovered ? 0xffe0cc9f : 0xffc0a689);
-		}
-
-		void renderTerminal(GuiGraphics graphics, double mouseX, double mouseY) {
-			if (height <= 1 || limit() == 0)
-				return;
-			recess(graphics, new Rect(x, y, WIDTH, height), 0xff143048, 0xff68849f);
+			bevel(graphics, new Rect(x, y, WIDTH, height), TRACK);
 			int top = thumbTop(), h = thumbHeight();
 			AllGuiTextures cap = AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_TOP;
 			AllGuiTextures pad = AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_PAD;
+			AllGuiTextures grip = AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_MID;
 			AllGuiTextures end = AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_BOT;
-			graphics.blit(cap.location, x, top, cap.getStartX(), cap.getStartY(), WIDTH, 3);
-			graphics.blit(pad.location, x, top + 3, WIDTH, h - 5, pad.getStartX(), pad.getStartY(), WIDTH, 1, 256, 256);
-			graphics.blit(end.location, x, top + h - 2, end.getStartX(), end.getStartY() + end.getHeight() - 2, WIDTH, 2);
+			// Keep both end caps inside the draggable bounds, even on very short tracks.
+			int capHeight = Math.min(cap.getHeight(), (h + 1) / 2);
+			int endHeight = Math.min(end.getHeight(), h - capHeight);
+			graphics.blit(pad.location, x, top, WIDTH, h, pad.getStartX(), pad.getStartY(), WIDTH, pad.getHeight(), 256, 256);
+			graphics.blit(cap.location, x, top, cap.getStartX(), cap.getStartY(), WIDTH, capHeight);
+			if (h > 16)
+				grip.render(graphics, x, top + h / 2 - grip.getHeight() / 2);
+			if (endHeight > 0)
+				graphics.blit(end.location, x, top + h - endHeight, end.getStartX(), end.getStartY() + end.getHeight() - endHeight, WIDTH, endHeight);
 			if (contains(mouseX, mouseY))
 				graphics.fill(x, top, x + WIDTH, top + h, 0x40ffffff);
 		}
@@ -146,10 +229,20 @@ final class ScratchPanelArt {
 			graphics.fill(area.x(), area.y(), area.right(), area.bottom(), color);
 	}
 
+	static void item(GuiGraphics graphics, ItemStack stack, int x, int y, int size) {
+		if (stack.isEmpty())
+			return;
+		graphics.pose().pushPose();
+		graphics.pose().translate(x, y, 0);
+		graphics.pose().scale(size / 16f, size / 16f, 1);
+		graphics.renderFakeItem(stack, 0, 0);
+		graphics.pose().popPose();
+	}
+
 	private static void bevel(GuiGraphics graphics, Rect bounds, Finish finish) {
 		int x = bounds.x(), y = bounds.y(), right = bounds.right(), bottom = bounds.bottom();
 		// Offset the two edges by one pixel to leave the top-right and bottom-left corners exposed.
-		fill(graphics, bounds, finish.face());
+		fill(graphics, bounds, finish.corner());
 		graphics.fill(x, y, right - 1, bottom - 1, finish.left());
 		if (finish.top() != finish.left())
 			graphics.fill(x, y, right - 1, y + 1, finish.top());
@@ -158,26 +251,38 @@ final class ScratchPanelArt {
 	}
 
 	static final class PanelButton extends Button {
+		static final int CONSOLE_ICON_ONLY_WIDTH = 26;
 		@Nullable private final ScreenElement icon;
 		@Nullable private final ItemStack itemIcon;
+		private final boolean consoleTab;
 		@Nullable Component shortLabel;
 		Rect panelBounds;
 		private float drawX, drawY, drawScale = 1;
 		boolean selected;
+		int alertColor;
 
 		PanelButton(int size, Component label, ScreenElement icon, Runnable action) {
-			this(size, size, label, icon, null, action);
+			this(size, size, label, icon, null, false, action);
 		}
 
 		PanelButton(int width, int height, Component label, @Nullable ItemStack itemIcon, Runnable action) {
-			this(width, height, label, null, itemIcon, action);
+			this(width, height, label, null, itemIcon, false, action);
 		}
 
-		private PanelButton(int width, int height, Component label, @Nullable ScreenElement icon, @Nullable ItemStack itemIcon, Runnable action) {
+		static PanelButton consoleTab(int width, int height, Component label, @Nullable Component shortLabel,
+			@Nullable ItemStack itemIcon, Runnable action) {
+			PanelButton button = new PanelButton(width, height, label, null, itemIcon, true, action);
+			button.shortLabel = shortLabel;
+			return button;
+		}
+
+		private PanelButton(int width, int height, Component label, @Nullable ScreenElement icon,
+			@Nullable ItemStack itemIcon, boolean consoleTab, Runnable action) {
 			super(0, 0, width, height, label, ignored -> action.run(), DEFAULT_NARRATION);
 			this.panelBounds = new Rect(0, 0, width, height);
 			this.icon = icon;
 			this.itemIcon = itemIcon;
+			this.consoleTab = consoleTab;
 		}
 
 		void setScreenBounds(Rect bounds, Rect panel, float scale) {
@@ -188,12 +293,18 @@ final class ScratchPanelArt {
 			drawScale = scale;
 		}
 
+		private boolean iconOnlyConsoleTab() {
+			return consoleTab && itemIcon != null && !itemIcon.isEmpty() && panelBounds.width() < CONSOLE_ICON_ONLY_WIDTH;
+		}
+
 		private int captionWidth() {
+			if (consoleTab)
+				return panelBounds.width() - 6;
 			return panelBounds.width() - 6 - (itemIcon == null || itemIcon.isEmpty() ? 0 : ITEM_SIZE);
 		}
 
 		boolean isLabelTruncated(Font font) {
-			return font.width(getMessage()) > captionWidth();
+			return iconOnlyConsoleTab() || font.width(getMessage()) > captionWidth();
 		}
 
 		@Override
@@ -211,12 +322,12 @@ final class ScratchPanelArt {
 				// Use the same textures and states as Create's IconButton at the panel's scale.
 				AllGuiTextures background = !active ? AllGuiTextures.BUTTON_DISABLED
 					: isHovered() && AllKeys.isMouseButtonDown(0) ? AllGuiTextures.BUTTON_DOWN
-					: isHovered() ? AllGuiTextures.BUTTON_HOVER
 					: selected ? AllGuiTextures.BUTTON_GREEN
-					: isFocused() ? AllGuiTextures.BUTTON_HOVER : AllGuiTextures.BUTTON;
+					: isHovered() ? AllGuiTextures.BUTTON_HOVER : AllGuiTextures.BUTTON;
 				background.render(graphics, 0, 0);
 				int width = icon instanceof AllGuiTextures texture ? texture.getWidth() : 16;
-				icon.render(graphics, (area.width() - width) / 2, 1);
+				int height = icon instanceof AllGuiTextures texture ? texture.getHeight() : 16;
+				icon.render(graphics, (area.width() - width) / 2, area.centeredY(height));
 				return;
 			}
 
@@ -225,39 +336,39 @@ final class ScratchPanelArt {
 			if (shortLabel != null && font.width(label) > captionWidth())
 				label = shortLabel.getString();
 			String caption = ScratchCanvas.shorten(font, label, captionWidth());
-			int y = (area.height() - font.lineHeight) / 2;
-			if (itemIcon == null) {
+			int y = area.centeredTextY(font);
+			if (consoleTab) {
 				drawConsoleTab(graphics, area, font, caption, y);
 				return;
 			}
 
-			boolean hover = isHoveredOrFocused();
+			boolean hover = isHovered();
 			bevel(graphics, area, selected ? (hover ? SELECTED_HOVER : SELECTED_TAB) : (hover ? HOVER : TAB));
-			int iconSpace = itemIcon.isEmpty() ? 0 : ITEM_SIZE + 2;
+			int iconSpace = itemIcon == null || itemIcon.isEmpty() ? 0 : ITEM_SIZE + 2;
 			int x = (area.width() - font.width(caption) - (caption.isEmpty() ? ITEM_SIZE : iconSpace)) / 2;
-			graphics.pose().pushPose();
-			graphics.pose().translate(x, (area.height() - ITEM_SIZE) / 2, 0);
-			graphics.pose().scale(ITEM_SIZE / 16f, ITEM_SIZE / 16f, 1);
-			graphics.renderFakeItem(itemIcon, 0, 0);
-			graphics.pose().popPose();
-			graphics.drawString(font, caption, x + iconSpace, y, LABEL_COLOR, true);
+			if (itemIcon != null && !itemIcon.isEmpty())
+				item(graphics, itemIcon, x, area.centeredY(ITEM_SIZE), ITEM_SIZE);
+			graphics.drawString(font, caption, x + iconSpace, y, selected ? 0xff442b15 : LABEL_COLOR, !selected);
 		}
 
 		private void drawConsoleTab(GuiGraphics graphics, Rect area, Font font, String caption, int y) {
-			// Crop the two ends of the brass Display Link or blue Factory Gauge header.
-			// The Display Link sprite includes an extra eight pixels for its footer arrow.
-			AllGuiTextures strip = selected ? AllGuiTextures.DATA_GATHERER : AllGuiTextures.FACTORY_GAUGE_RECIPE;
-			int end = strip.getStartX() + strip.getWidth() - (selected ? 8 : 0);
-			int top = selected ? 1 : 0;
-			int width = area.width() - 3;
-			graphics.blit(strip.location, 0, top, strip.getStartX(), strip.getStartY(), width, area.height() - top);
-			graphics.blit(strip.location, width, top, end - 3, strip.getStartY(), 3, area.height() - top);
-			if (isHoveredOrFocused())
-				graphics.fill(1, top + 1, area.width() - 1, area.height() - 1, 0x30ffffff);
-			graphics.drawString(font, caption, (area.width() - font.width(caption)) / 2, y + top,
-				selected ? 0xff442b15 : LABEL_COLOR, !selected);
+			if (isHovered())
+				graphics.fill(2, 2, area.width() - 2, area.height() - 1, 0x30ffffff);
+			if (iconOnlyConsoleTab() && itemIcon != null) {
+				int iconSize = 10;
+				item(graphics, itemIcon, (area.width() - iconSize) / 2, area.centeredY(iconSize), iconSize);
+			} else {
+				graphics.drawString(font, caption, (area.width() - font.width(caption)) / 2, y,
+					selected ? 0xffffeb8c : LABEL_COLOR, !selected);
+			}
+			if (!selected && alertColor != 0)
+				graphics.fill(area.width() - 5, 2, area.width() - 2, 5, alertColor);
 		}
 	}
 
-	private record Finish(int face, int top, int left, int shade) {}
+	private record Finish(int face, int top, int left, int shade, int corner) {
+		Finish(int face, int top, int left, int shade) {
+			this(face, top, left, shade, face);
+		}
+	}
 }

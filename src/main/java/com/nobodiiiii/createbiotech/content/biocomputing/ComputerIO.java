@@ -68,7 +68,9 @@ public interface ComputerIO {
 		private static final List<String> KEYS = Arrays.stream(values()).map(OrderResult::key).toList();
 		private final String key = name().toLowerCase(Locale.ROOT);
 
-		String key() { return key; }
+		public String key() { return key; }
+
+		public Component displayName() { return displayName(key); }
 
 		public static List<String> keys() { return KEYS; }
 

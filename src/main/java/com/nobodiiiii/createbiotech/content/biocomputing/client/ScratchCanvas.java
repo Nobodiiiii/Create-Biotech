@@ -127,7 +127,7 @@ final class ScratchCanvas {
 
 		private void place(Rect bounds) {
 			this.bounds = bounds;
-			setPosition(bounds.x + DATA_TEXT_INSET_X, centeredY(bounds, getHeight()) + 1);
+			setPosition(bounds.x + DATA_TEXT_INSET_X, bounds.centeredTextY(font));
 		}
 
 		Rect bounds() { return bounds; }
@@ -370,7 +370,7 @@ final class ScratchCanvas {
 		int available = bounds.width - ITEM_TEXT_PADDING;
 		if (!stack.isEmpty()) {
 			graphics.pose().pushPose();
-			graphics.pose().translate(textX, centeredY(bounds, ITEM_ICON_SIZE), 0);
+			graphics.pose().translate(textX, bounds.centeredY(ITEM_ICON_SIZE), 0);
 			graphics.pose().scale(ITEM_ICON_SIZE / 16f, ITEM_ICON_SIZE / 16f, 1);
 			// Fit GuiGraphics' item depth into this piece's layer without changing the lighting normals.
 			graphics.pose().last().pose().scale(1, 1, 1 / 256f);
@@ -380,12 +380,8 @@ final class ScratchCanvas {
 			available -= ITEM_ICON_ADVANCE;
 		}
 		String label = shorten(caption, available);
-		graphics.drawString(font, label, textX, centeredTextY(bounds), ink, false);
+		graphics.drawString(font, label, textX, bounds.centeredTextY(font), ink, false);
 	}
-
-	private static int centeredY(Rect bounds, int height) { return bounds.y + (bounds.height - height) / 2; }
-
-	private int centeredTextY(Rect bounds) { return centeredY(bounds, font.lineHeight) + 1; }
 
 	static String choiceCaption(Tile owner, Field field) {
 		if (field.isOrderResult())
@@ -478,6 +474,12 @@ final class ScratchCanvas {
 			}
 			graphics.flush();
 			graphics.pose().popPose();
+		}
+
+		@Nullable
+		Rect problemBounds() {
+			Sprite sprite = problemBlock == null ? null : blockSprites.get(problemBlock);
+			return sprite == null ? null : sprite.bounds;
 		}
 
 		Placed blockAt(double x, double y) {
@@ -824,7 +826,7 @@ final class ScratchCanvas {
 					}
 					if (tile.op() == Op.IF_ELSE && (elseIf || tile.fields.size() < tile.op().maxInputs()))
 						rowControl(tile, elseIf ? next : -1, edge.right() - NON_DATA_TEXT_INSET_X - ROW_CONTROL_SIZE,
-							centeredY(edge, ROW_CONTROL_SIZE));
+							edge.centeredY(ROW_CONTROL_SIZE));
 				}
 			}
 			return edge.bottom();
@@ -931,7 +933,7 @@ final class ScratchCanvas {
 
 		private void dropdownArrow(Rect bounds, int ink) {
 			int x = bounds.right() - DATA_TEXT_INSET_X - 5;
-			int y = centeredY(bounds, 3);
+			int y = bounds.centeredY(3);
 			layer.pieces.add(new Drawing(bounds, graphics -> {
 				for (int i = 0; i < 3; i++)
 					graphics.fill(x + i, y + i, x + 5 - i, y + i + 1, color(ink));
@@ -987,7 +989,7 @@ final class ScratchCanvas {
 			Rect title = new Rect(bounds.x, bounds.y, bounds.width, BLOCK_HEIGHT);
 			label(header.spans.getFirst(), x, title, BLOCK_INK);
 			if (tile.fields.size() < tile.op().maxInputs())
-				rowControl(tile, -1, controlX, centeredY(title, ROW_CONTROL_SIZE));
+				rowControl(tile, -1, controlX, title.centeredY(ROW_CONTROL_SIZE));
 			int rowSize = tile.definition.slots().size();
 			for (int index = 0; index < tile.fields.size(); index += rowSize) {
 				Rect item = header.socketAt(index, bounds);
@@ -996,7 +998,7 @@ final class ScratchCanvas {
 					label(header.spans.get(1), item.right() + SLOT_MARGIN, item, BLOCK_INK);
 					input(tile, tile.fields.get(index + 1), header.socketAt(index + 1, bounds), depth, quantityShape, false, false);
 				}
-				rowControl(tile, index / rowSize, controlX, centeredY(item, ROW_CONTROL_SIZE));
+				rowControl(tile, index / rowSize, controlX, item.centeredY(ROW_CONTROL_SIZE));
 			}
 		}
 
@@ -1195,7 +1197,7 @@ final class ScratchCanvas {
 		}
 
 		private void label(String label, int x, Rect bounds, int ink) {
-			int y = centeredTextY(bounds);
+			int y = bounds.centeredTextY(font);
 			layer.pieces.add(new Drawing(new Rect(x, y, font.width(label), font.lineHeight),
 				graphics -> graphics.drawString(font, label, x, y, color(ink), ink == BLOCK_INK)));
 		}
@@ -1265,6 +1267,9 @@ final class ScratchCanvas {
 	record Rect(int x, int y, int width, int height) {
 		int right() { return x + width; }
 		int bottom() { return y + height; }
+		int centeredY(int contentHeight) { return y + (height - contentHeight) / 2; }
+		// Match AbstractWidget's one-pixel baseline adjustment for button labels.
+		int centeredTextY(Font font) { return centeredY(font.lineHeight) + 1; }
 		Rect inflate(int amount) { return new Rect(x - amount, y - amount, width + 2 * amount, height + 2 * amount); }
 		boolean contains(double px, double py) { return px >= x && px < right() && py >= y && py < bottom(); }
 		double distanceSquaredTo(double px, double py) {

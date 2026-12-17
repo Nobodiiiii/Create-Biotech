@@ -114,7 +114,7 @@ final class ScratchNameDropdown {
 		int hovered = indexAt(mouseX, mouseY);
 		int right = bounds.right() - (scrollable ? SCROLLBAR_GUTTER : 0) - 1;
 		int textX = TEXT_INSET;
-		int textOffsetY = (ROW_HEIGHT - Math.round(font.lineHeight * textScale)) / 2;
+		int textOffsetY = Math.round((ROW_HEIGHT - (font.lineHeight - 1) * textScale) / 2f);
 		for (int row = 0; row < rows; row++) {
 			int index = first + row;
 			int y = 1 + row * ROW_HEIGHT;

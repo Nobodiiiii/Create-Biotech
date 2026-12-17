@@ -185,9 +185,14 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	ComputerLibrary.LibrarySet localLibraries(ComputerCatalog next) {
 		if (catalog != next)
 			villagerLibraries = next.forProfession(profession);
-		return getBlockState().getBlock() instanceof ComputerBlock block && block.isCreative()
-			? ComputerLibrary.LibrarySet.ALL : villagerLibraries;
+		return isCreative() ? ComputerLibrary.LibrarySet.ALL : villagerLibraries;
 	}
+
+	boolean isCreative() {
+		return getBlockState().getBlock() instanceof ComputerBlock block && block.isCreative();
+	}
+
+	String profession() { return profession; }
 
 	boolean mayEdit(Player player) {
 		return network().mayEdit(player);

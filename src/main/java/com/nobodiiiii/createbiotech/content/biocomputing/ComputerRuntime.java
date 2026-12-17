@@ -42,7 +42,7 @@ import net.minecraft.network.chat.Component;
 
 /** Deterministic tick-driven Scratch interpreter with bounded budgets and decoupled I/O. */
 public final class ComputerRuntime {
-	static final int MAX_VARIABLES = 24;
+	public static final int MAX_VARIABLES = 24;
 	static final int MAX_VALUE_LENGTH = 128;
 	private static final int MAX_WAIT_TICKS = 20 * 60 * 60;
 	private static final int MAX_EXECUTION_FRAMES = 32;
@@ -204,6 +204,7 @@ public final class ComputerRuntime {
 		scripts.clear();
 		setActiveBlock(-1);
 		finishAt = deadline;
+		version++;
 	}
 
 	void resumeFinishing(ComputerProgram program, long deadline) {
@@ -578,8 +579,14 @@ public final class ComputerRuntime {
 			case RESET_TIMER -> timerStartTick = now;
 			case UPDATE_DISPLAY -> io.updateDisplay();
 			case ORDER_ITEM, ORDER_BATCH -> {
+				OrderResult previous = lastOrder;
 				lastOrder = OrderResult.INVALID_ORDER;
-				lastOrder = order(block, io);
+				try {
+					lastOrder = order(block, io);
+				} finally {
+					if (lastOrder != previous)
+						version++;
+				}
 			}
 			case EXTENSION -> invoke(block, io);
 			default -> throw new IllegalStateException("Expected a computer command: " + block.op());
@@ -1207,10 +1214,40 @@ public final class ComputerRuntime {
 
 	long version() { return version; }
 
-	Snapshot snapshot(List<Component> output, List<ChannelState> channels, List<InputPortInfo> inputPorts, ComputerIO io) {
+	Snapshot snapshot(List<Component> output, List<ChannelState> channels, List<InputPortInfo> inputPorts,
+		List<StockStatus> stockStatuses, boolean hasOperator, ComputerIO io) {
+		int activeScripts = 0;
+		int eventListeners = 0;
+		for (Script script : scripts) {
+			if (!script.frames.isEmpty())
+				activeScripts++;
+			if (script.event != null)
+				eventListeners++;
+		}
 		return new Snapshot(status, activeBlockIndex, diagnostic, output,
-			variables.entrySet().stream().map(entry -> new Variable(entry.getKey(), entry.getValue().value.asDisplay())).toList(),
-			channels, inputPorts, io.wirelessNames().snapshot(), io.stockNames().snapshot());
+			variables.entrySet().stream().map(entry -> snapshotVariable(entry.getKey(), entry.getValue().value)).toList(),
+			channels, inputPorts, io.wirelessNames().snapshot(), io.stockNames().snapshot(),
+			stockStatuses, lastOrder, activeScripts, eventListeners, status == Status.RUNNING && finishAt != 0, hasOperator);
+	}
+
+	private static Variable snapshotVariable(String name, ComputerValue value) {
+		return switch (value) {
+			case Scalar scalar -> {
+				VariableKind kind = switch (scalar.type()) {
+					case NUMBER -> VariableKind.NUMBER;
+					case BOOLEAN -> VariableKind.BOOLEAN;
+					case ITEM, ITEM_TAG -> VariableKind.ITEM;
+					default -> VariableKind.TEXT;
+				};
+				String itemRef = kind == VariableKind.ITEM ? scalar.text() : "";
+				yield new Variable(name, kind, scalar.asDisplay(), itemRef, List.of());
+			}
+			case ListValue list -> new Variable(name, VariableKind.LIST, list.asDisplay(), "",
+				list.entries().stream().map(entry -> new VariableEntry(Component.empty(), entry.asDisplay())).toList());
+			case MapValue map -> new Variable(name, VariableKind.MAP, map.asDisplay(), "",
+				map.entries().values().stream().map(entry -> new VariableEntry(entry.key().asDisplay(), entry.value().asDisplay())).toList());
+			case Missing ignored -> new Variable(name, VariableKind.TEXT, Component.empty(), "", List.of());
+		};
 	}
 
 	static String clampValue(String value) {
@@ -1303,11 +1340,27 @@ public final class ComputerRuntime {
 		}
 	}
 
-	public record Variable(String name, Component value) {}
+	public enum VariableKind { NUMBER, TEXT, BOOLEAN, ITEM, LIST, MAP }
+
+	public record VariableEntry(Component key, Component value) {}
+
+	public record Variable(String name, VariableKind kind, Component value, String itemReference, List<VariableEntry> entries) {
+		public Variable {
+			entries = List.copyOf(entries);
+		}
+	}
+
+	public enum StockStatus { UNBOUND, AVAILABLE, LOCKED, PROTECTED, UNAVAILABLE }
 
 	public record ChannelState(String first, String second, int input, int output) {}
 
-	public record InputPortInfo(int number, BlockPos source, int lineCount) {}
+	public record InputPortInfo(int number, BlockPos source, Component sourceName, List<String> lines) {
+		public InputPortInfo {
+			lines = List.copyOf(lines);
+		}
+
+		public int lineCount() { return lines.size(); }
+	}
 
 	public record Snapshot(
 		Status status,
@@ -1318,11 +1371,17 @@ public final class ComputerRuntime {
 		List<ChannelState> channels,
 		List<InputPortInfo> inputPorts,
 		List<String> wirelessNames,
-		List<String> stockNames
+		List<String> stockNames,
+		List<StockStatus> stockStatuses,
+		OrderResult lastOrder,
+		int activeScripts,
+		int eventListeners,
+		boolean holdingOutputs,
+		boolean hasOperator
 	) {
 		static final Snapshot EMPTY = new Snapshot(
 			Status.READY, -1, null, List.of(), List.of(), List.of(),
-			List.of(), List.of(), List.of()
+			List.of(), List.of(), List.of(), List.of(), OrderResult.NONE, 0, 0, false, false
 		);
 
 		public Snapshot {
@@ -1332,6 +1391,7 @@ public final class ComputerRuntime {
 			inputPorts = List.copyOf(inputPorts);
 			wirelessNames = List.copyOf(wirelessNames);
 			stockNames = List.copyOf(stockNames);
+			stockStatuses = List.copyOf(stockStatuses);
 		}
 
 		public int problemBlockIndex() {

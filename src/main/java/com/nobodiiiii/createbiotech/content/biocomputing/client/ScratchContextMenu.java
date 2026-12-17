@@ -59,14 +59,14 @@ final class ScratchContextMenu {
 		Action hovered = actionAt(mouseX, mouseY);
 		for (int i = 0; i < ROWS.length; i++) {
 			Action row = ROWS[i];
-			int y = bounds.y() + 1 + i * rowHeight;
+			Rect area = new Rect(bounds.x() + 1, bounds.y() + 1 + i * rowHeight, bounds.width() - 2, rowHeight);
 			if (row == hovered)
-				graphics.fill(bounds.x() + 1, y, bounds.right() - 1, y + rowHeight, 0xff72583a);
+				ScratchPanelArt.fill(graphics, area, 0xff72583a);
 			if (rowHeight < font.lineHeight)
 				continue;
 			String label = ScratchCanvas.shorten(font, ScratchCanvas.text(row.label).getString(), bounds.width() - 8);
 			int color = isEnabled(row) ? ScratchPanelArt.LABEL_COLOR : 0xffa29887;
-			graphics.drawString(font, label, bounds.x() + 4, y + (rowHeight - font.lineHeight) / 2, color, false);
+			graphics.drawString(font, label, bounds.x() + 4, area.centeredTextY(font), color, false);
 		}
 	}
 }

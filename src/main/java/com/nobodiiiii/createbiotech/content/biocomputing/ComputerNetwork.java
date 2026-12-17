@@ -16,8 +16,10 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockEntity.Out
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLibrary.LibrarySet;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.Action;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.EditResult;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.UnitInfo;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.ChannelState;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.InputPortInfo;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.StockStatus;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerValue.ListValue;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBlockItem;
@@ -299,16 +301,35 @@ final class ComputerNetwork implements ComputerIO {
 	void ioChanged() { ioVersion++; }
 	long syncVersion() { return host.runtime.version() + ioVersion; }
 
+	List<UnitInfo> units() {
+		BlockPos origin = members.getFirst().getBlockPos();
+		List<UnitInfo> units = new ArrayList<>(members.size());
+		for (ComputerBlockEntity member : members) {
+			BlockPos pos = member.getBlockPos();
+			units.add(new UnitInfo(pos.getX() - origin.getX(), pos.getZ() - origin.getZ(),
+				member.isCreative(), member.profession()));
+		}
+		return units;
+	}
+
 	ComputerRuntime.Snapshot snapshot() {
 		List<InputPortInfo> ports = new ArrayList<>();
 		List<Component> output = new ArrayList<>(outputSize);
 		List<ChannelState> channels = new ArrayList<>(wirelessNames.size());
+		List<StockStatus> stockStatuses = new ArrayList<>(stockNames.size());
+		boolean running = running();
 		for (int i = 0; i < members.size(); i++) {
 			ComputerBlockEntity member = members.get(i);
+			Level level = member.getLevel();
 			for (int slot = 0; slot < INPUT_PORTS; slot++) {
 				ComputerInputPort port = member.inputPorts.get(slot);
-				if (port.source() != null)
-					ports.add(new InputPortInfo(i * INPUT_PORTS + slot + 1, port.source(), port.lines().entries().size()));
+				if (port.source() != null) {
+					Component sourceName = level != null && level.isLoaded(port.source())
+						? level.getBlockState(port.source()).getBlock().getName()
+						: Component.empty();
+					List<String> portLines = port.lines().entries().stream().map(ComputerValue::asText).toList();
+					ports.add(new InputPortInfo(i * INPUT_PORTS + slot + 1, port.source(), sourceName, portLines));
+				}
 			}
 			if (!member.outputLines.isEmpty()) {
 				while (output.size() < i * OUTPUT_LINES)
@@ -317,8 +338,10 @@ final class ComputerNetwork implements ComputerIO {
 					output.add(line.text());
 			}
 			channels.addAll(member.wireless.snapshot());
+			for (int slot = 0; slot < STOCK_NETWORK_SLOTS; slot++)
+				stockStatuses.add(member.logistics.status(slot, running));
 		}
-		return host.runtime.snapshot(output, channels, ports, this);
+		return host.runtime.snapshot(output, channels, ports, stockStatuses, host.logistics.operator() != null, this);
 	}
 
 	@Override public int computerCount() { return members.size(); }

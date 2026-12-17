@@ -58,6 +58,20 @@ final class ComputerLogistics {
 		return mask;
 	}
 
+	ComputerRuntime.StockStatus status(int slot, boolean running) {
+		UUID network = networks[slot];
+		if (network == null)
+			return ComputerRuntime.StockStatus.UNBOUND;
+		LogisticsNetwork linked = Create.LOGISTICS.logisticsNetworks.get(network);
+		if (linked == null)
+			return ComputerRuntime.StockStatus.UNAVAILABLE;
+		if (!linked.locked)
+			return ComputerRuntime.StockStatus.AVAILABLE;
+		return running && !mayInteract(linked)
+			? ComputerRuntime.StockStatus.PROTECTED
+			: ComputerRuntime.StockStatus.LOCKED;
+	}
+
 	boolean mayEdit(Player player) {
 		for (UUID network : networks)
 			if (network != null && !Create.LOGISTICS.mayInteract(network, player))

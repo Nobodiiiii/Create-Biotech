@@ -25,9 +25,17 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 public final class ComputerProgramMenu extends AbstractContainerMenu {
+	private static final int INVENTORY_COLUMNS = 9;
+	private static final int HOTBAR_GAP = 4;
+	public static final int SLOT_SIZE = 18;
+	public static final int GRID_LEFT = 7;
+	public static final int GRID_TOP = 17;
+
 	private final ComputerBlockEntity computer;
 	private final ServerPlayer viewer;
 	private ProgramState programState;
+	// Local to the open menu. Keep all slots registered for inventory sync while collapsed.
+	private boolean inventoryVisible = true;
 	@Nullable
 	private ProgramUpdate editResponse;
 	private Snapshot snapshot = Snapshot.EMPTY;
@@ -60,19 +68,50 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 	}
 
 	private void addInventorySamples(Inventory inventory) {
-		// Sync the player's inventory while this menu is open. The screen renders the slots beside the console.
+		// Standard container order: three inventory rows, then the hotbar.
 		for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) {
-			addSlot(new Slot(inventory, i, 0, 0) {
-				@Override public boolean isActive() { return false; }
+			int playerSlot = (i + INVENTORY_COLUMNS) % Inventory.INVENTORY_SIZE;
+			addSlot(new Slot(inventory, playerSlot, slotX(i), slotY(i)) {
+				@Override
+				public boolean isActive() {
+					return inventoryVisible;
+				}
 			});
 		}
+	}
+
+	public boolean inventoryVisible() { return inventoryVisible; }
+
+	public void toggleInventory() { inventoryVisible = !inventoryVisible; }
+
+	public static int slotX(int index) {
+		return GRID_LEFT + 1 + index % INVENTORY_COLUMNS * SLOT_SIZE;
+	}
+
+	public static int slotY(int index) {
+		int row = index / INVENTORY_COLUMNS;
+		return GRID_TOP + 1 + row * SLOT_SIZE + (row == 3 ? HOTBAR_GAP : 0);
+	}
+
+	/** Menu slot under a point relative to the unscaled inventory texture. */
+	public static int inventoryIndexAt(double x, double y) {
+		x -= GRID_LEFT;
+		y -= GRID_TOP;
+		if (x < 0 || x >= INVENTORY_COLUMNS * SLOT_SIZE || y < 0)
+			return -1;
+		if (y >= 3 * SLOT_SIZE) {
+			y -= HOTBAR_GAP;
+			if (y < 3 * SLOT_SIZE || y >= 4 * SLOT_SIZE)
+				return -1;
+		}
+		return (int) y / SLOT_SIZE * INVENTORY_COLUMNS + (int) x / SLOT_SIZE;
 	}
 
 	private static ProgramState programsOf(ComputerBlockEntity computer) {
 		ComputerNetwork network = computer.network();
 		return new ProgramState(computer.programRevision(), ComputerCatalog.server().revision(), computer.program(),
 			network.executionProgram(), network.libraries(), network.computerCount(), computer.networkIndex(), network.differentPrograms(),
-			computer.mergeEnabled());
+			computer.mergeEnabled(), network.units());
 	}
 
 	public ProgramState programState() { return programState; }
