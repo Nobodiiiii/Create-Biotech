@@ -1,6 +1,7 @@
 package com.nobodiiiii.createbiotech.content.shulkerpackager;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
 import com.nobodiiiii.createbiotech.content.itemapplication.RecipeBackedItemApplication;
 import com.nobodiiiii.createbiotech.foundation.feature.CBFeature;
 import com.simibubi.create.AllBlocks;
@@ -27,8 +28,10 @@ import net.neoforged.fml.common.EventBusSubscriber;
 
 @EventBusSubscriber(modid = CreateBiotech.MOD_ID)
 public class ShulkerPackagerConversionHandler {
-	private static final ResourceLocation RECIPE_ID =
+	public static final ResourceLocation RECIPE_ID =
 		CreateBiotech.asResource("item_application/shulker_packager_manual_only");
+	public static final ResourceLocation NET_RECIPE_ID =
+		CreateBiotech.asResource("item_application/shulker_packager_from_capture_net_manual_only");
 
 	private ShulkerPackagerConversionHandler() {}
 
@@ -45,13 +48,9 @@ public class ShulkerPackagerConversionHandler {
 
 		ItemStack heldItem = player.getItemInHand(event.getHand());
 		ItemStack processedItem = state.getCloneItemStack(event.getHitVec(), level, pos, player);
-		var recipe = RecipeBackedItemApplication.find(level, RECIPE_ID, state, processedItem, heldItem);
-		if (recipe.isEmpty())
-			return;
-
-		event.setCanceled(true);
-		event.setCancellationResult(InteractionResult.FAIL);
-		if (!player.mayBuild())
+		ResourceLocation recipeId = heldItem.getItem() instanceof CaptureNetItem ? NET_RECIPE_ID : RECIPE_ID;
+		var recipe = RecipeBackedItemApplication.find(level, recipeId, state, processedItem, heldItem);
+		if (recipe.isEmpty() || !RecipeBackedItemApplication.claimInteraction(event))
 			return;
 		var resultBlock = RecipeBackedItemApplication.resultBlock(recipe.get());
 		if (resultBlock.isEmpty() || !(resultBlock.get() instanceof ShulkerPackagerBlock shulkerPackagerBlock))

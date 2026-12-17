@@ -6,6 +6,7 @@ import java.util.Set;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerConversionHandler;
 import com.nobodiiiii.createbiotech.content.capturenet.PoweredCaptureNetConversion;
+import com.nobodiiiii.createbiotech.content.shulkerpackager.ShulkerPackagerConversionHandler;
 import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.kinetics.deployer.ManualApplicationRecipe;
 import com.simibubi.create.foundation.utility.BlockHelper;
@@ -46,10 +47,12 @@ import net.neoforged.neoforge.items.wrapper.RecipeWrapper;
 public class ManualItemApplicationOrientationHandler {
 	private static final Set<ResourceLocation> CUSTOM_CONVERSIONS = Set.of(
 		ComputerConversionHandler.RECIPE_ID,
+		ComputerConversionHandler.NET_RECIPE_ID,
 		PoweredCaptureNetConversion.RECIPE_ID,
 		CreateBiotech.asResource("item_application/power_belt"),
 		CreateBiotech.asResource("item_application/explosion_proof_item_vault"),
-		CreateBiotech.asResource("item_application/shulker_packager_manual_only")
+		ShulkerPackagerConversionHandler.RECIPE_ID,
+		ShulkerPackagerConversionHandler.NET_RECIPE_ID
 	);
 
 	private ManualItemApplicationOrientationHandler() {}
@@ -60,9 +63,6 @@ public class ManualItemApplicationOrientationHandler {
 			return;
 
 		Player player = event.getEntity();
-		if (!player.mayBuild())
-			return;
-
 		Level level = event.getLevel();
 		ItemStack heldItem = event.getItemStack();
 		BlockPos pos = event.getPos();
@@ -81,10 +81,9 @@ public class ManualItemApplicationOrientationHandler {
 		ManualApplicationRecipe recipe = foundRecipe.get().value();
 		BlockState transformedBlock = transformBlock(recipe, blockState, player, event.getHand(), event.getHitVec(),
 			level.random);
-		if (transformedBlock.isAir())
+		if (transformedBlock.isAir() || !RecipeBackedItemApplication.claimInteraction(event))
 			return;
 
-		event.setCanceled(true);
 		if (level.isClientSide()) {
 			predictConversion(level, pos, transformedBlock, player, heldItem);
 			event.setCancellationResult(InteractionResult.SUCCESS);

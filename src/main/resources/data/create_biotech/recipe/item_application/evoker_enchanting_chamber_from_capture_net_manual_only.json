@@ -1,0 +1,24 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "create_biotech:feature_enabled",
+      "feature": "evokerEnchantingChamber"
+    }
+  ],
+  "type": "create:item_application",
+  "keep_held_item": true,
+  "ingredients": [
+    {
+      "item": "minecraft:enchanting_table"
+    },
+    {
+      "type": "create_biotech:captured_entity_net",
+      "entity": "minecraft:evoker"
+    }
+  ],
+  "results": [
+    {
+      "id": "create_biotech:evoker_enchanting_chamber"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "type": "create:item_application",
+  "keep_held_item": true,
+  "ingredients": [
+    {
+      "item": "create:empty_blaze_burner"
+    },
+    {
+      "type": "create_biotech:captured_entity_net",
+      "entity": "minecraft:blaze"
+    }
+  ],
+  "results": [
+    {
+      "id": "create:blaze_burner"
+    }
+  ]
+}

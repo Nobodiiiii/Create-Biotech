@@ -1,6 +1,7 @@
 package com.nobodiiiii.createbiotech.registry;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.content.capturenet.CapturedEntityNetIngredient;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxIngredient;
 
 import net.neoforged.bus.api.IEventBus;
@@ -16,6 +17,9 @@ public class CBIngredients {
 	public static final DeferredHolder<IngredientType<?>, IngredientType<CapturedEntityBoxIngredient>>
 		CAPTURED_ENTITY_BOX = INGREDIENT_TYPES.register("captured_entity_box",
 			() -> new IngredientType<>(CapturedEntityBoxIngredient.CODEC));
+	public static final DeferredHolder<IngredientType<?>, IngredientType<CapturedEntityNetIngredient>>
+		CAPTURED_ENTITY_NET = INGREDIENT_TYPES.register("captured_entity_net",
+			() -> new IngredientType<>(CapturedEntityNetIngredient.CODEC));
 
 	private CBIngredients() {
 	}

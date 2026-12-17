@@ -7,7 +7,6 @@ import java.util.List;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerVillagerModel.Skin;
 import com.simibubi.create.foundation.model.BakedQuadHelper;
 
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.FaceBakery;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -140,7 +139,6 @@ record VillagerMesh(List<BakedQuad> lower, List<BakedQuad> upper) {
 			BakedQuadHelper.setU(data, i, sprite.getU(u));
 			BakedQuadHelper.setV(data, i, sprite.getV(v));
 			data[i * IQuadTransformer.STRIDE + IQuadTransformer.COLOR] = -1;
-			data[i * IQuadTransformer.STRIDE + IQuadTransformer.UV2] = LightTexture.FULL_BRIGHT;
 		}
 	}
 
@@ -171,7 +169,7 @@ record VillagerMesh(List<BakedQuad> lower, List<BakedQuad> upper) {
 			polygon.get(Math.min(i + 2, polygon.size() - 1)).write(data, 3, sprite, offset);
 			Direction normal = FaceBakery.calculateFacing(data);
 			ClientHooks.fillNormal(data, normal);
-			output.add(new BakedQuad(data, -1, normal, sprite, true, false));
+			output.add(new BakedQuad(data, -1, normal, sprite, true));
 		}
 	}
 }

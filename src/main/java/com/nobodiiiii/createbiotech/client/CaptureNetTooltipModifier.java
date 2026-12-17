@@ -3,11 +3,14 @@ package com.nobodiiiii.createbiotech.client;
 import java.math.BigDecimal;
 
 import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetTier;
+import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.simibubi.create.foundation.item.ItemDescription;
 import com.simibubi.create.foundation.item.TooltipModifier;
 
 import net.createmod.catnip.lang.FontHelper;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
 public final class CaptureNetTooltipModifier implements TooltipModifier {
@@ -30,5 +33,9 @@ public final class CaptureNetTooltipModifier implements TooltipModifier {
 			.addBehaviour(I18n.get(TOOLTIP_KEY + ".arm_condition"), I18n.get(TOOLTIP_KEY + ".arm_behaviour"))
 			.build();
 		context.getToolTip().addAll(1, description.getCurrentLines());
+		var captured = CapturedEntityBoxHelper.getCapturedEntityType(context.getItemStack());
+		if (captured != null)
+			context.getToolTip().add(1, Component.translatable(TOOLTIP_KEY + ".contents", captured.getDescription())
+				.withStyle(ChatFormatting.GRAY));
 	}
 }

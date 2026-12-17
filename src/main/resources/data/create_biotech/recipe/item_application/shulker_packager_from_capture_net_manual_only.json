@@ -1,0 +1,24 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "create_biotech:feature_enabled",
+      "feature": "shulkerPackager"
+    }
+  ],
+  "type": "create:item_application",
+  "keep_held_item": true,
+  "ingredients": [
+    {
+      "item": "create:packager"
+    },
+    {
+      "type": "create_biotech:captured_entity_net",
+      "entity": "minecraft:shulker"
+    }
+  ],
+  "results": [
+    {
+      "id": "create_biotech:shulker_packager"
+    }
+  ]
+}

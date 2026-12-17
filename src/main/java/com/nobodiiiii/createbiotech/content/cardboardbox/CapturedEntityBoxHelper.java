@@ -27,6 +27,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.MapCodec;
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
 import com.nobodiiiii.createbiotech.content.universaljoint.UniversalJointRepair;
@@ -204,7 +205,15 @@ public class CapturedEntityBoxHelper {
 			throw new IllegalArgumentException("Item " + BuiltInRegistries.ITEM.getKey(boxItem)
 				+ " is not a captured entity box item");
 
-		ItemStack stack = boxItem.getDefaultInstance();
+		return createCaptureExample(boxItem, entityType, entityData);
+	}
+
+	public static ItemStack createFilledNet(CaptureNetItem net, EntityType<?> entityType) {
+		return createCaptureExample(net, entityType, new CompoundTag());
+	}
+
+	private static ItemStack createCaptureExample(Item item, EntityType<?> entityType, CompoundTag entityData) {
+		ItemStack stack = item.getDefaultInstance();
 		ResourceLocation entityId = BuiltInRegistries.ENTITY_TYPE.getKey(entityType);
 		if (entityId == null)
 			return stack;

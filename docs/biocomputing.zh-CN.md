@@ -6,7 +6,7 @@
 
 在创造栏的「装置与装备」分区，爆破室核心前依次是空的能工智人仓、能工智人和创造能工智人。在创造栏或默认配置的 JEI 中搜索「能工智人」或旧名「生物计算机」即可找到这三种物品。英文对应的搜索词为 `Intelligent Artificer` 和 `Biocomputer`。
 
-放置空的能工智人仓（`create_biotech:empty_biocomputer`）。空仓没有操作界面，不保存脚本，也不参与网络或显示链接。手持装有村民的纸箱或大纸箱右击空仓任一半，即可通过 [Create 物品应用配方](../src/main/resources/data/create_biotech/recipe/item_application/computer_manual_only.json) 将其变成同朝向的能工智人（`create_biotech:biocomputer`）。生存模式下会返还对应的空纸箱。村民的职业决定可用的扩展库。
+放置空的能工智人仓（`create_biotech:empty_biocomputer`）。空仓没有操作界面，不保存脚本，也不参与网络或显示链接。手持装有村民的[小型或大型纸箱](../src/main/resources/data/create_biotech/recipe/item_application/computer_manual_only.json)或[捕捉网](../src/main/resources/data/create_biotech/recipe/item_application/computer_from_capture_net_manual_only.json)，右击空仓任一半即可装入村民，组成同朝向的能工智人（`create_biotech:biocomputer`）。生存模式下使用纸箱会返还对应的空纸箱。使用捕捉网会清空网兜，不额外消耗耐久。村民的职业决定可用的扩展库。
 
 村民装入后无法单独取出或替换。拆除空仓掉落空仓，拆除成品掉落带有原村民的能工智人。重新放置成品会恢复村民，脚本和网络绑定不会随物品转移。
 

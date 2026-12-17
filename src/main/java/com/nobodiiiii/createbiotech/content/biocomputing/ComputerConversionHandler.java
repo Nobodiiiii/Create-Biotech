@@ -1,6 +1,7 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxItem;
 import com.nobodiiiii.createbiotech.content.itemapplication.RecipeBackedItemApplication;
@@ -23,36 +24,38 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 @EventBusSubscriber(modid = CreateBiotech.MOD_ID)
 public final class ComputerConversionHandler {
 	public static final ResourceLocation RECIPE_ID = CreateBiotech.asResource("item_application/computer_manual_only");
+	public static final ResourceLocation NET_RECIPE_ID =
+		CreateBiotech.asResource("item_application/computer_from_capture_net_manual_only");
 
 	private ComputerConversionHandler() {}
 
 	@SubscribeEvent(priority = EventPriority.HIGH)
 	public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
 		ItemStack held = event.getItemStack();
-		if (!CapturedEntityBoxItem.isBox(held) || event.getUseItem() == TriState.FALSE || event.getUseBlock() == TriState.FALSE)
+		boolean net = held.getItem() instanceof CaptureNetItem;
+		if (!net && !CapturedEntityBoxItem.isBox(held))
 			return;
 		Level level = event.getLevel();
 		BlockState state = level.getBlockState(event.getPos());
 		ComputerChamberBlock chamber = CBBlocks.EMPTY_COMPUTER.get();
 		if (!state.is(chamber) && !state.is(CBBlocks.COMPUTER.get()))
 			return;
-		var recipe = RecipeBackedItemApplication.find(level, RECIPE_ID, state,
+		var recipe = RecipeBackedItemApplication.find(level, net ? NET_RECIPE_ID : RECIPE_ID, state,
 			CBItems.EMPTY_COMPUTER.get().getDefaultInstance(), held);
 		if (recipe.isEmpty() || !recipe.get().getResultItem(level.registryAccess()).is(CBItems.COMPUTER.get()))
 			return;
 
-		event.setCanceled(true);
-		event.setCancellationResult(InteractionResult.FAIL);
+		if (!RecipeBackedItemApplication.claimInteraction(event))
+			return;
 		Player player = event.getEntity();
 		BlockPos anchor = chamber.getMultiBlockAnchor(event.getPos(), state);
 		BlockState lower = state.setValue(ComputerChamberBlock.HALF, DoubleBlockHalf.LOWER);
-		if (player.isSpectator() || !player.mayBuild() || !level.mayInteract(player, anchor)
+		if (!level.mayInteract(player, anchor)
 			|| !level.mayInteract(player, anchor.above()) || !ComputerChamberBlock.hasPair(level, anchor, lower))
 			return;
 

@@ -2,12 +2,15 @@ package com.nobodiiiii.createbiotech.content.itemapplication;
 
 import java.util.Optional;
 
+import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
+import com.nobodiiiii.createbiotech.content.capturenet.CapturedEntityNetIngredient;
 import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.kinetics.deployer.ManualApplicationRecipe;
 
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
@@ -17,12 +20,24 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.common.util.TriState;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.items.wrapper.RecipeWrapper;
 
 /** Shared runtime access for manual item-application recipes with custom world migration logic. */
 public final class RecipeBackedItemApplication {
 
 	private RecipeBackedItemApplication() {}
+
+	/** Claim a matched recipe even on denial so Create cannot apply it without transferring the creature. */
+	public static boolean claimInteraction(PlayerInteractEvent.RightClickBlock event) {
+		// Canceling resets both use flags, so read them first.
+		boolean allowed = event.getUseItem() != TriState.FALSE && event.getUseBlock() != TriState.FALSE
+			&& event.getEntity().mayBuild() && !event.getEntity().isSpectator();
+		event.setCanceled(true);
+		event.setCancellationResult(InteractionResult.FAIL);
+		return allowed;
+	}
 
 	public static Optional<ManualApplicationRecipe> find(Level level, ResourceLocation recipeId,
 		BlockState processedState, ItemStack processedItem, ItemStack heldItem) {
@@ -49,6 +64,11 @@ public final class RecipeBackedItemApplication {
 
 	public static void consumeHeldItem(ManualApplicationRecipe recipe, Player player, InteractionHand hand,
 		ItemStack heldItem) {
+		// The net is kept, but its occupant has moved into the block and must no longer escape.
+		if (recipe.getRequiredHeldItem().getCustomIngredient() instanceof CapturedEntityNetIngredient) {
+			CaptureNetItem.clearCapture(heldItem);
+			return;
+		}
 		if (recipe.shouldKeepHeldItem() || player.isCreative() || heldItem.has(DataComponents.UNBREAKABLE))
 			return;
 
