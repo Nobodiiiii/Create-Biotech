@@ -519,6 +519,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	public boolean transmittingRedstone() { return (wirelessLights & TRANSMITTING) != 0; }
 
 	public boolean clientRunning() { return networkRunning; }
+	public int clientComputerCount() { return computerCount; }
 
 	private LeverLight leverLight() {
 		if (leverResult && showingOutputError)

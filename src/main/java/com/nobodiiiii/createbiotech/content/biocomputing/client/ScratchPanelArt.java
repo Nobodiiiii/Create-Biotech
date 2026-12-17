@@ -8,7 +8,10 @@ import org.jetbrains.annotations.Nullable;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Rect;
+import com.simibubi.create.AllKeys;
+import com.simibubi.create.foundation.gui.AllGuiTextures;
 
+import net.createmod.catnip.gui.element.ScreenElement;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -19,60 +22,46 @@ import net.minecraft.util.FastColor;
 import net.minecraft.world.item.ItemStack;
 
 final class ScratchPanelArt {
-	private static final ResourceLocation WIDGETS = CreateBiotech.asResource("textures/gui/biocomputing/editor_widgets.png");
 	private static final ResourceLocation FRAME = CreateBiotech.asResource("biocomputing/editor_frame");
 	private static final ResourceLocation TITLE_VILLAGER = CreateBiotech.asResource("biocomputing/title_villager");
 	private static final ResourceLocation PALETTE = CreateBiotech.asResource("biocomputing/palette");
 	private static final ResourceLocation WORKSPACE = CreateBiotech.asResource("biocomputing/workspace");
 	private static final ResourceLocation CONSOLE = CreateBiotech.asResource("biocomputing/console");
-	private static final int WIDGETS_WIDTH = 128;
-	private static final int WIDGETS_HEIGHT = 32;
-	static final int SYMBOL_SIZE = 12;
+	private static final int ITEM_SIZE = 12;
 	static final int LABEL_COLOR = 0xfff2ecdf;
 
-	private static final Finish BUTTON = new Finish(0xff878889, 0xffd5d6d4, 0xff525253, 0xff3b3b3b);
-	private static final Finish TAB = new Finish(0xff646465, 0xffa5a4a2, 0xff454344, 0xff201d1b);
-	private static final Finish SELECTED_TAB = new Finish(0xff72583a, 0xffd4ad67, 0xff48351f, 0xff271e17);
-	private static final Finish SAVE = new Finish(0xff537044, 0xffafb98a, 0xff364c30, 0xff30392a);
-	private static final Finish DISABLED = new Finish(0xff656461, 0xff8a8985, 0xff51514f, 0xff474642);
-
-	enum Symbol {
-		RUN(0, 0xffe4efcb), STOP(1, 0xffedcdc7), SAVE(2), COPY(3), PASTE(4),
-		CENTER(5), HELP(6), RELOAD(7);
-
-		private final int index;
-		private final int color;
-
-		Symbol(int index) { this(index, LABEL_COLOR); }
-
-		Symbol(int index, int color) {
-			this.index = index;
-			this.color = color;
-		}
-
-		void draw(GuiGraphics graphics, int x, int y, int tint) {
-			RenderSystem.enableBlend();
-			graphics.setColor(FastColor.ARGB32.red(tint) / 255f, FastColor.ARGB32.green(tint) / 255f,
-				FastColor.ARGB32.blue(tint) / 255f, 1);
-			graphics.blit(WIDGETS, x, y, index % 8 * 16, index / 8 * 16,
-				SYMBOL_SIZE, SYMBOL_SIZE, WIDGETS_WIDTH, WIDGETS_HEIGHT);
-			graphics.setColor(1, 1, 1, 1);
-			RenderSystem.disableBlend();
-		}
-	}
+	private static final Finish HOVER = new Finish(0xff8892c9, 0xffffffff, 0xffafb6da, 0xff444964);
+	private static final Finish TAB = new Finish(0xff747474, 0xffe2e2e2, 0xffe2e2e2, 0xff000000);
+	private static final Finish SELECTED_TAB = new Finish(0xff72583a, 0xff48351f, 0xff48351f, 0xffd4ad67);
+	private static final Finish SELECTED_HOVER = new Finish(0xff916d40, 0xff48351f, 0xff48351f, 0xffffeb8c);
 
 	private ScratchPanelArt() {}
 
 	static void background(GuiGraphics graphics, Rect frame, Rect titleVillager, Rect palette, Rect workspace, Rect console) {
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
-		// The frame sprite includes a two-pixel drop shadow beyond the panel bounds.
-		graphics.blitSprite(FRAME, frame.x(), frame.y(), frame.width() + 2, frame.height() + 2);
+		graphics.blitSprite(FRAME, frame.x(), frame.y(), frame.width(), frame.height());
 		graphics.blitSprite(TITLE_VILLAGER, titleVillager.x(), titleVillager.y(), titleVillager.width(), titleVillager.height());
 		graphics.blitSprite(PALETTE, palette.x(), palette.y(), palette.width(), palette.height());
 		graphics.blitSprite(WORKSPACE, workspace.x(), workspace.y(), workspace.width(), workspace.height());
 		graphics.blitSprite(CONSOLE, console.x(), console.y(), console.width(), console.height());
 		RenderSystem.disableBlend();
+	}
+
+	static void inventory(GuiGraphics graphics, Rect area) {
+		// The stock inventory is 176 x 100 plus an arrow. Continue the straight edge over the arrow base.
+		AllGuiTextures inv = AllGuiTextures.PLAYER_INVENTORY;
+		graphics.blit(inv.location, area.x(), area.y(), 0, 0, area.width(), area.height());
+		graphics.blit(inv.location, area.x() + 44, area.y() + 97, 64, 97, 16, 3);
+	}
+
+	static void statusLamp(GuiGraphics graphics, int x, int y, int color) {
+		// Tint the white cap of the train map switch.
+		AllGuiTextures lamp = AllGuiTextures.TRAINMAP_TOGGLE_ON;
+		graphics.setColor(FastColor.ARGB32.red(color) / 255f, FastColor.ARGB32.green(color) / 255f,
+			FastColor.ARGB32.blue(color) / 255f, 1);
+		graphics.blit(lamp.location, x, y, lamp.getStartX() + 6, lamp.getStartY(), 6, 7);
+		graphics.setColor(1, 1, 1, 1);
 	}
 
 	static void resizeGrip(GuiGraphics graphics, Rect area, boolean hovered) {
@@ -86,9 +75,7 @@ final class ScratchPanelArt {
 	}
 
 	static void recess(GuiGraphics graphics, Rect area, int color, int lip) {
-		fill(graphics, area, lip);
-		graphics.fill(area.x(), area.y(), area.right() - 1, area.bottom() - 1, 0xff25241e);
-		fill(graphics, area.inflate(-1), color);
+		bevel(graphics, area, new Finish(color, 0xff25241e, 0xff25241e, lip));
 	}
 
 	/** Track geometry is in local pixels. The list position can be in rows or pixels. */
@@ -123,6 +110,21 @@ final class ScratchPanelArt {
 			graphics.fill(x + 1, top, x + WIDTH - 1, top + 1, hovered ? 0xffe0cc9f : 0xffc0a689);
 		}
 
+		void renderTerminal(GuiGraphics graphics, double mouseX, double mouseY) {
+			if (height <= 1 || limit() == 0)
+				return;
+			recess(graphics, new Rect(x, y, WIDTH, height), 0xff143048, 0xff68849f);
+			int top = thumbTop(), h = thumbHeight();
+			AllGuiTextures cap = AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_TOP;
+			AllGuiTextures pad = AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_PAD;
+			AllGuiTextures end = AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_BOT;
+			graphics.blit(cap.location, x, top, cap.getStartX(), cap.getStartY(), WIDTH, 3);
+			graphics.blit(pad.location, x, top + 3, WIDTH, h - 5, pad.getStartX(), pad.getStartY(), WIDTH, 1, 256, 256);
+			graphics.blit(end.location, x, top + h - 2, end.getStartX(), end.getStartY() + end.getHeight() - 2, WIDTH, 2);
+			if (contains(mouseX, mouseY))
+				graphics.fill(x, top, x + WIDTH, top + h, 0x40ffffff);
+		}
+
 		@Nullable
 		DoubleConsumer startDrag(double mouseX, double mouseY, IntConsumer setPosition) {
 			if (!contains(mouseX, mouseY))
@@ -145,114 +147,117 @@ final class ScratchPanelArt {
 	}
 
 	private static void bevel(GuiGraphics graphics, Rect bounds, Finish finish) {
-		fill(graphics, bounds, finish.edge());
-		fill(graphics, bounds.inflate(-1), finish.light());
-		graphics.fill(bounds.x() + 2, bounds.y() + 2, bounds.right() - 1, bounds.bottom() - 1, finish.shade());
-		fill(graphics, bounds.inflate(-2), finish.face());
+		int x = bounds.x(), y = bounds.y(), right = bounds.right(), bottom = bounds.bottom();
+		// Offset the two edges by one pixel to leave the top-right and bottom-left corners exposed.
+		fill(graphics, bounds, finish.face());
+		graphics.fill(x, y, right - 1, bottom - 1, finish.left());
+		if (finish.top() != finish.left())
+			graphics.fill(x, y, right - 1, y + 1, finish.top());
+		graphics.fill(x + 1, y + 1, right, bottom, finish.shade());
+		graphics.fill(x + 1, y + 1, right - 1, bottom - 1, finish.face());
 	}
 
 	static final class PanelButton extends Button {
-		@Nullable
-		private final Symbol symbol;
-		private final boolean iconOnly;
-		private final ItemStack itemIcon;
+		@Nullable private final ScreenElement icon;
+		@Nullable private final ItemStack itemIcon;
 		@Nullable Component shortLabel;
 		Rect panelBounds;
-		private float drawScale = 1;
+		private float drawX, drawY, drawScale = 1;
 		boolean selected;
-		boolean toggle;
 
-		PanelButton(int width, int height, Component label, Symbol symbol, boolean iconOnly, Runnable action) {
-			this(width, height, label, symbol, iconOnly, ItemStack.EMPTY, action);
+		PanelButton(int size, Component label, ScreenElement icon, Runnable action) {
+			this(size, size, label, icon, null, action);
 		}
 
-		PanelButton(int width, int height, Component label, ItemStack itemIcon, Runnable action) {
-			this(width, height, label, null, false, itemIcon, action);
+		PanelButton(int width, int height, Component label, @Nullable ItemStack itemIcon, Runnable action) {
+			this(width, height, label, null, itemIcon, action);
 		}
 
-		private PanelButton(int width, int height, Component label, @Nullable Symbol symbol, boolean iconOnly, ItemStack itemIcon, Runnable action) {
+		private PanelButton(int width, int height, Component label, @Nullable ScreenElement icon, @Nullable ItemStack itemIcon, Runnable action) {
 			super(0, 0, width, height, label, ignored -> action.run(), DEFAULT_NARRATION);
 			this.panelBounds = new Rect(0, 0, width, height);
-			this.symbol = symbol;
-			this.iconOnly = iconOnly;
+			this.icon = icon;
 			this.itemIcon = itemIcon;
 		}
 
-		void setScreenBounds(Rect bounds, float scale) {
+		void setScreenBounds(Rect bounds, Rect panel, float scale) {
 			setRectangle(bounds.width(), bounds.height(), bounds.x(), bounds.y());
+			// Keep adjoining buttons on the panel's pixel grid even at fractional GUI scales.
+			drawX = panel.x() + (panelBounds.x() - panel.x()) * scale;
+			drawY = panel.y() + (panelBounds.y() - panel.y()) * scale;
 			drawScale = scale;
 		}
 
+		private int captionWidth() {
+			return panelBounds.width() - 6 - (itemIcon == null || itemIcon.isEmpty() ? 0 : ITEM_SIZE);
+		}
+
 		boolean isLabelTruncated(Font font) {
-			if (iconOnly)
-				return true;
-			String label = getMessage().getString();
-			boolean showSymbol = symbol != null && font.width(label) + SYMBOL_SIZE + 3 <= panelBounds.width() - 6;
-			boolean hasItem = !itemIcon.isEmpty();
-			int iconSpace = toggle ? 19 : hasItem ? SYMBOL_SIZE + 2 : showSymbol ? SYMBOL_SIZE + 3 : 0;
-			int captionWidth = panelBounds.width() - (hasItem ? 4 : 6) - iconSpace;
-			return font.width(label) > captionWidth;
+			return font.width(getMessage()) > captionWidth();
 		}
 
 		@Override
 		protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 			// Screen-space bounds drive the standard button's hover, focus, click and tooltip handling.
 			graphics.pose().pushPose();
-			float x = getX() + (getWidth() - panelBounds.width() * drawScale) / 2;
-			float y = getY() + (getHeight() - panelBounds.height() * drawScale) / 2;
-			graphics.pose().translate(x, y, 0);
+			graphics.pose().translate(drawX, drawY, 0);
 			graphics.pose().scale(drawScale, drawScale, 1);
 			drawButton(graphics, new Rect(0, 0, panelBounds.width(), panelBounds.height()));
 			graphics.pose().popPose();
 		}
 
 		private void drawButton(GuiGraphics graphics, Rect area) {
-			Finish finish;
-			if (!active)
-				finish = DISABLED;
-			else if (selected)
-				finish = SELECTED_TAB;
-			else if (symbol == null)
-				finish = TAB;
-			else
-				finish = symbol == Symbol.SAVE ? SAVE : BUTTON;
-			bevel(graphics, area, finish);
-			if (active && isHoveredOrFocused())
-				graphics.renderOutline(area.x(), area.y(), area.width(), area.height(), 0xffe0cc9f);
+			if (icon != null) {
+				// Use the same textures and states as Create's IconButton at the panel's scale.
+				AllGuiTextures background = !active ? AllGuiTextures.BUTTON_DISABLED
+					: isHovered() && AllKeys.isMouseButtonDown(0) ? AllGuiTextures.BUTTON_DOWN
+					: isHovered() ? AllGuiTextures.BUTTON_HOVER
+					: selected ? AllGuiTextures.BUTTON_GREEN
+					: isFocused() ? AllGuiTextures.BUTTON_HOVER : AllGuiTextures.BUTTON;
+				background.render(graphics, 0, 0);
+				int width = icon instanceof AllGuiTextures texture ? texture.getWidth() : 16;
+				icon.render(graphics, (area.width() - width) / 2, 1);
+				return;
+			}
 
 			Font font = Minecraft.getInstance().font;
 			String label = getMessage().getString();
-			boolean showSymbol = symbol != null && (iconOnly || font.width(label) + SYMBOL_SIZE + 3 <= area.width() - 6);
-			boolean hasItem = !itemIcon.isEmpty();
-			int iconSpace = toggle ? 19 : hasItem ? SYMBOL_SIZE + 2 : showSymbol && !iconOnly ? SYMBOL_SIZE + 3 : 0;
-			int center = area.x() + area.width() / 2;
-			int captionWidth = area.width() - (hasItem ? 4 : 6) - iconSpace;
-			if (shortLabel != null && font.width(label) > captionWidth)
+			if (shortLabel != null && font.width(label) > captionWidth())
 				label = shortLabel.getString();
-			String caption = iconOnly ? "" : ScratchCanvas.shorten(font, label, captionWidth);
-			int contentWidth = font.width(caption) + (caption.isEmpty() ? 0 : iconSpace);
-			int x = area.x() + (area.width() - contentWidth) / 2;
-			int y = area.y() + (area.height() - font.lineHeight) / 2;
-			int iconX = caption.isEmpty() ? center - SYMBOL_SIZE / 2 : x;
-			int iconY = area.y() + (area.height() - SYMBOL_SIZE) / 2;
-			if (toggle) {
-				Rect track = new Rect(iconX, iconY + 1, 16, 10);
-				recess(graphics, track, selected ? 0xff648e42 : 0xff353331, finish.light());
-				bevel(graphics, new Rect(iconX + (selected ? 8 : 1), iconY + 2, 7, 8), active ? BUTTON : DISABLED);
-			} else if (hasItem) {
-				graphics.pose().pushPose();
-				graphics.pose().translate(iconX, iconY, 0);
-				graphics.pose().scale(SYMBOL_SIZE / 16f, SYMBOL_SIZE / 16f, 1);
-				graphics.renderFakeItem(itemIcon, 0, 0);
-				graphics.pose().popPose();
-			} else if (showSymbol) {
-				symbol.draw(graphics, iconX + 1, iconY + 1, finish.shade());
-				symbol.draw(graphics, iconX, iconY, active ? symbol.color : 0xffb2afa6);
+			String caption = ScratchCanvas.shorten(font, label, captionWidth());
+			int y = (area.height() - font.lineHeight) / 2;
+			if (itemIcon == null) {
+				drawConsoleTab(graphics, area, font, caption, y);
+				return;
 			}
-			if (!caption.isEmpty())
-				graphics.drawString(font, caption, x + iconSpace, y, active ? LABEL_COLOR : 0xffc5c0b5, true);
+
+			boolean hover = isHoveredOrFocused();
+			bevel(graphics, area, selected ? (hover ? SELECTED_HOVER : SELECTED_TAB) : (hover ? HOVER : TAB));
+			int iconSpace = itemIcon.isEmpty() ? 0 : ITEM_SIZE + 2;
+			int x = (area.width() - font.width(caption) - (caption.isEmpty() ? ITEM_SIZE : iconSpace)) / 2;
+			graphics.pose().pushPose();
+			graphics.pose().translate(x, (area.height() - ITEM_SIZE) / 2, 0);
+			graphics.pose().scale(ITEM_SIZE / 16f, ITEM_SIZE / 16f, 1);
+			graphics.renderFakeItem(itemIcon, 0, 0);
+			graphics.pose().popPose();
+			graphics.drawString(font, caption, x + iconSpace, y, LABEL_COLOR, true);
+		}
+
+		private void drawConsoleTab(GuiGraphics graphics, Rect area, Font font, String caption, int y) {
+			// Crop the two ends of the brass Display Link or blue Factory Gauge header.
+			// The Display Link sprite includes an extra eight pixels for its footer arrow.
+			AllGuiTextures strip = selected ? AllGuiTextures.DATA_GATHERER : AllGuiTextures.FACTORY_GAUGE_RECIPE;
+			int end = strip.getStartX() + strip.getWidth() - (selected ? 8 : 0);
+			int top = selected ? 1 : 0;
+			int width = area.width() - 3;
+			graphics.blit(strip.location, 0, top, strip.getStartX(), strip.getStartY(), width, area.height() - top);
+			graphics.blit(strip.location, width, top, end - 3, strip.getStartY(), 3, area.height() - top);
+			if (isHoveredOrFocused())
+				graphics.fill(1, top + 1, area.width() - 1, area.height() - 1, 0x30ffffff);
+			graphics.drawString(font, caption, (area.width() - font.width(caption)) / 2, y + top,
+				selected ? 0xff442b15 : LABEL_COLOR, !selected);
 		}
 	}
 
-	private record Finish(int face, int light, int shade, int edge) {}
+	private record Finish(int face, int top, int left, int shade) {}
 }

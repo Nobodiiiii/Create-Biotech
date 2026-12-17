@@ -14,16 +14,22 @@ import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.api.biocomputing.ComputerOperations;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockEntity.OutputLine;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLibrary.LibrarySet;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.Action;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.EditResult;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.ChannelState;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.InputPortInfo;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerValue.ListValue;
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBlockItem;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 /** One interpreter over the hardware of a loaded horizontal component. Only the machines persist data. */
@@ -47,7 +53,7 @@ final class ComputerNetwork implements ComputerIO {
 	}
 
 	@Nullable
-	private static ComputerBlockEntity at(Level level, BlockPos pos) {
+	static ComputerBlockEntity at(Level level, BlockPos pos) {
 		if (!level.isLoaded(pos) || !(level.getBlockState(pos).getBlock() instanceof ComputerBlock))
 			return null;
 		return level.getBlockEntity(pos) instanceof ComputerBlockEntity computer && !computer.isRemoved()
@@ -178,7 +184,39 @@ final class ComputerNetwork implements ComputerIO {
 		differentPrograms = members.stream().anyMatch(member -> !first.equals(member.program()));
 	}
 
-	void save(ComputerProgram program) {
+	EditResult submit(ComputerBlockEntity source, Player player, ComputerProgram submitted, Action action) {
+		if (action != Action.SAVE && action != Action.RUN)
+			return EditResult.REJECTED;
+		if (!submitted.fits(blockLimit()))
+			return EditResult.BLOCK_LIMIT;
+		if (submitted.firstUnavailableBlock(libraries, action == Action.SAVE) != null)
+			return EditResult.LIBRARY_LOCKED;
+		if (action == Action.RUN && submitted.hasEmptyInputs())
+			return EditResult.INCOMPLETE;
+		if (!hasStockLinks(player.getInventory(), source.program(), submitted))
+			return EditResult.STOCK_LINK_REQUIRED;
+		if (action == Action.RUN)
+			run(source, submitted, player.getUUID());
+		else
+			save(submitted);
+		return EditResult.ACCEPTED;
+	}
+
+	private static boolean hasStockLinks(Inventory inventory, ComputerProgram saved, ComputerProgram submitted) {
+		Set<UUID> needed = submitted.stockFrequencies();
+		if (needed.isEmpty())
+			return true;
+		// Samples already saved on this computer remain usable after the player puts the links away.
+		needed.removeAll(saved.stockFrequencies());
+		for (int i = 0; !needed.isEmpty() && i < Inventory.INVENTORY_SIZE; i++) {
+			ItemStack stack = inventory.getItem(i);
+			if (AllBlocks.STOCK_LINK.isIn(stack))
+				needed.remove(LogisticallyLinkedBlockItem.networkFromStack(stack));
+		}
+		return needed.isEmpty();
+	}
+
+	private void save(ComputerProgram program) {
 		// Always visit the peers, even if the editor resubmitted its own unchanged copy.
 		for (ComputerBlockEntity member : members)
 			member.saveProgram(program);
