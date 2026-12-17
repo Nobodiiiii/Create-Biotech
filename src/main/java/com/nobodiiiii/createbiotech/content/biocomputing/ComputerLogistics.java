@@ -35,20 +35,20 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 final class ComputerLogistics {
-	private final UUID[] networks = new UUID[ComputerIO.STOCK_NETWORK_SLOTS];
+	private final UUID[] networks;
 	@Nullable
 	private UUID operator;
+
+	ComputerLogistics(int slots) {
+		networks = new UUID[slots];
+	}
 
 	boolean matches(int slot, UUID frequency) {
 		return frequency.equals(networks[slot]);
 	}
 
-	int boundSlots() {
-		int mask = 0;
-		for (int slot = 0; slot < networks.length; slot++)
-			if (networks[slot] != null)
-				mask |= 1 << slot;
-		return mask;
+	boolean isBound(int slot) {
+		return networks[slot] != null;
 	}
 
 	ComputerRuntime.StockStatus status(int slot, boolean running) {

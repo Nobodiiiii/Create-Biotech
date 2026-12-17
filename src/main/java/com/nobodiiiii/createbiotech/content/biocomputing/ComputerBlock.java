@@ -6,20 +6,28 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerLeverInteraction;
+import com.nobodiiiii.createbiotech.foundation.item.CBItemData;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 
 import net.createmod.catnip.math.VoxelShaper;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -66,6 +74,18 @@ public final class ComputerBlock extends ComputerChamberBlock implements EntityB
 		if (level instanceof ServerLevel server
 			&& level.getBlockEntity(getMultiBlockAnchor(pos, state)) instanceof ComputerBlockEntity computer)
 			computer.updateRedstoneInput(server);
+	}
+
+	@Override
+	public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+		super.appendHoverText(stack, context, tooltip, flag);
+		CustomData data = stack.get(DataComponents.BLOCK_ENTITY_DATA);
+		if (creative || data == null)
+			return;
+		ResourceLocation profession = ComputerBlockEntity.VillagerAppearance.fromItemTag(CBItemData.readOnlySnapshot(data))
+			.profession();
+		if (profession != null)
+			tooltip.add(ComputerLibrary.professionLabel(profession).withStyle(ChatFormatting.GRAY));
 	}
 
 	@Override

@@ -79,7 +79,7 @@ public final class ComputerRuntime {
 
 	/** Refresh the physical slot map without replaying startup commands. */
 	void connect(ComputerIO io) {
-		blockLimit = ComputerProgram.blockLimit(io.computerCount());
+		blockLimit = ComputerProgram.blockLimit(io.capacityUnits());
 		changedInputPorts.clear();
 		reserveBindingNames(io);
 		sampledSignals = new int[io.wirelessNames().size()];
@@ -366,7 +366,7 @@ public final class ComputerRuntime {
 
 	private boolean inputPortChanged(Block block, ComputerIO io) {
 		ComputerValue port = value(block, 0, io);
-		return port != Missing.INSTANCE && changedInputPorts.get(index(port, io.computerCount() * ComputerIO.INPUT_PORTS, Problem.INPUT_PORT));
+		return port != Missing.INSTANCE && changedInputPorts.get(index(port, io.capacityUnits() * ComputerIO.INPUT_PORTS, Problem.INPUT_PORT));
 	}
 
 	private void tickScript(Script script, ComputerIO io, long now) {
@@ -591,11 +591,11 @@ public final class ComputerRuntime {
 			case SET_REDSTONE -> writeRedstone(block, power(block, io), 0, io);
 			case PULSE_REDSTONE -> writeRedstone(block, power(block, io),
 				block.definition().timeUnit().duration(requireNumber(value(block, 2, io), Problem.DURATION)), io);
-			case SET_LINE -> io.setOutputLine(index(block, io, io.computerCount() * ComputerIO.OUTPUT_LINES, Problem.OUTPUT_LINE),
+			case SET_LINE -> io.setOutputLine(index(block, io, io.capacityUnits() * ComputerIO.OUTPUT_LINES, Problem.OUTPUT_LINE),
 				value(block, 1, io).asDisplayLine());
 			case DISPLAY -> io.appendOutput(value(block, 0, io).asDisplayLine());
 			case DISPLAY_LINES, DISPLAY_ITEM_LIST -> value(block, 0, io)
-				.asDisplayLines(io.computerCount() * ComputerIO.OUTPUT_LINES, block.op() == Op.DISPLAY_ITEM_LIST)
+				.asDisplayLines(io.capacityUnits() * ComputerIO.OUTPUT_LINES, block.op() == Op.DISPLAY_ITEM_LIST)
 				.forEach(io::appendOutput);
 			case CLEAR_OUTPUT -> io.clearOutput();
 			case RESET_TIMER -> timerStartTick = now;
@@ -1071,7 +1071,7 @@ public final class ComputerRuntime {
 	}
 
 	private ListValue inputPort(Block block, ComputerIO io) {
-		return io.readInputPort(index(block, io, io.computerCount() * ComputerIO.INPUT_PORTS, Problem.INPUT_PORT));
+		return io.readInputPort(index(block, io, io.capacityUnits() * ComputerIO.INPUT_PORTS, Problem.INPUT_PORT));
 	}
 
 	private int index(Block block, ComputerIO io, int range, Problem problem) {
@@ -1352,13 +1352,13 @@ public final class ComputerRuntime {
 	}
 
 	public record Diagnostic(Problem problem, int blockIndex) {
-		public Component message(int computers) {
+		public Component message(int capacityUnits) {
 			String key = "create_biotech.biocomputing.scratch.problem." + problem.name().toLowerCase(Locale.ROOT);
 			return switch (problem) {
-				case INPUT_PORT -> Component.translatable(key, computers * ComputerIO.INPUT_PORTS);
-				case OUTPUT_LINE -> Component.translatable(key, computers * ComputerIO.OUTPUT_LINES);
-				case WIRELESS_NAME_LIMIT -> Component.translatable(key, computers * ComputerIO.Channel.VALUES.length);
-				case STOCK_NAME_LIMIT -> Component.translatable(key, computers * ComputerIO.STOCK_NETWORK_SLOTS);
+				case INPUT_PORT -> Component.translatable(key, capacityUnits * ComputerIO.INPUT_PORTS);
+				case OUTPUT_LINE -> Component.translatable(key, capacityUnits * ComputerIO.OUTPUT_LINES);
+				case WIRELESS_NAME_LIMIT -> Component.translatable(key, capacityUnits * ComputerIO.WIRELESS_CHANNELS);
+				case STOCK_NAME_LIMIT -> Component.translatable(key, capacityUnits * ComputerIO.STOCK_NETWORK_SLOTS);
 				default -> Component.translatable(key);
 			};
 		}

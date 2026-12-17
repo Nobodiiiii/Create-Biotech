@@ -15,24 +15,24 @@ import net.minecraft.nbt.StringTag;
 /** Names follow the actual bindings across runs, independently of the order of blocks in the editor. */
 final class ComputerChannelNames {
 	private final List<Bank> banks;
-	private final int width;
+	private final ComputerSlotLayout layout;
 	private final Map<String, Integer> slots = new HashMap<>();
 	private final Set<String> referenced = new HashSet<>();
 
-	ComputerChannelNames(List<Bank> banks) {
+	ComputerChannelNames(ComputerSlotLayout layout, List<Bank> banks) {
 		this.banks = banks;
-		width = banks.getFirst().names.size();
+		this.layout = layout;
 		for (int i = 0; i < size(); i++)
 			if (!get(i).isEmpty())
 				slots.putIfAbsent(get(i), i);
 	}
 
 	int size() {
-		return banks.size() * width;
+		return layout.size();
 	}
 
 	private String get(int slot) {
-		return banks.get(slot / width).names.get(slot % width);
+		return banks.get(layout.member(slot)).names.get(layout.local(slot));
 	}
 
 	void beginProgram() {
@@ -65,8 +65,8 @@ final class ComputerChannelNames {
 	}
 
 	void set(int slot, String name) {
-		Bank bank = banks.get(slot / width);
-		String previous = bank.names.set(slot % width, name);
+		Bank bank = banks.get(layout.member(slot));
+		String previous = bank.names.set(layout.local(slot), name);
 		if (previous.equals(name))
 			return;
 		if (slots.remove(previous, slot)) {
@@ -97,8 +97,11 @@ final class ComputerChannelNames {
 
 		ListTag save() {
 			ListTag tag = new ListTag();
-			for (String name : names)
-				tag.add(StringTag.valueOf(name));
+			int end = names.size();
+			while (end > 0 && names.get(end - 1).isEmpty())
+				end--;
+			for (int i = 0; i < end; i++)
+				tag.add(StringTag.valueOf(names.get(i)));
 			return tag;
 		}
 
@@ -116,9 +119,9 @@ final class ComputerChannelNames {
 			}
 		}
 
-		void retainBound(int boundSlots) {
+		void retainBound(IntPredicate bound) {
 			for (int i = 0; i < names.size(); i++)
-				if ((boundSlots & (1 << i)) == 0)
+				if (!bound.test(i))
 					names.set(i, "");
 		}
 	}

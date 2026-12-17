@@ -14,12 +14,16 @@ import net.minecraft.network.chat.Component;
 
 /** Connects the interpreter to Create's Redstone Links, Display Links and Stock Links. */
 public interface ComputerIO {
-	int STOCK_NETWORK_SLOTS = 4;
-	int INPUT_PORTS = 4;
-	int OUTPUT_LINES = 4;
+	// Every capacity unit contributes the same number of slots to each I/O bank.
+	int SLOTS_PER_UNIT = 4;
+	int CREATIVE_UNITS = 64;
+	int STOCK_NETWORK_SLOTS = SLOTS_PER_UNIT;
+	int INPUT_PORTS = SLOTS_PER_UNIT;
+	int OUTPUT_LINES = SLOTS_PER_UNIT;
+	int WIRELESS_CHANNELS = SLOTS_PER_UNIT;
 	int MIN_OUTPUT_TICKS = 20;
 
-	int computerCount();
+	int capacityUnits();
 
 	ComputerExecutionBudget executionBudget();
 
@@ -94,11 +98,4 @@ public interface ComputerIO {
 	}
 
 	record OrderEntry(String item, long count) {}
-
-	/** Physical slots for the computer's four named Redstone Link frequency pairs. */
-	enum Channel {
-		ONE, TWO, THREE, FOUR;
-
-		public static final Channel[] VALUES = values();
-	}
 }

@@ -248,7 +248,7 @@ final class ScratchTerminal {
 		ProgramState programs = state.programs();
 		List<Component> lines = state.snapshot().output();
 		boolean liveOutput = state.snapshot().liveOutput();
-		int maxLines = programs.computers() * ComputerIO.OUTPUT_LINES;
+		int maxLines = programs.capacityUnits() * ComputerIO.OUTPUT_LINES;
 		Rect fullArea = new Rect(body.x() + 2, top, body.width() - 4, Math.max(1, body.bottom() - top - 2));
 		int headerRight = fullArea.right() - 1;
 		Rect headerRect = drawSectionHeader(graphics, font, fullArea, top, headerRight,
@@ -553,9 +553,9 @@ final class ScratchTerminal {
 		Rect view = new Rect(body.x() + 2, body.y() + 2, body.width() - 4, Math.max(1, body.height() - 4));
 		Snapshot snapshot = state.snapshot();
 		ProgramState programs = state.programs();
-		int maxPorts = programs.computers() * ComputerIO.INPUT_PORTS;
-		int maxChannels = programs.computers() * ComputerIO.Channel.VALUES.length;
-		int maxStock = programs.computers() * ComputerIO.STOCK_NETWORK_SLOTS;
+		int maxPorts = programs.capacityUnits() * ComputerIO.INPUT_PORTS;
+		int maxChannels = programs.capacityUnits() * ComputerIO.WIRELESS_CHANNELS;
+		int maxStock = programs.capacityUnits() * ComputerIO.STOCK_NETWORK_SLOTS;
 
 		List<Integer> boundChannels = new ArrayList<>();
 		for (int i = 0; i < snapshot.channels().size() && i < snapshot.wirelessNames().size(); i++)
@@ -994,10 +994,10 @@ final class ScratchTerminal {
 		y += ROW_HEIGHT;
 
 		// Row 3: Port / output / link slot capacity
-		int portCap = programs.computers() * ComputerIO.INPUT_PORTS;
-		int outputCap = programs.computers() * ComputerIO.OUTPUT_LINES;
-		int channelCap = programs.computers() * ComputerIO.Channel.VALUES.length;
-		int stockCap = programs.computers() * ComputerIO.STOCK_NETWORK_SLOTS;
+		int portCap = programs.capacityUnits() * ComputerIO.INPUT_PORTS;
+		int outputCap = programs.capacityUnits() * ComputerIO.OUTPUT_LINES;
+		int channelCap = programs.capacityUnits() * ComputerIO.WIRELESS_CHANNELS;
+		int stockCap = programs.capacityUnits() * ComputerIO.STOCK_NETWORK_SLOTS;
 		int totalCap = portCap + outputCap + channelCap + stockCap;
 		drawKeyValueRow(graphics, font, view, y, contentRight, DIVIDER,
 			text("terminal.info.io_limit"), TEXT_LABEL,
@@ -1243,8 +1243,7 @@ final class ScratchTerminal {
 		ResourceLocation id = ResourceLocation.tryParse(prof);
 		if (id == null)
 			return Component.literal(prof);
-		String key = id.getNamespace().equals("minecraft") ? id.getPath() : id.getNamespace() + "." + id.getPath();
-		return Component.translatableWithFallback("entity.minecraft.villager." + key, key);
+		return ComputerLibrary.professionLabel(id);
 	}
 
 	private static Rect clip(Rect rect, Rect bounds) {

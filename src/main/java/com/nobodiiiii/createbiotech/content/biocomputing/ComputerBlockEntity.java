@@ -9,12 +9,13 @@ import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
 
 import com.google.gson.JsonParseException;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.Channel;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLeverPacket.Action;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerLeverInteraction;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
+import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.simibubi.create.AllSoundEvents;
+import com.simibubi.create.api.schematic.nbt.PartialSafeNBT;
 import com.simibubi.create.content.logistics.packagerLink.WiFiParticle;
 import com.simibubi.create.content.redstone.displayLink.DisplayLinkBlock;
 import com.simibubi.create.foundation.blockEntity.SyncedBlockEntity;
@@ -36,6 +37,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.npc.VillagerData;
 import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.entity.npc.VillagerType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -45,7 +47,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import net.neoforged.neoforge.client.model.data.ModelProperty;
 
-public final class ComputerBlockEntity extends SyncedBlockEntity {
+public final class ComputerBlockEntity extends SyncedBlockEntity implements PartialSafeNBT {
 	public enum LeverLight { OFF, GREEN, RED }
 
 	public static final ModelProperty<VillagerAppearance> VILLAGER = new ModelProperty<>();
@@ -63,6 +65,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private static final String KEY_FINISH_AT = "FinishAt";
 	private static final String KEY_RUNNING_PROGRAM = "RunningProgram";
 	private static final String KEY_COMPUTERS = "ComputerCount";
+	private static final String KEY_CAPACITY = "CapacityUnits";
 	private static final String KEY_MERGE_ENABLED = "MergeEnabled";
 	private static final String KEY_RUNNING = "Running";
 	private static final String KEY_RUN_SEQUENCE = "RunSequence";
@@ -87,14 +90,16 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	@Nullable
 	private ComputerProgram restartProgram;
 	final ComputerRuntime runtime = new ComputerRuntime();
-	final ComputerWireless wireless = new ComputerWireless(this);
-	final ComputerLogistics logistics = new ComputerLogistics();
+	final int capacityUnits;
+	final int slotCount;
+	final ComputerWireless wireless;
+	final ComputerLogistics logistics;
 	@Nullable
 	private CompoundTag villager;
 	private ComputerLibrary.LibrarySet villagerLibraries = ComputerLibrary.LibrarySet.CORE_ONLY;
 	@Nullable
 	private VillagerAppearance villagerAppearance;
-	final List<ComputerInputPort> inputPorts = new ArrayList<>(Collections.nCopies(ComputerIO.INPUT_PORTS, ComputerInputPort.EMPTY));
+	final List<ComputerInputPort> inputPorts;
 	final List<OutputLine> outputLines = new ArrayList<>();
 	private List<OutputLine> lastOutputLines = List.of();
 	private boolean showingOutputError;
@@ -113,8 +118,9 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private float leverFrom;
 	private double leverMotionStart;
 	private boolean leverTap;
-	final ComputerChannelNames.Bank wirelessNames = new ComputerChannelNames.Bank(Channel.VALUES.length, this::markIoChanged);
-	final ComputerChannelNames.Bank stockNames = new ComputerChannelNames.Bank(ComputerIO.STOCK_NETWORK_SLOTS, this::markIoChanged);
+	final ComputerChannelNames.Bank wirelessNames;
+	final ComputerChannelNames.Bank stockNames;
+	private int networkCapacity;
 	@Nullable private ComputerNetwork network;
 	private boolean mergeEnabled;
 	private int computerCount = 1;
@@ -123,6 +129,14 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	public ComputerBlockEntity(BlockPos pos, BlockState state) {
 		super(CBBlockEntityTypes.COMPUTER.get(), pos, state);
+		capacityUnits = isCreative() ? ComputerIO.CREATIVE_UNITS : 1;
+		networkCapacity = capacityUnits;
+		slotCount = capacityUnits * ComputerIO.SLOTS_PER_UNIT;
+		inputPorts = new ArrayList<>(Collections.nCopies(slotCount, ComputerInputPort.EMPTY));
+		wireless = new ComputerWireless(this, slotCount);
+		logistics = new ComputerLogistics(slotCount);
+		wirelessNames = new ComputerChannelNames.Bank(slotCount, this::markIoChanged);
+		stockNames = new ComputerChannelNames.Bank(slotCount, this::markIoChanged);
 	}
 
 	ComputerProgram program() { return program; }
@@ -168,7 +182,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	boolean attachNetwork(ComputerNetwork network, int index) {
 		this.network = network;
 		networkIndex = index;
-		if (computerCount != network.computerCount()) {
+		if (computerCount != network.computerCount() || networkCapacity != network.capacityUnits()) {
+			networkCapacity = network.capacityUnits();
 			computerCount = network.computerCount();
 			sendData();
 			return true;
@@ -178,11 +193,11 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 
 	int networkIndex() { return networkIndex; }
 	int inputPortCount() {
-		return (level != null && level.isClientSide ? computerCount : network().computerCount()) * ComputerIO.INPUT_PORTS;
+		return (level != null && level.isClientSide ? networkCapacity : network().capacityUnits()) * ComputerIO.INPUT_PORTS;
 	}
 
 	public int outputLineCount() {
-		return (level != null && level.isClientSide ? computerCount : network().computerCount()) * ComputerIO.OUTPUT_LINES;
+		return (level != null && level.isClientSide ? networkCapacity : network().capacityUnits()) * ComputerIO.OUTPUT_LINES;
 	}
 
 	public List<Component> outputLinesSnapshot() {
@@ -255,13 +270,26 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		villagerLibraries = catalog.forProfession(profession);
 	}
 
+	public static ItemStack createItemWithProfession(VillagerProfession profession) {
+		VillagerData job = new VillagerData(VillagerType.PLAINS, profession, VillagerData.MIN_VILLAGER_LEVEL);
+		CompoundTag villager = new CompoundTag();
+		villager.putString("id", EntityType.getKey(EntityType.VILLAGER).toString());
+		villager.put(KEY_VILLAGER_DATA, VillagerData.CODEC.encodeStart(NbtOps.INSTANCE, job).getOrThrow());
+		ItemStack stack = CBItems.COMPUTER.get().getDefaultInstance();
+		saveVillagerToItem(stack, villager);
+		return stack;
+	}
+
 	void saveVillagerToItem(ItemStack stack) {
-		if (villager == null)
-			return;
+		if (villager != null)
+			saveVillagerToItem(stack, villager);
+	}
+
+	private static void saveVillagerToItem(ItemStack stack, CompoundTag villager) {
 		// Carry only the villager. Programs and private network bindings belong to the placed machine.
 		CompoundTag data = new CompoundTag();
-		data.put(KEY_VILLAGER, villager.copy());
-		BlockItem.setBlockEntityData(stack, getType(), data);
+		data.put(KEY_VILLAGER, villager);
+		BlockItem.setBlockEntityData(stack, CBBlockEntityTypes.COMPUTER.get(), data);
 	}
 
 	void showInteractionMessage(Player player, String key) {
@@ -295,7 +323,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	}
 
 	boolean setOutputLine(int lineIndex, Component text) {
-		if (showingOutputError || lineIndex < 0 || lineIndex >= ComputerIO.OUTPUT_LINES)
+		if (showingOutputError || lineIndex < 0 || lineIndex >= slotCount)
 			return false;
 		boolean added = lineIndex >= outputLines.size();
 		while (outputLines.size() <= lineIndex)
@@ -309,7 +337,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	}
 
 	OutputLine scrollOutput(OutputLine line) {
-		while (outputLines.size() < ComputerIO.OUTPUT_LINES)
+		while (outputLines.size() < slotCount)
 			outputLines.add(OutputLine.EMPTY);
 		OutputLine displaced = outputLines.removeFirst();
 		outputLines.add(line);
@@ -664,7 +692,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	private void fillErrorOutput() {
 		showingOutputError = true;
 		outputLines.clear();
-		outputLines.addAll(Collections.nCopies(ComputerIO.OUTPUT_LINES,
+		outputLines.addAll(Collections.nCopies(slotCount,
 			new OutputLine(Component.translatable("create_biotech.biocomputing.scratch.output_error"), 0)));
 	}
 
@@ -704,11 +732,11 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		return saved;
 	}
 
-	private static List<OutputLine> loadOutput(ListTag saved, HolderLookup.Provider registries) {
+	private List<OutputLine> loadOutput(ListTag saved, HolderLookup.Provider registries) {
 		if (saved.isEmpty())
 			return List.of();
 		List<OutputLine> lines = new ArrayList<>();
-		for (int i = 0; i < Math.min(saved.size(), ComputerIO.OUTPUT_LINES); i++)
+		for (int i = 0; i < Math.min(saved.size(), slotCount); i++)
 			lines.add(new OutputLine(readOutputComponent(saved.getString(i), registries), 0));
 		return lines;
 	}
@@ -727,6 +755,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		tag.putBoolean(KEY_RUNNING, networkRunning);
 		tag.putInt(KEY_RUN_SEQUENCE, runSequence);
 		tag.putInt(KEY_COMPUTERS, computerCount);
+		tag.putInt(KEY_CAPACITY, networkCapacity);
 		tag.putBoolean(KEY_LEVER_RESULT, leverResult);
 		tag.putBoolean(KEY_OUTPUT_ERROR, showingOutputError);
 		tag.putByte(KEY_WIRELESS_LIGHTS, wirelessLights);
@@ -746,6 +775,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 	public void readClient(CompoundTag tag, HolderLookup.Provider registries) {
 		LeverLight previousLight = leverLight();
 		computerCount = Math.max(1, tag.getInt(KEY_COMPUTERS));
+		networkCapacity = Math.max(capacityUnits, tag.getInt(KEY_CAPACITY));
 		receiveRunState(tag.getBoolean(KEY_RUNNING), tag.getInt(KEY_RUN_SEQUENCE));
 		leverResult = tag.getBoolean(KEY_LEVER_RESULT);
 		showingOutputError = tag.getBoolean(KEY_OUTPUT_ERROR);
@@ -769,6 +799,13 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 			level.sendBlockUpdated(above, upper, upper, Block.UPDATE_CLIENTS);
 	}
 
+	// Create filters schematic data at print time. Never copy running state, a villager, or private stock links.
+	@Override
+	public void writeSafe(CompoundTag tag, HolderLookup.Provider registries) {
+		if (isCreative() && program.stockFrequencies().isEmpty())
+			tag.put(KEY_PROGRAM, ComputerProgramNbt.write(program));
+	}
+
 	@Override
 	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.saveAdditional(tag, registries);
@@ -783,8 +820,14 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 			tag.put(KEY_RUNNING_PROGRAM, ComputerProgramNbt.write(execution));
 
 		ListTag ports = new ListTag();
-		for (ComputerInputPort port : inputPorts)
+		for (int slot = 0; slot < inputPorts.size(); slot++) {
+			ComputerInputPort port = inputPorts.get(slot);
+			if (port.source() == null)
+				continue;
+			while (ports.size() < slot)
+				ports.add(new CompoundTag());
 			ports.add(port.save());
+		}
 		tag.put(KEY_INPUT_PORTS, ports);
 
 		tag.put(KEY_OUTPUT_COMPONENTS, saveOutput(outputLines, registries));
@@ -853,8 +896,8 @@ public final class ComputerBlockEntity extends SyncedBlockEntity {
 		stockNames.load(tag.getList("StockNames", Tag.TAG_STRING));
 		wireless.load(tag.getList(KEY_WIRELESS, Tag.TAG_COMPOUND), wirelessNames::hasName);
 		logistics.load(tag.getCompound(KEY_LOGISTICS), stockNames::hasName);
-		wirelessNames.retainBound(wireless.boundSlots());
-		stockNames.retainBound(logistics.boundSlots());
+		wirelessNames.retainBound(wireless::isBound);
+		stockNames.retainBound(logistics::isBound);
 		if (tag.contains(KEY_VILLAGER, Tag.TAG_COMPOUND)) {
 			setVillager(tag.getCompound(KEY_VILLAGER));
 		} else if (tag.contains(LEGACY_VILLAGER_BOX, Tag.TAG_COMPOUND)) {

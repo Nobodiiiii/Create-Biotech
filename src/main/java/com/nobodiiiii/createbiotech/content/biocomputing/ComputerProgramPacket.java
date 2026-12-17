@@ -7,7 +7,6 @@ import java.util.Optional;
 
 import org.jetbrains.annotations.Nullable;
 
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.Channel;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.ChannelState;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Diagnostic;
@@ -65,13 +64,19 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 	public record ProgramState(long revision, long catalogRevision, ComputerProgram saved,
 		@Nullable ComputerProgram execution, ComputerLibrary.LibrarySet libraries, int computers, int index,
 		boolean differentPrograms, boolean mergeEnabled, List<UnitInfo> units) {
-		private static final int MAX_UNITS = ComputerProgram.MAX_BLOCKS / ComputerProgram.BLOCKS_PER_COMPUTER;
-
 		public ProgramState {
 			units = List.copyOf(units);
 		}
 
-		public int blockLimit() { return ComputerProgram.blockLimit(computers); }
+		public int capacityUnits() {
+			int capacity = computers;
+			for (UnitInfo unit : units)
+				if (unit.creative())
+					capacity += ComputerIO.CREATIVE_UNITS - 1;
+			return capacity;
+		}
+
+		public int blockLimit() { return ComputerProgram.blockLimit(capacityUnits()); }
 
 		ProgramState(RegistryFriendlyByteBuf buffer) {
 			this(buffer.readVarLong(), buffer.readVarLong(), ComputerProgramWire.read(buffer, ComputerCatalog.client()),
@@ -80,7 +85,8 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 		}
 
 		private static List<UnitInfo> readUnits(RegistryFriendlyByteBuf buffer) {
-			int count = ComputerProgramWire.readCount(buffer, MAX_UNITS);
+			// Each physical unit has at least two offsets, a flag and a string length.
+			int count = ComputerProgramWire.readCount(buffer, buffer.readableBytes() / 4);
 			List<UnitInfo> units = new ArrayList<>(count);
 			for (int i = 0; i < count; i++)
 				units.add(new UnitInfo(buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean(),
@@ -117,10 +123,8 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			buffer.writeVarInt(index);
 			buffer.writeBoolean(differentPrograms);
 			buffer.writeBoolean(mergeEnabled);
-			int unitCount = Math.min(units.size(), MAX_UNITS);
-			buffer.writeVarInt(unitCount);
-			for (int i = 0; i < unitCount; i++) {
-				UnitInfo unit = units.get(i);
+			buffer.writeVarInt(units.size());
+			for (UnitInfo unit : units) {
 				buffer.writeVarInt(unit.dx());
 				buffer.writeVarInt(unit.dz());
 				buffer.writeBoolean(unit.creative());
@@ -162,7 +166,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				buffer.writeVarInt(diagnostic.blockIndex());
 			}
 
-			buffer.writeVarInt(snapshot.channels().size() / Channel.VALUES.length);
+			buffer.writeVarInt(snapshot.channels().size() / ComputerIO.WIRELESS_CHANNELS);
 			buffer.writeBoolean(snapshot.liveOutput());
 			buffer.writeVarInt(snapshot.output().size());
 			for (Component line : snapshot.output())
@@ -221,9 +225,9 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				: null;
 
 			// Even unbound channels require two string lengths and two signal bytes on the wire.
-			int computers = ComputerProgramWire.readCount(buffer, buffer.readableBytes() / (Channel.VALUES.length * 4));
+			int capacityUnits = ComputerProgramWire.readCount(buffer, buffer.readableBytes() / (ComputerIO.WIRELESS_CHANNELS * 4));
 			boolean liveOutput = buffer.readBoolean();
-			int lineCount = ComputerProgramWire.readCount(buffer, computers * ComputerIO.OUTPUT_LINES);
+			int lineCount = ComputerProgramWire.readCount(buffer, capacityUnits * ComputerIO.OUTPUT_LINES);
 			List<Component> lines = new ArrayList<>(lineCount);
 			for (int i = 0; i < lineCount; i++)
 				lines.add(ComponentSerialization.STREAM_CODEC.decode(buffer));
@@ -245,7 +249,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 				variables.add(new Variable(name, kind, value, itemRef, entries));
 			}
 
-			int channelCount = computers * Channel.VALUES.length;
+			int channelCount = capacityUnits * ComputerIO.WIRELESS_CHANNELS;
 			List<ChannelState> channels = new ArrayList<>(channelCount);
 			for (int i = 0; i < channelCount; i++)
 				channels.add(new ChannelState(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH),
@@ -254,7 +258,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			List<String> wirelessNames = new ArrayList<>(channelCount);
 			for (int i = 0; i < channelCount; i++)
 				wirelessNames.add(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH));
-			int stockCount = computers * ComputerIO.STOCK_NETWORK_SLOTS;
+			int stockCount = capacityUnits * ComputerIO.STOCK_NETWORK_SLOTS;
 			List<String> stockNames = new ArrayList<>(stockCount);
 			for (int i = 0; i < stockCount; i++)
 				stockNames.add(buffer.readUtf(ComputerRuntime.MAX_VALUE_LENGTH));
@@ -262,10 +266,10 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 			for (int i = 0; i < stockCount; i++)
 				stockStatuses.add(buffer.readEnum(StockStatus.class));
 
-			int portCount = ComputerProgramWire.readCount(buffer, computers * ComputerIO.INPUT_PORTS);
+			int portCount = ComputerProgramWire.readCount(buffer, capacityUnits * ComputerIO.INPUT_PORTS);
 			List<InputPortInfo> ports = new ArrayList<>(portCount);
 			for (int i = 0; i < portCount; i++) {
-				int number = 1 + ComputerProgramWire.readCount(buffer, computers * ComputerIO.INPUT_PORTS - 1);
+				int number = 1 + ComputerProgramWire.readCount(buffer, capacityUnits * ComputerIO.INPUT_PORTS - 1);
 				BlockPos source = buffer.readBlockPos();
 				Component sourceName = ComponentSerialization.STREAM_CODEC.decode(buffer);
 				int rowCount = ComputerProgramWire.readCount(buffer, ComputerRuntime.MAX_ENTRIES);

@@ -1,6 +1,7 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -8,7 +9,6 @@ import java.util.function.IntPredicate;
 
 import org.jetbrains.annotations.Nullable;
 
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.Channel;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.FrequencyPair;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.redstone.link.IRedstoneLinkable;
@@ -24,23 +24,25 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 final class ComputerWireless {
-	private static final FrequencyPair EMPTY_PAIR = new FrequencyPair("", "");
+	private static final ComputerRuntime.ChannelState EMPTY = new ComputerRuntime.ChannelState("", "", 0, 0);
 	private final ComputerBlockEntity computer;
-	private final Radio[] channelRadios = new Radio[Channel.VALUES.length];
+	private final Radio[] channelRadios;
+	// Idle creative machines should not poll or publish 256 empty channels on every tick.
+	private final List<Radio> bound = new ArrayList<>();
 
-	ComputerWireless(ComputerBlockEntity computer) {
+	ComputerWireless(ComputerBlockEntity computer, int slots) {
 		this.computer = computer;
-		for (Channel channel : Channel.VALUES)
-			channelRadios[channel.ordinal()] = new Radio();
+		channelRadios = new Radio[slots];
 	}
 
-	int read(Channel channel) {
-		return channelRadios[channel.ordinal()].input;
+	int read(int slot) {
+		Radio radio = channelRadios[slot];
+		return radio == null ? 0 : radio.input;
 	}
 
-	boolean write(Channel channel, int power, int pulseTicks, long now) {
-		Radio radio = channelRadios[channel.ordinal()];
-		if (radio.key == null)
+	boolean write(int slot, int power, int pulseTicks, long now) {
+		Radio radio = channelRadios[slot];
+		if (radio == null)
 			return false;
 		// Every write replaces this channel's hold, even if it repeats the same strength.
 		if (power == 0)
@@ -51,40 +53,51 @@ final class ComputerWireless {
 
 	long outputDeadline() {
 		long deadline = 0;
-		for (Radio radio : channelRadios)
+		for (Radio radio : bound)
 			deadline = Math.max(deadline, radio.holdUntil);
 		return deadline;
 	}
 
-	boolean tune(Channel channel, FrequencyPair requested) {
-		Radio radio = channelRadios[channel.ordinal()];
+	boolean tune(int slot, FrequencyPair requested) {
+		Radio radio = channelRadios[slot];
 		FrequencyPair pair = new FrequencyPair(requested.first().strip(), requested.second().strip());
-		if (pair.equals(radio.frequency))
+		if (pair.isEmpty()) {
+			if (radio == null)
+				return false;
+			if (computer.getLevel() instanceof ServerLevel level)
+				radio.disconnect(level);
+			bound.remove(radio);
+			channelRadios[slot] = null;
+			return true;
+		}
+		if (radio != null && pair.equals(radio.frequency))
 			return false;
 		Couple<Frequency> key = networkKey(pair);
-		if (key == null && !pair.isEmpty())
+		if (key == null)
 			return false;
-
+		if (radio == null) {
+			radio = new Radio();
+			channelRadios[slot] = radio;
+			bound.add(radio);
+		}
 		radio.frequency = pair;
 		radio.key = key;
-		if (key == null)
-			radio.setOutput(0, 0);
 		radio.input = radio.sample(computer.getLevel());
 		return true;
 	}
 
 	boolean tickInputs(ServerLevel level, long now) {
 		boolean changed = false;
-		for (Radio radio : channelRadios)
+		for (Radio radio : bound)
 			changed |= radio.expirePulse(level, now);
-		for (Radio radio : channelRadios)
+		for (Radio radio : bound)
 			changed |= radio.updateInput(level);
 		return changed;
 	}
 
 	boolean resetOutputs() {
 		boolean changed = false;
-		for (Radio radio : channelRadios)
+		for (Radio radio : bound)
 			changed |= radio.setOutput(0, 0);
 		flushOutputs();
 		return changed;
@@ -94,7 +107,7 @@ final class ComputerWireless {
 		if (computer.getLevel() instanceof ServerLevel level) {
 			boolean receiving = false;
 			boolean transmitting = false;
-			for (Radio radio : channelRadios) {
+			for (Radio radio : bound) {
 				radio.publish(level);
 				receiving |= radio.externalInput;
 				transmitting |= radio.publishedPower > 0;
@@ -105,52 +118,48 @@ final class ComputerWireless {
 
 	void disconnect() {
 		if (computer.getLevel() instanceof ServerLevel level) {
-			for (Radio radio : channelRadios)
+			for (Radio radio : bound)
 				radio.disconnect(level);
 		}
 	}
 
 	boolean matches(int slot, FrequencyPair frequency) {
-		return frequency.equals(channelRadios[slot].frequency);
+		return isBound(slot) && frequency.equals(channelRadios[slot].frequency);
 	}
 
-	int boundSlots() {
-		int mask = 0;
-		for (int i = 0; i < channelRadios.length; i++)
-			if (channelRadios[i].key != null)
-				mask |= 1 << i;
-		return mask;
+	boolean isBound(int slot) {
+		return channelRadios[slot] != null;
 	}
 
 	List<ComputerRuntime.ChannelState> snapshot() {
 		List<ComputerRuntime.ChannelState> states = new ArrayList<>(channelRadios.length);
 		for (Radio radio : channelRadios)
-			states.add(radio.state());
+			states.add(radio == null ? EMPTY : radio.state());
 		return states;
 	}
 
 	ListTag save() {
 		ListTag list = new ListTag();
-		for (Radio radio : channelRadios)
-			list.add(radio.save());
+		for (int slot = 0; slot < channelRadios.length; slot++) {
+			if (!isBound(slot))
+				continue;
+			while (list.size() < slot)
+				list.add(new CompoundTag());
+			list.add(channelRadios[slot].save());
+		}
 		return list;
 	}
 
 	void load(ListTag list, IntPredicate hasName) {
 		disconnect();
-		for (Channel channel : Channel.VALUES) {
-			int slot = channel.ordinal();
-			Radio radio = channelRadios[slot];
-			radio.frequency = EMPTY_PAIR;
-			radio.key = null;
-			radio.input = 0;
-			radio.externalInput = false;
-			radio.setOutput(0, 0);
+		bound.clear();
+		Arrays.fill(channelRadios, null);
+		for (int slot = 0; slot < Math.min(channelRadios.length, list.size()); slot++) {
 			if (!hasName.test(slot))
 				continue;
 			CompoundTag tag = list.getCompound(slot);
-			tune(channel, new FrequencyPair(tag.getString("First"), tag.getString("Second")));
-			if (radio.key != null) {
+			if (tune(slot, new FrequencyPair(tag.getString("First"), tag.getString("Second")))) {
+				Radio radio = channelRadios[slot];
 				int power = Math.clamp(tag.getInt("Power"), 0, 15);
 				long pulseUntil = tag.getLong("PulseUntil");
 				if (power > 0 && (pulseUntil == 0 || pulseUntil > computer.currentGameTick())) {
@@ -180,7 +189,7 @@ final class ComputerWireless {
 	}
 
 	private final class Radio implements IRedstoneLinkable {
-		private FrequencyPair frequency = EMPTY_PAIR;
+		private FrequencyPair frequency;
 		@Nullable
 		private Couple<Frequency> key;
 		@Nullable

@@ -20,6 +20,12 @@ public record ComputerLibrary(ResourceLocation id, Component label, int order, L
 		providers = List.copyOf(providers);
 	}
 
+	public static MutableComponent professionLabel(ResourceLocation profession) {
+		String name = profession.getNamespace().equals("minecraft") ? profession.getPath()
+			: profession.getNamespace() + "." + profession.getPath();
+		return Component.translatableWithFallback("entity.minecraft.villager." + name, name);
+	}
+
 	@Nullable
 	public MutableComponent providersLabel() {
 		if (providers.isEmpty())
@@ -28,9 +34,7 @@ public record ComputerLibrary(ResourceLocation id, Component label, int order, L
 		for (ResourceLocation provider : providers) {
 			if (!list.getSiblings().isEmpty())
 				list.append("/");
-			String name = provider.getNamespace().equals("minecraft") ? provider.getPath()
-				: provider.getNamespace() + "." + provider.getPath();
-			list.append(Component.translatableWithFallback("entity.minecraft.villager." + name, name));
+			list.append(professionLabel(provider));
 		}
 		return list;
 	}

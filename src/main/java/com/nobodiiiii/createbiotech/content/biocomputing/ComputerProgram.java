@@ -35,8 +35,8 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		return version == FORMAT_VERSION || version == 6 || version == 4;
 	}
 
-	public static int blockLimit(int computers) {
-		return Math.clamp((long) computers * BLOCKS_PER_COMPUTER, BLOCKS_PER_COMPUTER, MAX_BLOCKS);
+	public static int blockLimit(int capacityUnits) {
+		return Math.clamp((long) capacityUnits * BLOCKS_PER_COMPUTER, BLOCKS_PER_COMPUTER, MAX_BLOCKS);
 	}
 
 	public record CanvasPosition(int x, int y) {}

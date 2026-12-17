@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockEntity;
 import com.nobodiiiii.createbiotech.content.capturenet.PoweredCaptureNetBlock;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 
@@ -18,6 +19,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTab.ItemDisplayParameters;
 import net.minecraft.world.item.CreativeModeTab.Output;
@@ -79,7 +81,17 @@ public class CBCreativeModeTabs {
 				output.accept(stack, entry.searchOnly()
 					? TabVisibility.SEARCH_TAB_ONLY
 					: TabVisibility.PARENT_AND_SEARCH_TABS);
+				if (stack.is(CBItems.COMPUTER.get()))
+					acceptComputerProfessions(output);
 			}
+		}
+	}
+
+	private static void acceptComputerProfessions(Output output) {
+		// The plain computer already installs an unemployed villager.
+		for (VillagerProfession profession : BuiltInRegistries.VILLAGER_PROFESSION) {
+			if (profession != VillagerProfession.NONE)
+				output.accept(ComputerBlockEntity.createItemWithProfession(profession), TabVisibility.SEARCH_TAB_ONLY);
 		}
 	}
 
