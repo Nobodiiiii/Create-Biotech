@@ -12,7 +12,7 @@
 - **启停与脚本复用**：可通过正面拉杆、界面按钮或红石信号启停脚本，机身天线与指示灯实时反馈状态；手持 Create 剪贴板可右击复制、左击粘贴脚本。
 - **机械动力联动**：可作为显示链接器的输入目标与多行输出源，绑定无线红石频道收发信号，或接入物流网络查询库存与按地址下单。
 - **多机横向合并**：同高度相邻且开启合并的能工智人可连成机组，共享职业库与程序，并累加积木容量、端口、输出行、频段与物流槽数。
-- **数据驱动扩展**：积木、分类与职业库支持数据包、KubeJS 与 Java 扩展，并支持 `/reload` 重载（详见[扩展说明](docs/biocomputing.zh-CN.md)）；服务端可配置容量、单刻耗时与输出保持时长。
+- **数据驱动扩展**：积木、分类与职业库支持数据包、KubeJS 与 Java 扩展，并支持 `/reload` 重载（详见[扩展说明](https://github.com/Nobodiiiii/Create-Biotech/blob/0ccfe1eb6dccfaf8b08c047a3f4b8557a7ec0af8/docs/biocomputing.zh-CN.md)）；服务端可配置容量、单刻耗时与输出保持时长。
 
 ### 改进
 
@@ -35,7 +35,7 @@
 - Added script control via the front lever, editor buttons, or redstone signals with live hardware status indicators, plus Create Clipboard right-click copy and left-click paste.
 - Integrated Intelligent Artificers with Display Links (input targets and multi-line sources), Redstone Links (signals and pulses), and Logistics Networks (stock queries and addressed orders).
 - Added horizontal merging for adjacent Intelligent Artificers at the same height to share libraries and scripts while summing block capacity, ports, output lines, channels, and stock slots.
-- Made blocks, categories, and libraries data-driven with data pack, KubeJS, and Java API extensibility plus `/reload` sync (see [biocomputing guide](docs/biocomputing.zh-CN.md)), alongside server configs for capacities, tick budgets, and minimum output durations.
+- Made blocks, categories, and libraries data-driven with data pack, KubeJS, and Java API extensibility plus `/reload` sync (see [biocomputing guide](https://github.com/Nobodiiiii/Create-Biotech/blob/0ccfe1eb6dccfaf8b08c047a3f4b8557a7ec0af8/docs/biocomputing.zh-CN.md)), alongside server configs for capacities, tick budgets, and minimum output durations.
 
 ### Improvements
 
