@@ -20,6 +20,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenPosition;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntityType;
@@ -28,7 +29,7 @@ import net.minecraft.world.item.component.ItemLore;
 
 /** Inventory-sized creature previews with the captured slime item's GUI transform. */
 final class BionicTraitDonorWidget implements ISlottedRecipeWidget, IJeiInputHandler {
-	private static final int WIDTH = 170;
+	private static final int WIDTH = BionicTraitJeiCategory.WIDTH;
 	private static final int COLUMNS = 9;
 	private static final int CELL = 18;
 	private static final int GRID_X = (WIDTH - COLUMNS * CELL) / 2;
@@ -38,6 +39,7 @@ final class BionicTraitDonorWidget implements ISlottedRecipeWidget, IJeiInputHan
 	private final BionicTrait trait;
 	private final int y;
 	private final List<IRecipeSlotDrawable> slots;
+	private final @Nullable BionicTraitPageButtons buttons;
 	private final IDrawable slotBackground;
 	private final @Nullable List<EntityType<?>> previewDonors;
 	private final EntityType<?>[] displayedTypes = new EntityType<?>[PAGE_SIZE];
@@ -46,6 +48,10 @@ final class BionicTraitDonorWidget implements ISlottedRecipeWidget, IJeiInputHan
 	private int visibleCount;
 	private long donorRevision = -1;
 
+	static BionicTraitDonorWidget forJemi(BionicTrait trait, int y, IDrawable slotBackground) {
+		return new BionicTraitDonorWidget(trait, y, List.of(), slotBackground, null);
+	}
+
 	BionicTraitDonorWidget(BionicTrait trait, int y, List<IRecipeSlotDrawable> slots, IDrawable slotBackground,
 		@Nullable List<EntityType<?>> previewDonors) {
 		this.trait = trait;
@@ -53,9 +59,13 @@ final class BionicTraitDonorWidget implements ISlottedRecipeWidget, IJeiInputHan
 		this.slots = List.copyOf(slots);
 		this.slotBackground = slotBackground;
 		this.previewDonors = previewDonors == null ? null : List.copyOf(previewDonors);
+		// JEMI has no drawable slots for a slotted widget. Draw the same previews with local controls.
+		buttons = slots.isEmpty() ? new BionicTraitPageButtons(WIDTH - BionicTraitPageButtons.WIDTH - 2, 0,
+			this::turnPage) : null;
 		for (int cell = 0; cell < PAGE_SIZE; cell++) {
 			displayedItems[cell] = ItemStack.EMPTY;
-			this.slots.get(cell).setPosition(GRID_X + cell * CELL + 1, GRID_Y + 1);
+			if (!slots.isEmpty())
+				this.slots.get(cell).setPosition(GRID_X + cell * CELL + 1, GRID_Y + 1);
 		}
 	}
 
@@ -80,15 +90,21 @@ final class BionicTraitDonorWidget implements ISlottedRecipeWidget, IJeiInputHan
 		int end = Math.min(start + PAGE_SIZE, donors.size());
 		Component counter = tr("page", donors.isEmpty() ? 0 : start + 1, end, donors.size());
 		boolean hasFailures = previewDonors == null && BionicTraitDonorIndex.failures() > 0;
-		int counterRight = hasFailures ? WIDTH - 12 : WIDTH - 2;
+		int right = WIDTH - 2;
+		if (buttons != null && donors.size() > PAGE_SIZE) {
+			buttons.draw(graphics, mouseX, mouseY, page, lastPage(donors));
+			right -= BionicTraitPageButtons.WIDTH + 3;
+		}
+		int counterRight = hasFailures ? right - 10 : right;
 		graphics.drawString(font, counter, counterRight - font.width(counter), 1, 0x606060, false);
 		if (hasFailures)
-			graphics.drawString(font, "!", WIDTH - 9, 1, 0xA06020, false);
+			graphics.drawString(font, "!", right - 7, 1, 0xA06020, false);
 		if (donors.isEmpty()) {
 			graphics.drawString(font, tr(previewDonors != null || BionicTraitDonorIndex.complete() ? "empty" : "waiting"),
 				GRID_X, GRID_Y + (CELL - font.lineHeight) / 2, 0x606060, false);
 			return;
 		}
+		int hovered = slots.isEmpty() ? hoveredCell(mouseX, mouseY) : -1;
 		for (int cell = 0; cell < COLUMNS; cell++) {
 			int x = GRID_X + cell * CELL;
 			int top = GRID_Y;
@@ -96,7 +112,9 @@ final class BionicTraitDonorWidget implements ISlottedRecipeWidget, IJeiInputHan
 			if (cell >= visibleCount)
 				continue;
 			graphics.renderItem(displayedItems[cell], x + 1, top + 1);
-			if (slots.get(cell).isMouseOver(mouseX, mouseY))
+			if (cell == hovered)
+				graphics.fill(RenderType.guiOverlay(), x + 1, top + 1, x + CELL - 1, top + CELL - 1, 0x80FFFFFF);
+			else if (!slots.isEmpty() && slots.get(cell).isMouseOver(mouseX, mouseY))
 				slots.get(cell).drawHighlight(graphics, 0x80FFFFFF);
 		}
 	}
@@ -108,17 +126,35 @@ final class BionicTraitDonorWidget implements ISlottedRecipeWidget, IJeiInputHan
 		if (mouseX < 0 || mouseX >= WIDTH || mouseY < 0 || mouseY >= HEIGHT)
 			return;
 		if (mouseY < GRID_Y) {
-			tooltip.add(tr("scroll"));
+			tooltip.add(tr(buttons == null ? "scroll" : "source"));
 			if (previewDonors == null && !BionicTraitDonorIndex.complete())
 				tooltip.add(tr("loading", BionicTraitDonorIndex.checked(), BionicTraitDonorIndex.total()));
 			if (previewDonors == null && BionicTraitDonorIndex.failures() > 0)
 				tooltip.add(tr("incomplete", BionicTraitDonorIndex.failures()));
+		} else if (buttons != null) {
+			int cell = hoveredCell(mouseX, mouseY);
+			if (cell >= 0) {
+				ItemStack stack = displayedItems[cell];
+				tooltip.add(stack.getHoverName());
+				tooltip.addAll(stack.getOrDefault(DataComponents.LORE, ItemLore.EMPTY).lines());
+			}
 		}
+	}
+
+	private int hoveredCell(double mouseX, double mouseY) {
+		if (mouseY < GRID_Y + 1 || mouseY >= GRID_Y + CELL - 1)
+			return -1;
+		for (int cell = 0; cell < visibleCount; cell++) {
+			int x = GRID_X + cell * CELL;
+			if (mouseX >= x + 1 && mouseX < x + CELL - 1)
+				return cell;
+		}
+		return -1;
 	}
 
 	@Override
 	public Optional<RecipeSlotUnderMouse> getSlotUnderMouse(double mouseX, double mouseY) {
-		if (!enabled())
+		if (slots.isEmpty() || !enabled())
 			return Optional.empty();
 		updateSlots(donors());
 		for (int cell = 0; cell < visibleCount; cell++) {
@@ -146,6 +182,8 @@ final class BionicTraitDonorWidget implements ISlottedRecipeWidget, IJeiInputHan
 					displayedItems[cell].set(DataComponents.LORE, new ItemLore(lines, lines));
 				}
 			}
+			if (slots.isEmpty())
+				continue;
 			IRecipeSlotDrawable slot = slots.get(cell);
 			ItemStack stack = displayedItems[cell];
 			if (!ItemStack.isSameItemSameComponents(slot.getDisplayedItemStack().orElse(ItemStack.EMPTY), stack)) {
@@ -161,8 +199,16 @@ final class BionicTraitDonorWidget implements ISlottedRecipeWidget, IJeiInputHan
 	public boolean handleMouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		if (!enabled() || scrollY == 0)
 			return false;
-		page = Math.max(0, Math.min(lastPage(donors()), page + (scrollY > 0 ? -1 : 1)));
+		turnPage(scrollY > 0 ? -1 : 1);
 		return true;
+	}
+
+	boolean click(double mouseX, double mouseY) {
+		return buttons != null && enabled() && donors().size() > PAGE_SIZE && buttons.click(mouseX, mouseY);
+	}
+
+	private void turnPage(int step) {
+		page = Math.clamp(page + step, 0, lastPage(donors()));
 	}
 
 	private static int lastPage(List<?> donors) { return Math.max(0, (donors.size() - 1) / PAGE_SIZE); }

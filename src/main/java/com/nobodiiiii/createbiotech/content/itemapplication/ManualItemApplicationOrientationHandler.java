@@ -7,7 +7,6 @@ import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerConversionHandler;
 import com.nobodiiiii.createbiotech.content.capturenet.PoweredCaptureNetConversion;
 import com.nobodiiiii.createbiotech.content.shulkerpackager.ShulkerPackagerConversionHandler;
-import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.kinetics.deployer.ManualApplicationRecipe;
 import com.simibubi.create.foundation.utility.BlockHelper;
 
@@ -24,9 +23,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
-import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.item.crafting.RecipeHolder;
-import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -41,7 +37,6 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.items.wrapper.RecipeWrapper;
 
 @EventBusSubscriber(modid = CreateBiotech.MOD_ID)
 public class ManualItemApplicationOrientationHandler {
@@ -73,12 +68,13 @@ public class ManualItemApplicationOrientationHandler {
 
 		// Some placed blocks, such as burners, use their state to distinguish empty and filled item variants.
 		ItemStack processedItem = blockState.getCloneItemStack(event.getHitVec(), level, pos, player);
-		Optional<RecipeHolder<ManualApplicationRecipe>> foundRecipe =
-			findCreateBiotechManualApplicationRecipe(level, blockState, processedItem, heldItem);
+		Optional<ManualApplicationRecipe> foundRecipe = RecipeBackedItemApplication.findMatching(level,
+			id -> CreateBiotech.MOD_ID.equals(id.getNamespace()) && !CUSTOM_CONVERSIONS.contains(id),
+			blockState, processedItem, heldItem);
 		if (foundRecipe.isEmpty())
 			return;
 
-		ManualApplicationRecipe recipe = foundRecipe.get().value();
+		ManualApplicationRecipe recipe = foundRecipe.get();
 		BlockState transformedBlock = transformBlock(recipe, blockState, player, event.getHand(), event.getHitVec(),
 			level.random);
 		if (transformedBlock.isAir() || !RecipeBackedItemApplication.claimInteraction(event))
@@ -93,28 +89,6 @@ public class ManualItemApplicationOrientationHandler {
 		boolean converted = applyRecipeInWorld(level, pos, blockState, transformedBlock, recipe, player, event.getHand(),
 			heldItem);
 		event.setCancellationResult(converted ? InteractionResult.SUCCESS : InteractionResult.FAIL);
-	}
-
-	private static Optional<RecipeHolder<ManualApplicationRecipe>> findCreateBiotechManualApplicationRecipe(Level level,
-		BlockState blockState, ItemStack processedItem, ItemStack heldItem) {
-		RecipeType<Recipe<RecipeWrapper>> type = AllRecipeTypes.ITEM_APPLICATION.getType();
-		return level.getRecipeManager()
-			.getAllRecipesFor(type)
-			.stream()
-			.filter(recipe -> CreateBiotech.MOD_ID.equals(recipe.id()
-				.getNamespace()))
-			.filter(recipe -> !CUSTOM_CONVERSIONS.contains(recipe.id()))
-			.map(recipe -> recipe.value() instanceof ManualApplicationRecipe manualRecipe
-				? Optional.of(new RecipeHolder<>(recipe.id(), manualRecipe))
-				: Optional.<RecipeHolder<ManualApplicationRecipe>>empty())
-			.flatMap(Optional::stream)
-			.filter(recipe -> recipe.value().testBlock(blockState) || recipe.value()
-				.getProcessedItem()
-				.test(processedItem))
-			.filter(recipe -> recipe.value()
-				.getRequiredHeldItem()
-				.test(heldItem))
-			.findFirst();
 	}
 
 	private static BlockState transformBlock(ManualApplicationRecipe recipe, BlockState sourceState, Player player,

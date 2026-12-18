@@ -80,8 +80,7 @@ final class ComputerVillagerModel {
 		}
 		boolean hideTypeHead = profession != null && type != null && (profession.hat == Hat.FULL
 			|| profession.hat == Hat.PARTIAL && type.hat == Hat.FULL);
-		return VillagerMesh.bake(body, arms, new Skin(stack, hideTypeHead ? type : null),
-			key.facing(), appearance.baby());
+		return VillagerMesh.bake(body, arms, new Skin(stack, hideTypeHead ? type : null), key.facing());
 	}
 
 	private static Hat hat(ResourceManager resources, ResourceLocation id) {

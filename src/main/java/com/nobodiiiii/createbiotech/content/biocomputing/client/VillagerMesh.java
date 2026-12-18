@@ -21,9 +21,11 @@ record VillagerMesh(List<BakedQuad> lower, List<BakedQuad> upper) {
 	private static final double SCALE = 0.9 * 0.9375;
 	private static final double BASE = 4;
 	private static final double HOOD = 23;
+	// The nose starts 3 model pixels above the head pivot.
+	private static final double PIVOT_Y = HOOD - 3 * SCALE;
 
-	static VillagerMesh bake(List<BakedQuad> body, List<BakedQuad> arms, Skin skin, Direction facing, boolean baby) {
-		Builder builder = new Builder(skin, facing, baby);
+	static VillagerMesh bake(List<BakedQuad> body, List<BakedQuad> arms, Skin skin, Direction facing) {
+		Builder builder = new Builder(skin, facing);
 		body.forEach(quad -> builder.addFace(quad, false));
 		arms.forEach(quad -> builder.addFace(quad, true));
 		return new VillagerMesh(List.copyOf(builder.lower), List.copyOf(builder.upper));
@@ -34,15 +36,10 @@ record VillagerMesh(List<BakedQuad> lower, List<BakedQuad> upper) {
 		private final List<BakedQuad> upper = new ArrayList<>();
 		private final Skin skin;
 		private final Direction facing;
-		private final double scale;
-		private final double pivotY;
 
-		Builder(Skin skin, Direction facing, boolean baby) {
+		Builder(Skin skin, Direction facing) {
 			this.skin = skin;
 			this.facing = facing;
-			scale = baby ? SCALE / 2 : SCALE;
-			// The nose starts 3 model pixels above the head pivot. Keep vanilla's foot offset for babies.
-			pivotY = HOOD - 3 * SCALE - (SCALE - scale) * 1.501 * 16;
 		}
 
 		private Vec3 position(int[] data, int index, boolean arm) {
@@ -55,7 +52,7 @@ record VillagerMesh(List<BakedQuad> lower, List<BakedQuad> upper) {
 				case WEST -> new Vec3(point.z, point.y, -point.x);
 				default -> point;
 			};
-			return oriented.scale(scale).add(8, pivotY, 8);
+			return oriented.scale(SCALE).add(8, PIVOT_Y, 8);
 		}
 
 		private void addFace(BakedQuad quad, boolean arm) {

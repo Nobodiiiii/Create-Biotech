@@ -102,6 +102,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 	private List<OutputLine> lastOutputLines = List.of();
 	private boolean showingOutputError;
 	private boolean pendingAutoStart;
+	private boolean pendingVillagerMigrationSave;
 	private boolean redstonePowered;
 	private boolean checkRedstoneOnLoad;
 	private boolean displayDirty;
@@ -265,10 +266,25 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 			villagerLibraries.label(catalog)), true);
 	}
 
-	private void setVillager(@Nullable CompoundTag data) {
+	static boolean isBabyVillager(@Nullable CompoundTag villager) {
+		return villager != null && villager.getInt("Age") < 0;
+	}
+
+	private static boolean promoteBabyVillager(@Nullable CompoundTag villager) {
+		if (!isBabyVillager(villager))
+			return false;
+		villager.putInt("Age", 0);
+		if (villager.getInt("ForcedAge") < 0)
+			villager.putInt("ForcedAge", 0);
+		return true;
+	}
+
+	private boolean setVillager(@Nullable CompoundTag data) {
 		villager = data == null ? null : data.copy();
+		boolean migrated = promoteBabyVillager(villager);
 		profession = villager == null ? "" : villager.getCompound(KEY_VILLAGER_DATA).getString("profession");
 		villagerLibraries = catalog.forProfession(profession);
+		return migrated;
 	}
 
 	public static ItemStack createItemWithProfession(VillagerProfession profession) {
@@ -541,6 +557,10 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 		super.onLoad();
 		if (level instanceof ServerLevel serverLevel) {
 			checkRedstoneOnLoad = true;
+			if (pendingVillagerMigrationSave) {
+				pendingVillagerMigrationSave = false;
+				notifyUpdate();
+			}
 			invalidateNetwork();
 			if (mergeEnabled)
 				ComputerNetwork.invalidateAround(serverLevel, worldPosition);
@@ -767,7 +787,6 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 			appearance.putString("type", data.getString("type"));
 			appearance.putString("profession", data.getString("profession"));
 			appearance.putInt("level", data.getInt("level"));
-			appearance.putBoolean("baby", villager.getInt("Age") < 0);
 			tag.put(KEY_VILLAGER_APPEARANCE, appearance);
 		}
 		return tag;
@@ -784,8 +803,7 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 		showingOutputError = tag.getBoolean(KEY_OUTPUT_ERROR);
 		wirelessLights = tag.getByte(KEY_WIRELESS_LIGHTS);
 		CompoundTag appearance = tag.getCompound(KEY_VILLAGER_APPEARANCE);
-		VillagerAppearance next = appearance.isEmpty() ? null
-			: VillagerAppearance.read(appearance, appearance.getBoolean("baby"));
+		VillagerAppearance next = appearance.isEmpty() ? null : VillagerAppearance.read(appearance);
 		boolean appearanceChanged = !Objects.equals(villagerAppearance, next);
 		if (!appearanceChanged && previousLight == leverLight())
 			return;
@@ -897,28 +915,34 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 		logistics.load(tag.getCompound(KEY_LOGISTICS), stockNames::hasName);
 		wirelessNames.retainBound(wireless::isBound);
 		stockNames.retainBound(logistics::isBound);
-		setVillager(tag.contains(KEY_VILLAGER, Tag.TAG_COMPOUND) ? tag.getCompound(KEY_VILLAGER) : null);
+		boolean villagerMigrated = setVillager(tag.contains(KEY_VILLAGER, Tag.TAG_COMPOUND)
+			? tag.getCompound(KEY_VILLAGER) : null);
+		if (villagerMigrated) {
+			if (level instanceof ServerLevel)
+				notifyUpdate();
+			else
+				pendingVillagerMigrationSave = true;
+		}
 
 		displayDirty = true;
 	}
 
 	/** Immutable model data. Ignore clothing and badge variants that vanilla never displays. */
-	public record VillagerAppearance(ResourceLocation type, @Nullable ResourceLocation profession, int level, boolean baby) {
+	public record VillagerAppearance(ResourceLocation type, @Nullable ResourceLocation profession, int level) {
 		public static VillagerAppearance fromItemTag(CompoundTag tag) {
-			CompoundTag villager = tag.getCompound(KEY_VILLAGER);
-			return read(villager.getCompound(KEY_VILLAGER_DATA), villager.getInt("Age") < 0);
+			return read(tag.getCompound(KEY_VILLAGER).getCompound(KEY_VILLAGER_DATA));
 		}
 
-		private static VillagerAppearance read(CompoundTag tag, boolean baby) {
+		private static VillagerAppearance read(CompoundTag tag) {
 			VillagerData data = VillagerData.CODEC.parse(NbtOps.INSTANCE, tag).result().orElse(null);
 			if (data == null)
-				return new VillagerAppearance(ResourceLocation.withDefaultNamespace("plains"), null, 0, baby);
+				return new VillagerAppearance(ResourceLocation.withDefaultNamespace("plains"), null, 0);
 			VillagerProfession job = data.getProfession();
-			ResourceLocation profession = baby || job == VillagerProfession.NONE ? null
+			ResourceLocation profession = job == VillagerProfession.NONE ? null
 				: BuiltInRegistries.VILLAGER_PROFESSION.getKey(job);
 			int level = profession == null || job == VillagerProfession.NITWIT ? 0
 				: Math.min(data.getLevel(), VillagerData.MAX_VILLAGER_LEVEL);
-			return new VillagerAppearance(BuiltInRegistries.VILLAGER_TYPE.getKey(data.getType()), profession, level, baby);
+			return new VillagerAppearance(BuiltInRegistries.VILLAGER_TYPE.getKey(data.getType()), profession, level);
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package com.nobodiiiii.createbiotech.content.itemapplication;
 
 import java.util.Optional;
+import java.util.function.Predicate;
 
 import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
 import com.nobodiiiii.createbiotech.content.capturenet.CapturedEntityNetIngredient;
@@ -15,6 +16,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
@@ -41,17 +43,23 @@ public final class RecipeBackedItemApplication {
 
 	public static Optional<ManualApplicationRecipe> find(Level level, ResourceLocation recipeId,
 		BlockState processedState, ItemStack processedItem, ItemStack heldItem) {
+		return findMatching(level, recipeId::equals, processedState, processedItem, heldItem);
+	}
+
+	static Optional<ManualApplicationRecipe> findMatching(Level level, Predicate<ResourceLocation> recipeFilter,
+		BlockState processedState, ItemStack processedItem, ItemStack heldItem) {
 		RecipeType<Recipe<RecipeWrapper>> type = AllRecipeTypes.ITEM_APPLICATION.getType();
-		return level.getRecipeManager()
-			.getAllRecipesFor(type)
-			.stream()
-			.filter(holder -> recipeId.equals(holder.id()))
-			.map(holder -> holder.value())
-			.filter(ManualApplicationRecipe.class::isInstance)
-			.map(ManualApplicationRecipe.class::cast)
-			.filter(recipe -> recipe.testBlock(processedState) || recipe.getProcessedItem().test(processedItem))
-			.filter(recipe -> recipe.getRequiredHeldItem().test(heldItem))
-			.findFirst();
+		// Match Create's block item directly. Mixed Casing's testBlock hook needs Create's own click event.
+		ItemStack blockItem = new ItemStack(processedState.getBlock().asItem());
+		for (var holder : level.getRecipeManager().getAllRecipesFor(type)) {
+			if (!recipeFilter.test(holder.id()) || !(holder.value() instanceof ManualApplicationRecipe recipe))
+				continue;
+
+			Ingredient input = recipe.getProcessedItem();
+			if ((input.test(blockItem) || input.test(processedItem)) && recipe.getRequiredHeldItem().test(heldItem))
+				return Optional.of(recipe);
+		}
+		return Optional.empty();
 	}
 
 	public static Optional<Block> resultBlock(ManualApplicationRecipe recipe) {

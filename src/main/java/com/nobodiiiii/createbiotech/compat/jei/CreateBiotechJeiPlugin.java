@@ -58,6 +58,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.Level;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.FluidType;
 
@@ -163,7 +164,10 @@ public class CreateBiotechJeiPlugin implements IModPlugin {
 
 	@Override
 	public void registerCategories(IRecipeCategoryRegistration registration) {
-		registration.addRecipeCategories(new BionicTraitJeiCategory(registration.getJeiHelpers().getGuiHelper()));
+		var gui = registration.getJeiHelpers().getGuiHelper();
+		// Keep using EMI's JEI bridge for all categories, including the searchable trait entries.
+		registration.addRecipeCategories(ModList.get().isLoaded("emi")
+			? new BionicTraitJemiCategory(gui) : new BionicTraitJeiCategory(gui));
 		registration.addRecipeCategories(new SlimeTransformationJeiCategory());
 		registration.addRecipeCategories(new BiologicalItemApplicationJeiCategory());
 		registration.addRecipeCategories(new CreeperBlastChamberHighPressureJeiCategory());

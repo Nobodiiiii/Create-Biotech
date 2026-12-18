@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.2.1.1
+
+### 中文
+
+- 能工智人不再接受幼年村民，尝试装入时会提示「禁止雇佣童工！」；已有方块中的幼年村民在加载时自动转为成年，对应物品也按成年渲染。
+- 修复安装 EMI 时仿生特性页面显示缺失、翻页异常和查询问题。
+- 修复手动物品应用配方与 Mixed Casing 等模组的兼容性问题。
+- 修复青蛙胃菇菌柄在光照更新或区块边界处可能引发的卡死与判定异常。
+
+### English
+
+- Intelligent Artificers no longer accept baby villagers ("No child labor!"); existing baby villagers in placed Artificers convert to adults on load, and existing items render as adults.
+- Fixed missing content, broken pagination, and lookup issues on Bionic Trait pages when using EMI.
+- Fixed manual item-application compatibility with mods such as Mixed Casing.
+- Fixed Frog Stomach Fungus Stems potentially stalling during lighting updates or misreading neighbors across chunk edges.
+
+---
+
 ## 2.2.1
 
 ### 中文

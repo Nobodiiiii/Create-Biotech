@@ -9,9 +9,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Direction.Axis;
 import net.minecraft.core.Direction.AxisDirection;
+import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
@@ -20,6 +23,7 @@ import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.chunk.LightChunk;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 public class FrogStomachFungusStemBlock extends RotatedPillarBlock implements IWrenchable {
@@ -121,11 +125,25 @@ public class FrogStomachFungusStemBlock extends RotatedPillarBlock implements IW
 			if (sideAxis == axis)
 				continue;
 			BlockPos neighbor = pos.relative(side);
-			if (level instanceof Level world && !world.isLoaded(neighbor))
-				continue;
-			if (hasOpenEnd(level.getBlockState(neighbor), side.getOpposite()))
+			if (hasOpenEnd(neighborState(level, pos, neighbor), side.getOpposite()))
 				sides |= FrogStemDuctShape.sideBit(side);
 		}
 		return sides;
+	}
+
+	@Nullable
+	private static BlockState neighborState(BlockGetter level, BlockPos pos, BlockPos neighbor) {
+		if (level instanceof ServerLevel server) {
+			// Occlusion runs on the light thread. Level.getBlockState can wait for the server even for loaded chunks.
+			LightChunk chunk = server.getChunkSource().getChunkForLighting(
+				SectionPos.blockToSectionCoord(neighbor.getX()), SectionPos.blockToSectionCoord(neighbor.getZ()));
+			return chunk == null ? null : chunk.getBlockState(neighbor);
+		}
+		// A single chunk masks X/Z to local coordinates, wrapping edge neighbors to its opposite side.
+		if (level instanceof LightChunk && ChunkPos.asLong(pos) != ChunkPos.asLong(neighbor))
+			return null;
+		if (level instanceof Level world && !world.isLoaded(neighbor))
+			return null;
+		return level.getBlockState(neighbor);
 	}
 }

@@ -29,19 +29,19 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.EntityType;
 
 /** Trait icon and name beside right-aligned info icons, followed by the effect and donor grid. */
-public final class BionicTraitJeiCategory extends AbstractRecipeCategory<BionicTrait> {
+public class BionicTraitJeiCategory extends AbstractRecipeCategory<BionicTrait> {
 	public static final RecipeType<BionicTrait> TYPE =
 		RecipeType.create(CreateBiotech.MOD_ID, "bionic_traits", BionicTrait.class);
-	private static final int WIDTH = 170;
-	private static final int HEIGHT = 125;
-	private static final int SLOT_SIZE = 18;
-	private static final int NAME_X = SLOT_SIZE + 4;
-	private static final int TEXT_Y = 22;
-	private static final int DONORS_Y = HEIGHT - BionicTraitDonorWidget.HEIGHT;
-	private static final int TEXT_HEIGHT = DONORS_Y - TEXT_Y - 6;
+	static final int WIDTH = 170;
+	static final int HEIGHT = 125;
+	static final int SLOT_SIZE = 18;
+	static final int NAME_X = SLOT_SIZE + 4;
+	static final int TEXT_Y = 22;
+	static final int DONORS_Y = HEIGHT - BionicTraitDonorWidget.HEIGHT;
+	static final int TEXT_HEIGHT = DONORS_Y - TEXT_Y - 6;
 	/** Matches the line spacing used by JEI's text and scroll-box widgets. */
-	private static final int LINE_SPACING = 2;
-	private final IDrawable slotBackground;
+	static final int LINE_SPACING = 2;
+	final IDrawable slotBackground;
 	private final @Nullable List<EntityType<?>> previewDonors;
 
 	public BionicTraitJeiCategory(IGuiHelper guiHelper) {
@@ -58,19 +58,23 @@ public final class BionicTraitJeiCategory extends AbstractRecipeCategory<BionicT
 
 	@Override
 	public void setRecipe(IRecipeLayoutBuilder builder, BionicTrait trait, IFocusGroup focuses) {
-		builder.addInputSlot(1, 1)
-			.setStandardSlotBackground()
-			.addIngredient(BionicTraitJeiIngredient.TYPE, trait);
-		// Both recipe and use lookups on the virtual entry lead to its information page.
-		builder.addInvisibleIngredients(RecipeIngredientRole.OUTPUT)
-			.addIngredient(BionicTraitJeiIngredient.TYPE, trait);
-		builder.addInvisibleIngredients(RecipeIngredientRole.INPUT)
-			.addItemStack(new ItemStack(CBItems.SURGICAL_TABLE.get()));
+		addLookupSlots(builder, trait, RecipeIngredientRole.INPUT);
 		// The donor widget fills these display-only slots from its selected result list.
 		if (!showDonors())
 			return;
 		for (int slot = 0; slot < BionicTraitDonorWidget.PAGE_SIZE; slot++)
 			builder.addSlot(RecipeIngredientRole.RENDER_ONLY).setStandardSlotBackground();
+	}
+
+	static void addLookupSlots(IRecipeLayoutBuilder builder, BionicTrait trait, RecipeIngredientRole usageRole) {
+		builder.addSlot(usageRole).setPosition(1, 1)
+			.setStandardSlotBackground()
+			.addIngredient(BionicTraitJeiIngredient.TYPE, trait);
+		// Both recipe and use lookups on the virtual entry lead to its information page.
+		builder.addInvisibleIngredients(RecipeIngredientRole.OUTPUT)
+			.addIngredient(BionicTraitJeiIngredient.TYPE, trait);
+		builder.addInvisibleIngredients(usageRole)
+			.addItemStack(new ItemStack(CBItems.SURGICAL_TABLE.get()));
 	}
 
 	@Override
@@ -103,7 +107,7 @@ public final class BionicTraitJeiCategory extends AbstractRecipeCategory<BionicT
 		return BionicTraitJeiIngredient.id(trait);
 	}
 
-	private boolean showDonors() {
+	final boolean showDonors() {
 		return previewDonors != null || CBConfigs.CLIENT.showBionicTraitDonorsInJei.get();
 	}
 

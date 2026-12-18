@@ -10,6 +10,7 @@ import com.nobodiiiii.createbiotech.registry.CBItems;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -64,10 +65,17 @@ public final class ComputerConversionHandler {
 				computer.showInteractionMessage(player, "villager_occupied");
 			return;
 		}
+		CompoundTag villager = CapturedEntityBoxHelper.getCapturedEntityData(held, EntityType.VILLAGER);
+		if (villager == null)
+			return;
+		if (ComputerBlockEntity.isBabyVillager(villager)) {
+			if (!level.isClientSide) {
+				player.displayClientMessage(Component.translatable("create_biotech.biocomputing.baby_villager"), true);
+				level.playSound(null, anchor, SoundEvents.VILLAGER_NO, SoundSource.PLAYERS, 0.8f, 1.45f);
+			}
+			return;
+		}
 		if (!level.isClientSide) {
-			CompoundTag villager = CapturedEntityBoxHelper.getCapturedEntityData(held, EntityType.VILLAGER);
-			if (villager == null)
-				return;
 			// Keep the same facing and defer neighbour notifications until the machine is complete.
 			BlockState filled = CBBlocks.COMPUTER.get().withPropertiesOf(lower);
 			int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
