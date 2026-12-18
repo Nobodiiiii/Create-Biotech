@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.content.biocomputing;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -32,6 +33,8 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.TimeUni
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.ReloadableServerResources;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.GsonHelper;
@@ -39,16 +42,19 @@ import net.minecraft.util.profiling.ProfilerFiller;
 
 /** Parse and link all three directories together. A bad resource never publishes a partial catalog. */
 public final class ComputerCatalogLoader extends SimplePreparableReloadListener<ComputerCatalog> {
-	public static final ComputerCatalogLoader INSTANCE = new ComputerCatalogLoader();
 	static final int MAX_LIBRARIES = 256;
 	static final int MAX_PAYLOAD = 256 * 1024;
 
-	private final AtomicLong revisions = new AtomicLong();
-	// A later listener can still reject a reload after apply(). Keep candidates scoped to
-	// their resource manager until the server actually adopts that set of resources.
-	private final Map<ResourceManager, ComputerCatalog> pending = new WeakHashMap<>();
+	private static final AtomicLong REVISIONS = new AtomicLong();
+	// World creation replaces the ResourceManager but keeps the same ReloadableServerResources.
+	// Only publish a candidate once the server has adopted that reload, since later listeners can fail.
+	private static final Map<ReloadableServerResources, ComputerCatalog> PENDING =
+		Collections.synchronizedMap(new WeakHashMap<>());
+	private final ReloadableServerResources serverResources;
 
-	private ComputerCatalogLoader() {}
+	public ComputerCatalogLoader(ReloadableServerResources serverResources) {
+		this.serverResources = serverResources;
+	}
 
 	@Override
 	protected ComputerCatalog prepare(ResourceManager manager, ProfilerFiller profiler) {
@@ -67,16 +73,16 @@ public final class ComputerCatalogLoader extends SimplePreparableReloadListener<
 			}
 			root.add(directory, resources);
 		}
-		return compile(root, revisions.incrementAndGet());
+		return compile(root, REVISIONS.incrementAndGet());
 	}
 
 	@Override
-	protected synchronized void apply(ComputerCatalog catalog, ResourceManager manager, ProfilerFiller profiler) {
-		pending.put(manager, catalog);
+	protected void apply(ComputerCatalog catalog, ResourceManager manager, ProfilerFiller profiler) {
+		PENDING.put(serverResources, catalog);
 	}
 
-	synchronized void activate(ResourceManager manager) {
-		var catalog = pending.remove(manager);
+	static void activate(MinecraftServer server) {
+		var catalog = PENDING.remove(server.getServerResources().managers());
 		if (catalog != null)
 			ComputerCatalog.publishServer(catalog);
 	}

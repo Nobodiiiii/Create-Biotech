@@ -105,7 +105,7 @@ public class CreateBiotech {
 
 	private static void registerReloadListeners(AddReloadListenerEvent event) {
 		event.addListener(BionicStatReloadListener.INSTANCE);
-		event.addListener(ComputerCatalogLoader.INSTANCE);
+		event.addListener(new ComputerCatalogLoader(event.getServerResources()));
 		event.addListener(BionicHeadDataReloadListeners.DISPOSITIONS);
 		event.addListener(BionicHeadDataReloadListeners.INTELLIGENCE);
 		event.addListener(BionicTraitDataLoader.INSTANCE);

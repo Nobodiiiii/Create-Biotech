@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.1
+
+### 中文
+
+- 修复首次进入新建的单人世界时，能工智人和创造能工智人的编辑器中没有可拖动积木的问题。现在无需重新进入世界或执行 `/reload` 即可开始编程。
+- 更新会保留已有程序。如果在 2.2.0 中放置的机器仍是空白程序，可以从左侧积木栏拖入「当程序启动时」开始编程。
+
+### English
+
+- Fixed an empty block palette in both the Intelligent Artificer and the Creative Intelligent Artificer when first entering a new singleplayer world. Blocks are now available immediately, without reopening the world or running `/reload`.
+- Existing programs are preserved. If an Artificer placed in 2.2.0 still has a blank program, drag **When run** from the block palette into the workspace to get started.
+
+---
+
 ## 2.2.0
 
 ### 中文

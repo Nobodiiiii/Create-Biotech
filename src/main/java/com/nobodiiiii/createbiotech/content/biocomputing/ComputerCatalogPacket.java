@@ -29,12 +29,12 @@ public record ComputerCatalogPacket(long revision, String json) {
 
 	@SubscribeEvent
 	public static void start(ServerAboutToStartEvent event) {
-		ComputerCatalogLoader.INSTANCE.activate(event.getServer().getResourceManager());
+		ComputerCatalogLoader.activate(event.getServer());
 	}
 
 	@SubscribeEvent
 	public static void sync(OnDatapackSyncEvent event) {
-		ComputerCatalogLoader.INSTANCE.activate(event.getPlayerList().getServer().getResourceManager());
+		ComputerCatalogLoader.activate(event.getPlayerList().getServer());
 		var catalog = ComputerCatalog.server();
 		if (catalog != ComputerCatalog.EMPTY) {
 			var packet = new ComputerCatalogPacket(catalog.revision(), catalog.payload);
