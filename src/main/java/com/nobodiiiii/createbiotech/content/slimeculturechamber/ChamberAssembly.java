@@ -31,11 +31,11 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 final class ChamberAssembly {
 	private static final int FRONT = ANCHOR_PART + WIDTH;
 	private static final int LAYER = WIDTH * WIDTH;
+	private static final int ROOF_START = PART_COUNT - LAYER;
 	private static final int SWAP_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 
 	private ChamberAssembly() {}
 
-	// The part number already identifies the core, casing and hollow positions. Only panes vary.
 	// Keep the source on each part so mining still resolves its loot after the controller is gone.
 	enum Source implements StringRepresentable {
 		PLACED, BUILT, FRAMED, WET_GLASS, WET_FRAMED;
@@ -101,7 +101,7 @@ final class ChamberAssembly {
 	private static Block fixedMaterial(int part) {
 		if (part == FRONT)
 			return CBBlocks.LARGE_CULTURE_CHAMBER.get();
-		if (part < LAYER || part >= PART_COUNT - LAYER)
+		if (part < LAYER || part == ROOF_START + ANCHOR_PART)
 			return CBBlocks.BIOTECH_CASING.get();
 		return part % LAYER == ANCHOR_PART ? Blocks.AIR : null;
 	}
