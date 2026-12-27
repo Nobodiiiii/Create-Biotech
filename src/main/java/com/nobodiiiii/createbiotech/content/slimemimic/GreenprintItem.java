@@ -82,7 +82,7 @@ public class GreenprintItem extends Item {
 	@Override
 	public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext context) {
 		Player player = context.getPlayer();
-		if (isCultivator(context))
+		if (blocksDirectRelease(context))
 			return InteractionResult.PASS;
 		// Clear before chests and other interactive blocks can consume the click.
 		return player != null && player.isShiftKeyDown()
@@ -91,10 +91,15 @@ public class GreenprintItem extends Item {
 
 	@Override
 	public InteractionResult useOn(UseOnContext context) {
-		if (isCultivator(context))
-			return InteractionResult.FAIL;
 		ItemStack stack = context.getItemInHand();
 		Player player = context.getPlayer();
+		// Only the chamber accepts a greenprint. Don't release a copy on top of a dish.
+		if (blocksDirectRelease(context)) {
+			if (player != null && !context.getLevel().isClientSide && isBound(stack)
+				&& context.getLevel().getBlockState(context.getClickedPos()).getBlock() instanceof PetriDishBlock)
+				player.displayClientMessage(Component.translatable("message.create_biotech.greenprint.cultivate"), true);
+			return InteractionResult.FAIL;
+		}
 		if (player != null && player.isShiftKeyDown())
 			return clearBinding(stack, player);
 		CompoundTag recorded = recordedEntity(stack);
@@ -139,7 +144,7 @@ public class GreenprintItem extends Item {
 		return InteractionResult.CONSUME;
 	}
 
-	private static boolean isCultivator(UseOnContext context) {
+	private static boolean blocksDirectRelease(UseOnContext context) {
 		var block = context.getLevel().getBlockState(context.getClickedPos()).getBlock();
 		return block instanceof SlimeCultureChamberBlock || block instanceof PetriDishBlock;
 	}
@@ -170,17 +175,12 @@ public class GreenprintItem extends Item {
 		return recordedEntity(stack) != null;
 	}
 
-	public static boolean isOrdinaryBinding(ItemStack stack) {
-		CompoundTag recorded = recordedEntity(stack);
-		return recorded != null && isOrdinary(recorded);
-	}
-
 	private static boolean isOrdinary(CompoundTag recorded) {
 		return !recorded.getBoolean(SlimeMimicHandler.SLIME_MIMIC_TAG)
 			&& !recorded.contains("SurgicalAssembly", Tag.TAG_COMPOUND);
 	}
 
-	/** Recording is unrestricted. Both machines respect the server's mimic list for new specimens. */
+	/** The chamber checks the server's mimic list for new specimens. */
 	public static boolean canCultivate(ItemStack stack) {
 		return cultivableEntity(stack) != null;
 	}

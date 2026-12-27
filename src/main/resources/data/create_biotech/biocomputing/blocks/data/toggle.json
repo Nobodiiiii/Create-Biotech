@@ -1,5 +1,5 @@
 {
-  "category": "create_biotech:data",
+  "category": "create_biotech:custom",
   "library": "create_biotech:signal",
   "order": 50,
   "color": "#829669",

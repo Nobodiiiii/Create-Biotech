@@ -44,6 +44,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.E
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.ProgramState;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket.ProgramUpdate;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramPacket;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Problem;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Snapshot;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Status;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.DragBounds;
@@ -537,14 +538,18 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			for (var block : section.blocks()) {
 				var mode = paletteModes.getOrDefault(block.id(), block);
 				y = addPaletteRow(rows, paletteEntry(Tile.create(mode), y));
-				if (category.id().equals(CUSTOM_CATEGORY)) {
-					List<Tile> shortcuts = draft.namedTiles(mode);
-					if (!shortcuts.isEmpty()) {
-						y = addPaletteRow(rows, new PaletteHeading(y, font.lineHeight + 4, text("defined." + mode.op().key())));
-						for (Tile shortcut : shortcuts)
-							y = addPaletteRow(rows, paletteEntry(shortcut, y));
-					}
-				}
+			}
+			if (!category.id().equals(CUSTOM_CATEGORY))
+				continue;
+			// Keep the full set of variable controls together above the named shortcuts.
+			for (var block : section.blocks()) {
+				var mode = paletteModes.getOrDefault(block.id(), block);
+				List<Tile> shortcuts = draft.namedTiles(mode);
+				if (shortcuts.isEmpty())
+					continue;
+				y = addPaletteRow(rows, new PaletteHeading(y, font.lineHeight + 4, text("defined." + mode.op().key())));
+				for (Tile shortcut : shortcuts)
+					y = addPaletteRow(rows, paletteEntry(shortcut, y));
 			}
 		}
 		paletteRows = List.copyOf(rows);
@@ -647,6 +652,10 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			return;
 		}
 		ComputerProgram program = draft.snapshot();
+		if (action == Action.RUN && draft.placementIssues().firstBlock() >= 0) {
+			locateProblemBlock();
+			return;
+		}
 		if (action == Action.RUN && program.hasEmptyInputs()) {
 			flashStatus(text("fill_inputs"), 0xffffd17a);
 			return;
@@ -863,6 +872,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				case LIBRARY_LOCKED -> libraryRequired(unavailableBlock());
 				case STOCK_LINK_REQUIRED -> text("stock_link_required");
 				case INCOMPLETE -> text("fill_inputs");
+				case INVALID_PLACEMENT -> placementMessage(draft.blockAt(draft.placementIssues().firstBlock()));
 				default -> text("edit_rejected");
 			};
 			if (action == Action.SAVE) {
@@ -954,7 +964,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		boolean canSubmit = drag == null && pendingAction == null && !hasConflict() && !draft.overLimit()
 			&& catalog.revision() == menu.programState().catalogRevision();
 		boolean running = menu.snapshot().status() == Status.RUNNING;
-		run.active = canSubmit && unavailableBlock() == null;
+		run.active = canSubmit && unavailableBlock() == null && draft.placementIssues().firstBlock() < 0;
 		run.selected = running;
 		save.active = canSubmit && lockedBlock() == null;
 		if (showPanelStyles) {
@@ -1167,6 +1177,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			layout.highlightItemTargets(AllBlocks.STOCK_LINK.isIn(inventoryPick.stack()));
 		if (drag != null && drag.target != null)
 			layout.highlightInput(drag.target);
+		layout.highlightPlacementIssues(draft.placementIssues().problems().keySet());
 		layout.render(graphics, visible);
 		graphics.pose().popPose();
 		graphics.disableScissor();
@@ -1189,7 +1200,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				Placed placed = layout.blockAt(x, y);
 				RowControl control = layout.rowControlAt(placed, x, y);
 				Drop empty = layout.emptyAt(placed, x, y);
-				if (layout.modeAt(placed, x, y) != null) {
+				if (placed != null && placed.element() instanceof Tile tile && draft.placementIssues().problems().containsKey(tile)) {
+					setTooltipForNextRenderPass(placementMessage(tile));
+				} else if (layout.modeAt(placed, x, y) != null) {
 					setTooltipForNextRenderPass(text("mode_help"));
 				} else if (control != null && control.tile().op().hasParameters()) {
 					setTooltipForNextRenderPass(text(control.row() < 0 ? "add_parameter" : "remove_parameter"));
@@ -1235,7 +1248,15 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			.append("\n").append(text(hintKey).withStyle(ChatFormatting.GRAY));
 	}
 
+	private Component placementMessage(@Nullable Tile tile) {
+		Problem problem = tile == null ? null : draft.placementIssues().problems().get(tile);
+		return problem == null ? text("terminal.status.invalid_placement")
+			: Component.translatable("create_biotech.biocomputing." + problem.messageKey());
+	}
+
 	private int currentProblemBlockIndex() {
+		if (draft.placementIssues().firstBlock() >= 0)
+			return draft.placementIssues().firstBlock();
 		if (unavailableBlock() != null)
 			return unavailableIndex;
 		return draftMatchesExecution() ? menu.snapshot().problemBlockIndex() : -1;
@@ -1273,6 +1294,11 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			statusShort = statusFull = text("edit_conflict");
 			statusColor = 0xffff8983;
 			banner = new ScratchTerminal.Banner(statusFull, true, false);
+		} else if (draft.placementIssues().firstBlock() >= 0) {
+			statusShort = text("terminal.status.invalid_placement");
+			statusFull = placementMessage(draft.blockAt(problemIndex));
+			statusColor = 0xffff8983;
+			banner = new ScratchTerminal.Banner(statusFull, true, canLocate);
 		} else if (statusFlash != null) {
 			statusShort = statusFull = statusFlash;
 			statusColor = statusFlashColor;
@@ -1288,7 +1314,11 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			statusFull = libraryRequired(unavailableBlock());
 			statusColor = 0xffff8983;
 			banner = new ScratchTerminal.Banner(statusFull, true, canLocate);
-		} else if (snapshot.diagnostic() != null) {
+		} else if (snapshot.diagnostic() != null && (draftMatchesExecution() || switch (snapshot.diagnostic().problem()) {
+			case FUNCTION_RECURSION, FUNCTION_COMMAND, RETURN_SCOPE, PARAMETER_SCOPE, LOOP_SCOPE -> false;
+			default -> true;
+		})) {
+			// Don't keep a placement warning from a previous run after the draft has been corrected.
 			Component diag = snapshot.diagnostic().message(programs.capacity());
 			statusShort = text("output_error");
 			statusFull = text("status." + snapshot.status().name().toLowerCase(Locale.ROOT)).append(" · ").append(diag);

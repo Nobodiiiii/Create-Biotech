@@ -10,13 +10,20 @@ The finished creature's attributes, movements, and traits depend on its body par
 
 ## Quick Start
 
-1. Grow a Mimic Creature with a **Petri Dish**; see the Petri Dish's Ponder scene for details.
+1. Insert a Living Mechanism into a **Petri Dish** to scan nearby mobs. Power the dish with redstone to scan nearby players instead. Pump in Liquid Living Slime to grow a Mimic Creature. See the Petri Dish's Ponder scene for a demonstration.
+   - The dish can also scan a fully assembled bionic creature. With default settings, keep that same creature nearby until growth finishes. The new creature starts at full health with the same body and joints. Equipment, inventory contents, and ownership stay with the original.
 2. Capture the Mimic Creature in a Cardboard Box or Capture Net.
 3. Lay out Surgical Tables. Tables that are horizontally adjacent and at the same height join into a single work surface, and a complex body needs a large one.
 4. Hold the box or net containing the Mimic Creature and right-click the surface to turn it into parts. This cannot be undone. A Capture Net becomes empty after successful placement.
 5. Cut, arrange and glue the parts you need, then fit the joints.
 6. Pack the whole body with an empty Cardboard Box, hold `Alt` to inspect its stats, and sneak-right-click to release the result.
 7. A finished "Slime?" can also go back on the Surgical Table for further work.
+
+## Greenprints
+
+- Right-click a mob or another player with a blank Greenprint to record them. Sneak and right-click to clear the recording.
+- Only a **Slime Culture Chamber** can grow a mimic from a Greenprint. Insert the bound Greenprint and an empty Cardboard Box, then pump in Liquid Living Slime. When growth finishes, use a funnel to extract the boxed mimic. You can reuse the Greenprint without keeping the original nearby.
+- If you recorded a mimic or a bionic creature with a valid assembly, you can also right-click open ground to release a copy directly.
 
 ## Controls
 

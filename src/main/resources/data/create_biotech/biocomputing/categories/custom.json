@@ -10,6 +10,13 @@
   "order": 500,
   "sections": [
     {
+      "id": "variables",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.variables"
+      },
+      "order": 10
+    },
+    {
       "id": "functions",
       "name": {
         "translate": "create_biotech.biocomputing.scratch.section.functions"

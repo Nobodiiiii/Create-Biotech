@@ -1,21 +1,22 @@
 package com.nobodiiiii.createbiotech.content.slimeculturechamber;
 
+import com.nobodiiiii.createbiotech.content.petridish.PetriDishBlockEntity;
+
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.Mth;
 
 /** One server-timed growth beat. Both endpoints are amounts already consumed by the body. */
 final class ChamberGrowthPulse {
-	private static final int PERIOD = 10;
-	private static final int SQUASH_END = 3;
-	private static final int EXPAND_END = 6;
-	private static final int SETTLED_AT = 9;
-	private static final int READY_AT = SETTLED_AT + 10;
+	private static final int PERIOD = PetriDishBlockEntity.GROWTH_ANIMATION_DURATION;
+	private static final int SQUASH_END = PERIOD / 4;
+	private static final int EXPAND_END = PERIOD * 5 / 8;
+	private static final int READY_AT = PERIOD + 10;
 
 	private long from;
 	private long to;
 	private int age;
 
-	enum Event { NONE, ADVANCED, STARTED, SETTLED, READY }
+	enum Event { NONE, ADVANCED, STARTED, EXPANDING, SETTLED, READY }
 
 	void reset() {
 		from = to = 0;
@@ -30,8 +31,10 @@ final class ChamberGrowthPulse {
 		if (consumed == 0 || required == 0 || ready(required))
 			return Event.NONE;
 		age++;
+		if (age == SQUASH_END && to > from)
+			return Event.EXPANDING;
 		if (to >= required) {
-			if (age == SETTLED_AT)
+			if (age == PERIOD)
 				return Event.SETTLED;
 			return age == READY_AT ? Event.READY : Event.ADVANCED;
 		}
@@ -65,10 +68,10 @@ final class ChamberGrowthPulse {
 	}
 
 	float swell(float partialTick) {
-		if (from == to || age >= SETTLED_AT)
+		if (from == to || age >= PERIOD)
 			return 0;
 		float t = age + partialTick;
-		return smooth(SQUASH_END, EXPAND_END, t) - smooth(EXPAND_END, SETTLED_AT, t);
+		return smooth(SQUASH_END, EXPAND_END, t) - smooth(EXPAND_END, PERIOD, t);
 	}
 
 	private static float smooth(int start, int end, float tick) {

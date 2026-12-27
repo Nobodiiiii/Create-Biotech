@@ -67,7 +67,7 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 	private static final String RECORDED_HEIGHT_TAG = "RecordedHeight";
 	private static final String RECORDED_MIMIC_PROFILE_TAG = "RecordedMimicProfile";
 	private static final String RECORDED_PLAYER_PROFILE_TAG = "RecordedPlayerProfile";
-	private static final String FROM_GREENPRINT_TAG = "FromGreenprint";
+	private static final String RECORDED_BIONIC_TAG = "RecordedBionic";
 	private static final String ABSORBED_FLUID_TAG = "AbsorbedFluid";
 	private static final String SCAN_COOLDOWN_TAG = "ScanCooldown";
 	private static final String EMERGENCE_IN_PROGRESS_TAG = "EmergenceInProgress";
@@ -115,7 +115,8 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 	MimicProfile recordedMimicProfile;
 	@Nullable
 	GameProfile recordedPlayerProfile;
-	boolean fromGreenprint;
+	@Nullable
+	PetriDishRecording.BionicSample recordedBionic;
 	int absorbedFluid;
 	float recordedMaxHealth;
 	float recordedWidth;
@@ -186,17 +187,6 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 			return InteractionResult.SUCCESS;
 
 		ItemStack heldItem = player.getItemInHand(hand);
-		if (heldItem.is(CBItems.GREENPRINT.get())) {
-			if (!level.isClientSide && !player.isSpectator() && player.mayBuild()) {
-				if (PetriDishRecording.recordGreenprint(this, heldItem)) {
-					player.displayClientMessage(recordedTargetMessage(), true);
-					level.playSound(null, worldPosition, SoundEvents.BOOK_PAGE_TURN, SoundSource.BLOCKS, 0.7f, 1f);
-				} else {
-					player.displayClientMessage(Component.translatable("message.create_biotech.greenprint.invalid_target"), true);
-				}
-			}
-			return InteractionResult.SUCCESS;
-		}
 		if (FluidHelper.tryEmptyItemIntoBE(level, player, hand, heldItem, this))
 			return InteractionResult.SUCCESS;
 		if (FluidHelper.tryFillItemFromBE(level, player, hand, heldItem, this))
@@ -217,7 +207,7 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 			return InteractionResult.SUCCESS;
 		}
 
-		if (heldItem.isEmpty() && (hasBionicMechanism() || fromGreenprint)) {
+		if (heldItem.isEmpty() && hasBionicMechanism()) {
 			if (level.isClientSide)
 				return InteractionResult.SUCCESS;
 			ItemStack extracted = inventory.extractItem(0, 1, false);
@@ -255,6 +245,10 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 	@Nullable
 	public ResourceLocation getRecordedEntityId() {
 		return recordedEntityId;
+	}
+
+	boolean isBionicTarget() {
+		return CBEntityTypes.SLIME_BIONIC.getId().equals(recordedEntityId);
 	}
 
 	public float getRecordedMaxHealth() {
@@ -399,10 +393,11 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 			tag.put(RECORDED_MIMIC_PROFILE_TAG, recordedMimicProfile.save());
 		if (recordedPlayerProfile != null)
 			tag.put(RECORDED_PLAYER_PROFILE_TAG, PlayerMimicEntity.encodePlayerProfile(recordedPlayerProfile));
-		if (fromGreenprint) {
-			tag.putBoolean(FROM_GREENPRINT_TAG, true);
+		// The emergence animation only needs the measured dimensions, even for large assemblies.
+		if (!clientPacket && recordedBionic != null)
+			tag.put(RECORDED_BIONIC_TAG, recordedBionic.save());
+		if (absorbedFluid > 0)
 			tag.putInt(ABSORBED_FLUID_TAG, absorbedFluid);
-		}
 		tag.putFloat(RECORDED_MAX_HEALTH_TAG, recordedMaxHealth);
 		tag.putFloat(RECORDED_WIDTH_TAG, recordedWidth);
 		tag.putFloat(RECORDED_HEIGHT_TAG, recordedHeight);
@@ -419,32 +414,29 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 		fluidTank.readFromNBT(registries, tag.getCompound(TANK_TAG));
 		recordedEntityId =
 			tag.contains(RECORDED_ENTITY_ID_TAG) ? ResourceLocation.parse(tag.getString(RECORDED_ENTITY_ID_TAG)) : null;
-		recordedMimicProfile = tag.contains(RECORDED_MIMIC_PROFILE_TAG, Tag.TAG_COMPOUND)
+		boolean bionicTarget = isBionicTarget();
+		recordedBionic = !clientPacket && bionicTarget
+			? PetriDishRecording.BionicSample.load(tag.getCompound(RECORDED_BIONIC_TAG)) : null;
+		recordedMimicProfile = !bionicTarget && tag.contains(RECORDED_MIMIC_PROFILE_TAG, Tag.TAG_COMPOUND)
 			? MimicProfile.load(tag.getCompound(RECORDED_MIMIC_PROFILE_TAG)) : null;
 		if (recordedMimicProfile != null && !recordedMimicProfile.matches(recordedEntityId))
 			recordedMimicProfile = null;
 		recordedPlayerProfile = tag.contains(RECORDED_PLAYER_PROFILE_TAG, Tag.TAG_COMPOUND)
 			? PlayerMimicEntity.decodePlayerProfile(tag.getCompound(RECORDED_PLAYER_PROFILE_TAG)) : null;
 		boolean recordedPlayerType = Objects.equals(recordedEntityId, CBEntityTypes.PLAYER_MIMIC.getId());
-		boolean invalidRecordedTarget = recordedPlayerType != (recordedPlayerProfile != null);
+		// Old greenprint locks and pre-assembly scans must rescan before consuming the mechanism.
+		boolean invalidRecordedTarget = tag.getBoolean("FromGreenprint")
+			|| recordedPlayerType != (recordedPlayerProfile != null)
+			|| !clientPacket && bionicTarget && recordedBionic == null;
 		recordedMaxHealth = tag.getFloat(RECORDED_MAX_HEALTH_TAG);
 		recordedWidth = tag.getFloat(RECORDED_WIDTH_TAG);
 		recordedHeight = tag.getFloat(RECORDED_HEIGHT_TAG);
 		scanCooldown = tag.getInt(SCAN_COOLDOWN_TAG);
 		emergenceInProgress = tag.getBoolean(EMERGENCE_IN_PROGRESS_TAG);
 		emergenceTicksRemaining = tag.getInt(EMERGENCE_TICKS_REMAINING_TAG);
-		if (invalidRecordedTarget) {
-			recordedEntityId = null;
-			recordedMimicProfile = null;
-			recordedPlayerProfile = null;
-			recordedMaxHealth = 0;
-			recordedWidth = 0;
-			recordedHeight = 0;
-			emergenceInProgress = false;
-			emergenceTicksRemaining = 0;
-		}
-		fromGreenprint = recordedEntityId != null && tag.getBoolean(FROM_GREENPRINT_TAG);
-		absorbedFluid = fromGreenprint ? Mth.clamp(tag.getInt(ABSORBED_FLUID_TAG), 0, getRequiredFluidAmount()) : 0;
+		absorbedFluid = tag.contains(ABSORBED_FLUID_TAG) ? Mth.clamp(tag.getInt(ABSORBED_FLUID_TAG), 0, getRequiredFluidAmount()) : 0;
+		if (invalidRecordedTarget)
+			PetriDishRecording.resetRecording(this);
 		if (!emergenceInProgress)
 			PetriDishClientAnimation.stopClientEmergenceAnimation(this);
 		clientPreviewEntityId = null;
@@ -478,9 +470,9 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 		}
 
 		if (recordedEntityId != null) {
-			tooltip.add(recordedTargetMessage().withStyle(fromGreenprint ? ChatFormatting.GREEN : ChatFormatting.GRAY));
+			tooltip.add(recordedTargetMessage().withStyle(ChatFormatting.GRAY));
 			int required = getRequiredFluidAmount();
-			MutableComponent cost = fromGreenprint
+			MutableComponent cost = required > fluidTank.getCapacity() || absorbedFluid > 0
 				? Component.translatable("create_biotech.petri_dish.goggles.progress",
 					Math.min(required, (long) absorbedFluid + fluidTank.getFluidAmount()), required)
 				: Component.translatable("create_biotech.petri_dish.goggles.required_fluid", required);
@@ -500,8 +492,7 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 		Component name = recordedPlayerProfile != null
 			? Component.literal(recordedPlayerProfile.getName())
 			: Component.translatable(recordedEntityId.toLanguageKey("entity"));
-		return Component.translatable(fromGreenprint ? "create_biotech.petri_dish.goggles.greenprint"
-			: "create_biotech.petri_dish.goggles.recorded", name);
+		return Component.translatable("create_biotech.petri_dish.goggles.recorded", name);
 	}
 
 	private class PetriDishFluidHandler implements IFluidHandler {

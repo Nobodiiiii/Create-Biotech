@@ -594,9 +594,21 @@ final class ScratchCanvas {
 		}
 
 		private void highlightBlock(Element element) {
-			blockSprites.get(element).outline = SELECTION_EDGE;
+			outlineBlock(element, SELECTION_EDGE);
+		}
+
+		void highlightPlacementIssues(Set<Tile> tiles) {
+			for (Tile tile : tiles)
+				outlineBlock(tile, Outline.PROBLEM.tint());
+		}
+
+		private void outlineBlock(Element element, int tint) {
+			Sprite face = blockSprites.get(element);
+			if (face == null)
+				return; // The drag preview can temporarily hide this tile.
+			face.outline = tint;
 			for (Sprite part : branches.getOrDefault(element, List.of()))
-				part.outline = SELECTION_EDGE;
+				part.outline = tint;
 		}
 
 		void highlightItemTargets(boolean stockLink) {
@@ -905,18 +917,21 @@ final class ScratchCanvas {
 			}
 			int left = bounds.x + header.inset;
 			Rect row = tile.definition.isDeclaration() ? hatRow(bounds) : bounds;
+			// Light reporter backgrounds need dark lettering, including the conversion blocks.
+			int brightness = 299 * (tint >> 16 & 255) + 587 * (tint >> 8 & 255) + 114 * (tint & 255);
+			int ink = brightness >= 170_000 ? VALUE_INK : BLOCK_INK;
 			for (int i = 0; i < header.spans.size(); i++) {
 				String span = header.spans.get(i);
 				if (!span.isEmpty())
-					label(span, left, row, BLOCK_INK);
+					label(span, left, row, ink);
 				if (i < header.sockets.size()) {
 					Rect socket = header.socketAt(i, bounds);
 					int fieldIndex = header.sockets.get(i).fieldIndex;
 					if (fieldIndex == MODE_FIELD) {
 						modeControls.put(tile, socket);
 						controlArt(tile, socket, Region.MODE_TEXT);
-						label(tile.definition.caption().getString(), socket.x + DATA_TEXT_INSET_X, socket, BLOCK_INK);
-						dropdownArrow(socket, BLOCK_INK);
+						label(tile.definition.caption().getString(), socket.x + DATA_TEXT_INSET_X, socket, ink);
+						dropdownArrow(socket, ink);
 					} else {
 						Field field = tile.fields.get(fieldIndex);
 						ScratchValueShape expected = ScratchValueShape.forInput(tile, fieldIndex);

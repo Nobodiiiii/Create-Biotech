@@ -1,5 +1,5 @@
 {
-  "category": "create_biotech:data",
+  "category": "create_biotech:custom",
   "library": "create_biotech:core",
   "order": 10,
   "color": "#90748D",
@@ -24,11 +24,5 @@
       "default": 0
     }
   ],
-  "section": "variables",
-  "also_in": [
-    {
-      "category": "create_biotech:custom",
-      "order": 10
-    }
-  ]
+  "section": "variables"
 }

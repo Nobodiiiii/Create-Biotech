@@ -1,5 +1,5 @@
 {
-  "category": "create_biotech:data",
+  "category": "create_biotech:custom",
   "library": "create_biotech:core",
   "order": 20,
   "compact": true,
@@ -20,11 +20,5 @@
       "socket": "fixed_name"
     }
   ],
-  "section": "variables",
-  "also_in": [
-    {
-      "category": "create_biotech:custom",
-      "order": 20
-    }
-  ]
+  "section": "variables"
 }

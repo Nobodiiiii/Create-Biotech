@@ -8,9 +8,11 @@ import java.util.UUID;
 import com.nobodiiiii.createbiotech.content.endermanstockkeeper.StockKeeperCraftGui.CraftButton;
 import com.nobodiiiii.createbiotech.content.endermanstockkeeper.StockKeeperCraftGui.ScrollBar;
 import com.nobodiiiii.createbiotech.network.CBPackets;
+import com.simibubi.create.content.logistics.AddressEditBox;
 import com.simibubi.create.content.logistics.BigItemStack;
 import com.simibubi.create.content.logistics.box.PackageStyles;
 import com.simibubi.create.content.logistics.stockTicker.StockKeeperRequestScreen;
+import com.simibubi.create.content.trains.station.NoShadowFontWrapper;
 import com.simibubi.create.foundation.gui.AllGuiTextures;
 import com.simibubi.create.foundation.gui.AllIcons;
 
@@ -33,7 +35,9 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 	private static final int PANEL_HEIGHT = 220;
 	private static final int PREVIEW_TOP = 73;
 	private static final int VISIBLE_LINES = 6;
-	private static final int MAX_INDENT = 8;
+	private static final int QUANTITY_TOP = 74;
+	private static final int ADDRESS_TOP = 118;
+	private static final int PREVIEW_ADDRESS_TOP = 19;
 	private static final int JOBS_TOP = 50;
 	private static final int JOB_HEIGHT = 32;
 	private static final int VISIBLE_JOBS = 4;
@@ -45,10 +49,12 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 	private final ItemStack parcel = PackageStyles.getDefaultBox();
 	private final List<AbstractWidget> overlayWidgets = new ArrayList<>();
 	private EditBox quantityBox;
+	private AddressEditBox orderAddressBox;
 	private Button decreaseButton;
 	private Button increaseButton;
 	private Button nextButton;
 	private Button confirmButton;
+	private Button previewModeButton;
 	private Button cancelJobButton;
 	private Button backButton;
 	private Button jobsButton;
@@ -65,11 +71,13 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 	private int jobsScroll;
 	private int jobsRefreshTicks;
 	private boolean jobsLoaded;
-	private List<GaugeCraftPlan.Line> preview = List.of();
-	private int[] previewBranches = new int[0];
+	private List<GaugeCraftPlan.Line> previewLines = List.of();
+	private List<GaugeCraftPlan.Line> materials = List.of();
+	private GaugeCraftTreeView previewTree;
+	private boolean showPreviewTree;
 	private UUID previewToken = new UUID(0, 0);
 	private String previewStatus = "";
-	private int treeScroll;
+	private int materialsScroll;
 	private boolean draggingList;
 	private double scrollAnchor;
 
@@ -99,26 +107,52 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 	}
 
 	@Override
+	protected void rebuildWidgets() {
+		boolean editingAddress = phase == Phase.SELECT && orderAddressBox.isFocused();
+		super.rebuildWidgets();
+		if (phase == Phase.SELECT)
+			setFocused(editingAddress ? orderAddressBox : quantityBox);
+	}
+
+	@Override
+	protected void setInitialFocus() {
+		if (phase == Phase.NONE)
+			super.setInitialFocus();
+	}
+
+	@Override
 	protected void init() {
 		String previous = quantityBox == null ? "1" : quantityBox.getValue();
+		String previousAddress = orderAddressBox == null ? "" : orderAddressBox.getValue();
 		super.init();
 		int left = panelX(), top = panelY();
 		if (jobTree == null)
 			jobTree = new GaugeCraftTreeView(font);
 		jobTree.resize(width, height);
+		previewTree = null;
+		if (showPreviewTree)
+			createPreviewTree();
 		draggingList = false;
 		overlayWidgets.clear();
 		jobsButton = addRenderableWidget(new CraftButton(Math.min(width - 48, getGuiLeft() + imageWidth + 4),
 			getGuiTop() + 38, 44, label("jobs"), AllIcons.I_VIEW_SCHEDULE, this::openJobs));
 
-		quantityBox = overlay(new EditBox(font, left + 126, top + 79, 74, 10, label("quantity")));
+		orderAddressBox = overlay(new AddressEditBox(this, new NoShadowFontWrapper(font), left + 50,
+			StockKeeperCraftGui.fieldTop(top + ADDRESS_TOP) + 10, 154, 10, true));
+		orderAddressBox.setTextColor(StockKeeperCraftGui.LABEL);
+		orderAddressBox.setHint(label("warehouse"));
+		orderAddressBox.setValue(previousAddress);
+		quantityBox = overlay(new EditBox(font, left + 126, StockKeeperCraftGui.fieldTop(top + QUANTITY_TOP) + 5,
+			74, 10, label("quantity")));
 		quantityBox.setBordered(false);
 		quantityBox.setMaxLength(5);
 		quantityBox.setFilter(value -> value.matches("[0-9]*"));
 		quantityBox.setValue(previous);
 		quantityBox.setTextColor(0xF8F8EC);
-		decreaseButton = overlay(new CraftButton(left + 100, top + 74, 18, label("decrease"), null, () -> adjustQuantity(-1)));
-		increaseButton = overlay(new CraftButton(left + 208, top + 74, 18, label("increase"), AllIcons.I_ADD, () -> adjustQuantity(1)));
+		decreaseButton = overlay(new CraftButton(left + 100, StockKeeperCraftGui.fieldTop(top + QUANTITY_TOP),
+			18, label("decrease"), null, () -> adjustQuantity(-1)));
+		increaseButton = overlay(new CraftButton(left + 208, StockKeeperCraftGui.fieldTop(top + QUANTITY_TOP),
+			18, label("increase"), AllIcons.I_ADD, () -> adjustQuantity(1)));
 		quantityBox.setResponder(value -> {
 			if ("input".equals(previewStatus))
 				previewStatus = "";
@@ -126,7 +160,9 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		});
 		int footerY = top + PANEL_HEIGHT - 25;
 		nextButton = overlay(new CraftButton(left + 134, footerY, 103, label("preview"), AllIcons.I_CONFIG_NEXT, this::requestPreview));
-		confirmButton = overlay(new CraftButton(left + 134, footerY, 103, label("order"), AllIcons.I_CONFIRM, this::confirmOrder));
+		previewModeButton = overlay(new CraftButton(left + 74, footerY, 55, label("tree.button"),
+			AllIcons.I_TUNNEL_SPLIT, this::togglePreviewMode));
+		confirmButton = overlay(new CraftButton(left + 154, footerY, 83, label("order"), AllIcons.I_CONFIRM, this::confirmOrder));
 
 		jobTreeButtons.clear();
 		for (int row = 0; row < VISIBLE_JOBS; row++) {
@@ -137,12 +173,30 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		cancelJobButton = overlay(new CraftButton(left + 119, footerY, 118, label("cancel_job"), AllIcons.I_MTD_CLOSE, this::cancelSelectedJob));
 		compactTreeButton = overlay(new CraftButton(0, 0, 75, label("tree.compact_view"), null, () -> setTreeMode(false)));
 		fullTreeButton = overlay(new CraftButton(0, 0, 75, label("tree.full_view"), null, () -> setTreeMode(true)));
-		fitTreeButton = overlay(new CraftButton(0, 0, 48, label("tree.fit"), AllIcons.I_TARGET, jobTree::fit));
+		fitTreeButton = overlay(new CraftButton(0, 0, 48, label("tree.fit"), AllIcons.I_TARGET, () -> activeTree().fit()));
 		backButton = overlay(new CraftButton(left + 15, footerY, 68, Component.translatable("gui.cancel"),
 			AllIcons.I_CONFIG_BACK, this::backFromOverlay));
 		updateOverlayWidgets();
-		if (phase == Phase.SELECT)
-			setFocused(quantityBox);
+	}
+
+	private GaugeCraftTreeView activeTree() {
+		if (phase == Phase.TREE)
+			return jobTree;
+		return phase == Phase.PREVIEW && showPreviewTree ? previewTree : null;
+	}
+
+	private void createPreviewTree() {
+		previewTree = GaugeCraftTreeView.preview(font, GaugeCraftPreviewTree.build(previewLines, previewStatus),
+			new Rect2i(panelX() + 20, panelY() + 60, PANEL_WIDTH - 40, 111));
+	}
+
+	private void togglePreviewMode() {
+		draggingList = false;
+		if (previewTree == null)
+			createPreviewTree();
+		previewTree.mouseReleased();
+		showPreviewTree = !showPreviewTree;
+		updateOverlayWidgets();
 	}
 
 	private void setTreeMode(boolean full) {
@@ -255,10 +309,14 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			return;
 		selected = stack.copyWithCount(1);
 		phase = Phase.SELECT;
-		preview = List.of();
+		previewLines = List.of();
+		materials = List.of();
+		previewTree = null;
+		showPreviewTree = false;
 		previewStatus = "";
-		treeScroll = 0;
+		materialsScroll = 0;
 		quantityBox.setValue("1");
+		orderAddressBox.setValue(addressBox.getValue());
 		searchBox.setFocused(false);
 		addressBox.setFocused(false);
 		setFocused(quantityBox);
@@ -276,7 +334,7 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		previewStatus = "";
 		updateOverlayWidgets();
 		CBPackets.sendToServer(new GaugeCraftRequestPacket(false, new UUID(0, 0), selected,
-			quantity, addressBox.getValue()));
+			quantity, orderAddressBox.getValue()));
 	}
 
 	private boolean canConfirmPreview() {
@@ -287,6 +345,7 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		if (phase != Phase.PREVIEW || !canConfirmPreview())
 			return;
 		phase = Phase.WAITING;
+		setFocused(null);
 		updateOverlayWidgets();
 		CBPackets.sendToServer(new GaugeCraftRequestPacket(true, previewToken, ItemStack.EMPTY, 0, ""));
 	}
@@ -295,10 +354,12 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		if (phase != Phase.WAITING)
 			return;
 		previewToken = packet.token();
-		preview = packet.lines();
-		previewBranches = continuationColumns(preview);
+		previewLines = packet.lines();
+		materials = GaugeCraftPreviewTree.materials(previewLines, quantity());
+		previewTree = null;
+		showPreviewTree = false;
 		previewStatus = packet.status();
-		treeScroll = 0;
+		materialsScroll = 0;
 		if ("accepted".equals(previewStatus)) {
 			closeCraftOverlay();
 			return;
@@ -307,23 +368,21 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		updateOverlayWidgets();
 	}
 
-	// Each bit is a column with a later sibling in this branch. Compute once per
-	// preview so scrolling clips the lines at the first and last visible rows.
-	private static int[] continuationColumns(List<GaugeCraftPlan.Line> lines) {
-		int[] columns = new int[lines.size()];
-		int pending = 0;
-		for (int i = lines.size() - 1; i >= 0; i--) {
-			int depth = Mth.clamp(lines.get(i).depth(), 0, MAX_INDENT);
-			pending &= (1 << depth) - 1;
-			columns[i] = pending;
-			if (depth > 0)
-				pending |= 1 << (depth - 1);
-		}
-		return columns;
+	private void editOrderAddress() {
+		phase = Phase.SELECT;
+		previewStatus = "";
+		showPreviewTree = false;
+		draggingList = false;
+		updateOverlayWidgets();
+		setFocused(orderAddressBox);
+		orderAddressBox.setHighlightPos(0);
+		orderAddressBox.setCursorPosition(orderAddressBox.getValue().length());
 	}
 
 	private void closeCraftOverlay() {
 		phase = Phase.NONE;
+		showPreviewTree = false;
+		previewTree = null;
 		draggingList = false;
 		quantityBox.setFocused(false);
 		setFocused(null);
@@ -335,7 +394,7 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			return;
 		jobsButton.visible = phase == Phase.NONE
 			&& ((EndermanStockKeeperRequestMenu) getMenu()).supportsGaugeCrafting();
-		fitTreeButton.visible = phase == Phase.TREE;
+		fitTreeButton.visible = activeTree() != null;
 		compactTreeButton.visible = phase == Phase.TREE;
 		compactTreeButton.active = jobTree.fullView();
 		fullTreeButton.visible = phase == Phase.TREE;
@@ -345,9 +404,13 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		for (int row = 0; row < jobTreeButtons.size(); row++)
 			jobTreeButtons.get(row).visible = phase == Phase.JOBS && jobsScroll + row < jobs.size();
 		quantityBox.visible = phase == Phase.SELECT;
+		orderAddressBox.visible = phase == Phase.SELECT;
 		increaseButton.visible = decreaseButton.visible = quantityBox.visible;
 		updateQuantityButtons();
 		nextButton.visible = phase == Phase.SELECT;
+		previewModeButton.visible = phase == Phase.PREVIEW;
+		previewModeButton.active = !previewLines.isEmpty();
+		previewModeButton.setMessage(label(showPreviewTree ? "list" : "tree.button"));
 		confirmButton.visible = phase == Phase.PREVIEW;
 		confirmButton.active = canConfirmPreview();
 		cancelJobButton.visible = phase == Phase.JOBS;
@@ -361,10 +424,12 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			int modeWidth = Math.min(84, (right - x - 126) / 2);
 			compactTreeButton.setRectangle(modeWidth, 18, x, y);
 			fullTreeButton.setRectangle(modeWidth, 18, x + modeWidth + 3, y);
-			fitTreeButton.setPosition(right - 111, y);
+			fitTreeButton.setRectangle(48, 18, right - 111, y);
 			backButton.setRectangle(60, 18, right - 60, y);
 		} else {
-			backButton.setRectangle(68, 18, panelX() + 15, panelY() + PANEL_HEIGHT - 25);
+			int footerY = panelY() + PANEL_HEIGHT - 25;
+			backButton.setRectangle(phase == Phase.PREVIEW ? 55 : 68, 18, panelX() + 15, footerY);
+			fitTreeButton.setRectangle(18, 18, panelX() + 132, footerY);
 		}
 	}
 
@@ -411,12 +476,15 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		StockKeeperCraftGui.slot(graphics, x + 100, y + 34, selected);
 		graphics.drawString(font, fit(selected.getHoverName(), 105), x + 122, y + 39, 0xF8F8EC);
 		graphics.drawString(font, label("quantity"), x + 100, y + 60, 0xF8F8EC);
-		StockKeeperCraftGui.quantity(graphics, x + 121, y + 74, 84);
+		StockKeeperCraftGui.quantity(graphics, x + 121, y + QUANTITY_TOP, 84);
 		if (phase == Phase.WAITING)
-			graphics.drawString(font, quantityBox.getValue(), x + 126, y + 79, 0xF8F8EC);
+			graphics.drawString(font, quantityBox.getValue(), quantityBox.getX(), quantityBox.getY(), 0xF8F8EC);
 
-		graphics.drawString(font, label("destination"), x + 26, y + 109, 0xF8F8EC);
-		renderAddress(graphics, x + 24, y + 118, 204);
+		graphics.drawString(font, label("destination"), x + 26, y + 106, 0xF8F8EC);
+		if (phase == Phase.SELECT)
+			StockKeeperCraftGui.address(graphics, x + 24, y + ADDRESS_TOP, 204);
+		else
+			renderAddress(graphics, x + 24, y + ADDRESS_TOP, 204);
 		graphics.drawString(font, fit(label("address_hint"), 202), x + 26, y + 147, 0xEBD2B2);
 		if ("input".equals(previewStatus))
 			graphics.drawCenteredString(font, label("invalid"), x + PANEL_WIDTH / 2, y + 168, 0xFFACA0);
@@ -426,9 +494,9 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 
 	private void renderAddress(GuiGraphics graphics, int x, int y, int width) {
 		StockKeeperCraftGui.address(graphics, x, y, width);
-		String address = addressBox.getValue();
+		String address = orderAddressBox.getValue();
 		Component destination = address.isBlank() ? label("warehouse") : Component.literal(address);
-		graphics.drawString(font, fit(destination, width - 32), x + 26, y + 10,
+		graphics.drawString(font, fit(destination, width - 32), x + 26, StockKeeperCraftGui.fieldTop(y) + 10,
 			address.isBlank() ? 0x967E6C : StockKeeperCraftGui.LABEL, false);
 	}
 
@@ -446,11 +514,15 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 	private void renderPreview(GuiGraphics graphics, int x, int y, int mouseX, int mouseY) {
 		StockKeeperCraftGui.slot(graphics, x + 24, y + 23, selected);
 		graphics.drawString(font, itemLabel(selected, quantity(), 86), x + 46, y + 28, 0xF8F8EC);
-		renderAddress(graphics, x + 135, y + 19, 94);
+		renderAddress(graphics, x + 135, y + PREVIEW_ADDRESS_TOP, 94);
 		boolean ready = canConfirmPreview();
 		(ready ? AllGuiTextures.INDICATOR_GREEN : AllGuiTextures.INDICATOR_RED).render(graphics, x + 24, y + 47);
 		graphics.drawString(font, fit(previewMessage(), 184), x + 46, y + 46, ready ? 0xC9FFAB : 0xFFB4A6);
 
+		if (showPreviewTree) {
+			previewTree.renderPreview(graphics, mouseX, mouseY);
+			return;
+		}
 		StockKeeperCraftGui.paper(graphics, x + 18, y + 57, 216, 129);
 		int ink = StockKeeperCraftGui.LABEL;
 		graphics.drawString(font, label("materials"), x + 28, y + 62, ink, false);
@@ -459,24 +531,14 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		graphics.drawString(font, label("source"), x + 179, y + 62, ink, false);
 		graphics.fill(x + 26, y + 71, x + 225, y + 72, 0xFFCEB99D);
 		int hovered = previewRow(mouseX, mouseY);
-		for (int i = 0; i < VISIBLE_LINES && treeScroll + i < preview.size(); i++) {
-			int index = treeScroll + i;
-			GaugeCraftPlan.Line line = preview.get(index);
+		for (int i = 0; i < VISIBLE_LINES && materialsScroll + i < materials.size(); i++) {
+			int index = materialsScroll + i;
+			GaugeCraftPlan.Line line = materials.get(index);
 			int row = y + PREVIEW_TOP + i * 18;
 			if (line.missing() || index == hovered || i % 2 == 1)
 				graphics.fill(x + 25, row, x + 225, row + 18,
 					line.missing() ? 0x45EF5840 : index == hovered ? 0x29556DDD : 0x12714A40);
-			int depth = Mth.clamp(line.depth(), 0, MAX_INDENT);
-			int itemX = x + 27 + depth * 8;
-			for (int column = 1; column <= depth; column++) {
-				int branchX = x + 22 + column * 8;
-				if ((previewBranches[index] & (1 << (column - 1))) != 0)
-					graphics.fill(branchX, row, branchX + 1, row + 18, 0xFFB59370);
-				else if (column == depth)
-					graphics.fill(branchX, row, branchX + 1, row + 10, 0xFFB59370);
-			}
-			if (depth > 0)
-				graphics.fill(itemX - 5, row + 9, itemX, row + 10, 0xFFB59370);
+			int itemX = x + 27;
 			graphics.renderItem(line.stack(), itemX, row + 1);
 			int sourceColor = line.missing() ? StockKeeperCraftGui.RED
 				: line.stocked() ? StockKeeperCraftGui.GREEN : StockKeeperCraftGui.PURPLE;
@@ -489,7 +551,7 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			graphics.drawString(font, sourceLabel(line), x + 185, row + 5, sourceColor, false);
 		}
 		scrollBar().render(graphics);
-		if (preview.isEmpty())
+		if (materials.isEmpty())
 			graphics.drawWordWrap(font, previewMessage(), x + 28, y + 86, 194, StockKeeperCraftGui.RED);
 	}
 
@@ -533,7 +595,7 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 	private ScrollBar scrollBar() {
 		return phase == Phase.JOBS
 			? new ScrollBar(panelX() + 226, panelY() + JOBS_TOP, VISIBLE_JOBS * JOB_HEIGHT, jobsScroll, VISIBLE_JOBS, jobs.size())
-			: new ScrollBar(panelX() + 226, panelY() + PREVIEW_TOP, VISIBLE_LINES * 18, treeScroll, VISIBLE_LINES, preview.size());
+			: new ScrollBar(panelX() + 226, panelY() + PREVIEW_TOP, VISIBLE_LINES * 18, materialsScroll, VISIBLE_LINES, materials.size());
 	}
 
 	private void scrollToMouse(double mouseY) {
@@ -541,7 +603,7 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		if (phase == Phase.JOBS)
 			jobsScroll = offset;
 		else
-			treeScroll = offset;
+			materialsScroll = offset;
 	}
 
 	private String itemLabel(ItemStack stack, int count, int width) {
@@ -578,20 +640,29 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			return;
 		}
 		if (phase == Phase.PREVIEW) {
-			int index = previewRow(mouseX, mouseY);
+			int index = showPreviewTree ? -1 : previewRow(mouseX, mouseY);
 			if (index >= 0) {
-				GaugeCraftPlan.Line line = preview.get(index);
+				GaugeCraftPlan.Line line = materials.get(index);
 				graphics.renderComponentTooltip(font, List.of(line.stack().getHoverName(),
 					label("tree.required", line.count()), sourceLabel(line)), mouseX, mouseY);
 			} else if (x >= 24 && x < 229 && y >= 44 && y < 56)
 				graphics.renderTooltip(font, font.split(previewMessage(), 220), mouseX, mouseY);
-			else if (x >= 24 && x < 229 && y >= 20 && y < 44)
-				graphics.renderTooltip(font, x < 135 ? selected.getHoverName() : destination(addressBox.getValue()), mouseX, mouseY);
-		} else if (x >= 100 && x < 227 && y >= 34 && y < 52) {
+			else if (overPreviewAddress(mouseX, mouseY))
+				graphics.renderComponentTooltip(font, List.of(destination(orderAddressBox.getValue()), label("edit_address")),
+					mouseX, mouseY);
+			else if (x >= 24 && x < 135 && y >= 20 && y < 44)
+				graphics.renderTooltip(font, selected.getHoverName(), mouseX, mouseY);
+			else if (fitTreeButton.visible && fitTreeButton.isHovered())
+				graphics.renderComponentTooltip(font, List.of(label("tree.fit"), label("tree.controls")), mouseX, mouseY);
+		} else if (!orderAddressBox.isFocused() && x >= 100 && x < 227 && y >= StockKeeperCraftGui.fieldTop(34)
+			&& y < StockKeeperCraftGui.fieldTop(34) + 18) {
 			graphics.renderTooltip(font, selected.getHoverName(), mouseX, mouseY);
-		} else if (x >= 24 && x < 228 && y >= 118 && y < 143) {
-			graphics.renderTooltip(font, destination(addressBox.getValue()), mouseX, mouseY);
 		}
+	}
+
+	private boolean overPreviewAddress(double mouseX, double mouseY) {
+		int top = StockKeeperCraftGui.fieldTop(panelY() + PREVIEW_ADDRESS_TOP);
+		return mouseX >= panelX() + 135 && mouseX < panelX() + 229 && mouseY >= top && mouseY < top + 25;
 	}
 
 	private static Component destination(String address) {
@@ -611,7 +682,7 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 	}
 
 	private int previewRow(double mouseX, double mouseY) {
-		return listRow(mouseX, mouseY, PREVIEW_TOP, 18, VISIBLE_LINES, treeScroll, preview.size());
+		return listRow(mouseX, mouseY, PREVIEW_TOP, 18, VISIBLE_LINES, materialsScroll, materials.size());
 	}
 
 	private int listRow(double mouseX, double mouseY, int top, int rowHeight, int visible, int offset, int size) {
@@ -637,7 +708,11 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			}
 			return super.mouseClicked(mouseX, mouseY, button);
 		}
-		if ((phase == Phase.PREVIEW || phase == Phase.JOBS) && button == GLFW.GLFW_MOUSE_BUTTON_LEFT
+		if (phase == Phase.PREVIEW && button == GLFW.GLFW_MOUSE_BUTTON_LEFT && overPreviewAddress(mouseX, mouseY)) {
+			editOrderAddress();
+			return true;
+		}
+		if ((phase == Phase.JOBS || phase == Phase.PREVIEW && !showPreviewTree) && button == GLFW.GLFW_MOUSE_BUTTON_LEFT
 			&& scrollBar().contains(mouseX, mouseY)) {
 			draggingList = true;
 			scrollAnchor = scrollBar().anchor(mouseY);
@@ -646,31 +721,45 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		}
 		for (AbstractWidget widget : overlayWidgets) {
 			if (widget.visible && widget.mouseClicked(mouseX, mouseY, button)) {
-				if (widget == quantityBox)
-					setFocused(quantityBox);
+				if (widget instanceof EditBox)
+					setFocused(widget);
 				return true;
 			}
 		}
-		if (phase == Phase.TREE)
-			jobTree.mouseClicked(mouseX, mouseY, button);
+		GaugeCraftTreeView tree = activeTree();
+		if (tree != null)
+			tree.mouseClicked(mouseX, mouseY, button);
 		else if (phase == Phase.JOBS && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
 			int row = jobRow(mouseX, mouseY);
 			if (row >= 0) {
 				selectedJob = jobs.get(row).id();
 				updateOverlayWidgets();
 			}
-		} else if (phase == Phase.SELECT && button == GLFW.GLFW_MOUSE_BUTTON_LEFT
-			&& mouseX >= panelX() + 121 && mouseX < panelX() + 205 && mouseY >= panelY() + 74 && mouseY < panelY() + 92) {
-			setFocused(quantityBox);
-			quantityBox.onClick(mouseX, mouseY);
+		} else if (phase == Phase.SELECT && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+			int x = panelX();
+			int y = StockKeeperCraftGui.fieldTop(panelY() + QUANTITY_TOP);
+			int tagY = StockKeeperCraftGui.fieldTop(panelY() + ADDRESS_TOP);
+			if (mouseX >= x + 121 && mouseX < x + 205 && mouseY >= y && mouseY < y + 18) {
+				setFocused(quantityBox);
+				quantityBox.onClick(mouseX, mouseY);
+			} else if (mouseX >= x + 42 && mouseX < x + 228 && mouseY >= tagY + 4 && mouseY < tagY + 22) {
+				setFocused(orderAddressBox);
+				orderAddressBox.onClick(mouseX, mouseY);
+			} else if (orderAddressBox.isFocused())
+				setFocused(null);
 		}
 		return true;
 	}
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (phase == Phase.TREE) {
-			jobTree.scroll(mouseX, mouseY, scrollY);
+		if (phase == Phase.SELECT && orderAddressBox.isFocused()) {
+			orderAddressBox.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+			return true;
+		}
+		GaugeCraftTreeView tree = activeTree();
+		if (tree != null) {
+			tree.scroll(mouseX, mouseY, scrollY);
 			return true;
 		}
 		if (phase == Phase.JOBS) {
@@ -680,8 +769,8 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			return true;
 		}
 		if (phase == Phase.PREVIEW) {
-			treeScroll = Math.max(0, Math.min(Math.max(0, preview.size() - VISIBLE_LINES),
-				treeScroll - (int) Math.signum(scrollY)));
+			materialsScroll = Math.max(0, Math.min(Math.max(0, materials.size() - VISIBLE_LINES),
+				materialsScroll - (int) Math.signum(scrollY)));
 			return true;
 		}
 		return phase != Phase.NONE || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -693,8 +782,9 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			scrollToMouse(mouseY);
 			return true;
 		}
-		if (phase == Phase.TREE) {
-			jobTree.mouseDragged(dragX, dragY);
+		GaugeCraftTreeView tree = activeTree();
+		if (tree != null) {
+			tree.mouseDragged(dragX, dragY);
 			return true;
 		}
 		return phase != Phase.NONE || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
@@ -703,8 +793,9 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 	@Override
 	public boolean mouseReleased(double mouseX, double mouseY, int button) {
 		draggingList = false;
-		if (phase == Phase.TREE)
-			jobTree.mouseReleased();
+		GaugeCraftTreeView tree = activeTree();
+		if (tree != null)
+			tree.mouseReleased();
 		return phase != Phase.NONE || super.mouseReleased(mouseX, mouseY, button);
 	}
 
@@ -712,6 +803,9 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		if (phase == Phase.NONE)
 			return super.keyPressed(keyCode, scanCode, modifiers);
+		if (phase == Phase.SELECT && orderAddressBox.isFocused() && keyCode != GLFW.GLFW_KEY_ENTER
+			&& orderAddressBox.keyPressed(keyCode, scanCode, modifiers))
+			return true;
 		if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
 			backFromOverlay();
 			return true;
@@ -729,14 +823,18 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			focused.onPress();
 			return true;
 		}
-		if (phase == Phase.TREE) {
+		GaugeCraftTreeView tree = activeTree();
+		if (tree != null) {
 			switch (keyCode) {
-				case GLFW.GLFW_KEY_HOME, GLFW.GLFW_KEY_F -> jobTree.fit();
-				case GLFW.GLFW_KEY_LEFT -> jobTree.pan(24, 0);
-				case GLFW.GLFW_KEY_RIGHT -> jobTree.pan(-24, 0);
-				case GLFW.GLFW_KEY_UP -> jobTree.pan(0, 24);
-				case GLFW.GLFW_KEY_DOWN -> jobTree.pan(0, -24);
-				default -> { }
+				case GLFW.GLFW_KEY_HOME, GLFW.GLFW_KEY_F -> tree.fit();
+				case GLFW.GLFW_KEY_LEFT -> tree.pan(24, 0);
+				case GLFW.GLFW_KEY_RIGHT -> tree.pan(-24, 0);
+				case GLFW.GLFW_KEY_UP -> tree.pan(0, 24);
+				case GLFW.GLFW_KEY_DOWN -> tree.pan(0, -24);
+				case GLFW.GLFW_KEY_ENTER -> {
+					if (phase == Phase.PREVIEW)
+						confirmOrder();
+				}
 			}
 			return true;
 		}
@@ -747,13 +845,18 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 				confirmOrder();
 			return true;
 		}
-		return phase == Phase.SELECT && quantityBox.keyPressed(keyCode, scanCode, modifiers);
+		return phase == Phase.SELECT && quantityBox.isFocused() && quantityBox.keyPressed(keyCode, scanCode, modifiers);
 	}
 
 	@Override
 	public boolean charTyped(char codePoint, int modifiers) {
-		return phase == Phase.NONE ? super.charTyped(codePoint, modifiers)
-			: phase == Phase.SELECT && quantityBox.charTyped(codePoint, modifiers);
+		if (phase == Phase.NONE)
+			return super.charTyped(codePoint, modifiers);
+		if (phase != Phase.SELECT)
+			return false;
+		if (orderAddressBox.isFocused())
+			return orderAddressBox.charTyped(codePoint, modifiers);
+		return quantityBox.isFocused() && quantityBox.charTyped(codePoint, modifiers);
 	}
 
 	@Override
@@ -761,6 +864,8 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		super.containerTick();
 		if (!((EndermanStockKeeperRequestMenu) getMenu()).supportsGaugeCrafting())
 			return;
+		if (phase == Phase.SELECT)
+			orderAddressBox.tick();
 		if (phase == Phase.JOBS && --jobsRefreshTicks <= 0)
 			refreshJobs();
 		if (phase == Phase.TREE && !jobTree.terminal() && --treeRefreshTicks <= 0)

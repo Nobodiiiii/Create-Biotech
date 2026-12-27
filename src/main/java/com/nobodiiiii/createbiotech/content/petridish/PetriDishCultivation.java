@@ -1,12 +1,15 @@
 package com.nobodiiiii.createbiotech.content.petridish;
 
-import net.minecraft.core.registries.BuiltInRegistries;
 import javax.annotation.Nullable;
+
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicHandler;
 import com.nobodiiiii.createbiotech.entity.PlayerMimicEntity;
+import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.foundation.advancement.CBAdvancements;
 import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
+
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -23,32 +26,35 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 final class PetriDishCultivation {
 	private PetriDishCultivation() {}
 
+	@Nullable
+	private static EntityType<?> spawnType(PetriDishBlockEntity dish) {
+		if (!dish.hasBionicMechanism() || dish.recordedEntityId == null)
+			return null;
+		EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(dish.recordedEntityId).orElse(null);
+		if (type == null || !dish.isBionicTarget())
+			return type;
+		if (dish.recordedBionic == null || !SlimeMimicHandler.canBecomeSlimeMimic(type))
+			return null;
+		return type;
+	}
 
 	static void tryCompleteSpawn(PetriDishBlockEntity operationOwner) {
-		if (!(operationOwner.getLevel() instanceof ServerLevel))
+		if (!(operationOwner.getLevel() instanceof ServerLevel) || operationOwner.getRequiredFluidAmount() <= 0)
 			return;
-		if (!operationOwner.hasBionicMechanism())
+		int required = operationOwner.remainingFluidCost();
+		int capacity = operationOwner.fluidTank.getCapacity();
+		if (operationOwner.fluidTank.getFluidAmount() < Math.min(required, capacity))
 			return;
-		if (operationOwner.recordedEntityId == null || operationOwner.recordedMaxHealth <= 0)
-			return;
-		if (PetriDishRecording.requiresNearbyMatchingEntity() && !PetriDishRecording.hasMatchingEntityNearby(operationOwner))
+		if (spawnType(operationOwner) == null || PetriDishRecording.requiresNearbyMatchingEntity()
+			&& !PetriDishRecording.hasMatchingEntityNearby(operationOwner))
 			return;
 
-		int required = operationOwner.remainingFluidCost();
 		if (operationOwner.fluidTank.getFluidAmount() < required) {
 			// Large targets can cost more than one tank. Keep the last batch until spawning succeeds.
-			int capacity = operationOwner.fluidTank.getCapacity();
-			if (operationOwner.fromGreenprint && operationOwner.fluidTank.getFluidAmount() == capacity) {
-				operationOwner.absorbedFluid += capacity;
-				operationOwner.fluidTank.drain(capacity, FluidAction.EXECUTE);
-			}
+			operationOwner.absorbedFluid += capacity;
+			operationOwner.fluidTank.drain(capacity, FluidAction.EXECUTE);
 			return;
 		}
-
-		EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getOptional(operationOwner.recordedEntityId)
-			.orElse(null);
-		if (entityType == null || operationOwner.fromGreenprint && !SlimeMimicHandler.canBecomeSlimeMimic(entityType))
-			return;
 
 		if (!PetriDishCultivation.hasClearEmergenceSpace(operationOwner))
 			return;
@@ -78,13 +84,9 @@ final class PetriDishCultivation {
 	}
 
 	static void finishEmergence(PetriDishBlockEntity operationOwner, ServerLevel serverLevel) {
-		if (operationOwner.recordedEntityId == null) {
-			PetriDishCultivation.cancelEmergence(operationOwner);
-			return;
-		}
-		EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getOptional(operationOwner.recordedEntityId)
-			.orElse(null);
-		if (entityType == null || operationOwner.fromGreenprint && !SlimeMimicHandler.canBecomeSlimeMimic(entityType)) {
+		EntityType<?> entityType = spawnType(operationOwner);
+		if (entityType == null || operationOwner.isBionicTarget() && PetriDishRecording.requiresNearbyMatchingEntity()
+			&& !PetriDishRecording.hasMatchingEntityNearby(operationOwner)) {
 			PetriDishCultivation.cancelEmergence(operationOwner);
 			return;
 		}
@@ -107,7 +109,7 @@ final class PetriDishCultivation {
 		PetriDishRecording.snapshotPlayerProfileAtSpawn(operationOwner);
 		float spawnYaw = operationOwner.getSpawnYaw();
 		Mob livingEntity = PetriDishCultivation.trySpawnRecordedMob(operationOwner, serverLevel, entityType, spawnPos, spawnX, spawnY, spawnZ, spawnYaw);
-		if (livingEntity == null && !operationOwner.fromGreenprint)
+		if (livingEntity == null && !operationOwner.isBionicTarget())
 			livingEntity = PetriDishCultivation.trySpawnFallbackSlime(operationOwner, serverLevel, entityType, spawnPos, spawnX, spawnY, spawnZ, spawnYaw);
 		if (livingEntity == null) {
 			PetriDishCultivation.cancelEmergence(operationOwner);
@@ -130,8 +132,8 @@ final class PetriDishCultivation {
 		double spawnX, double spawnY, double spawnZ, float spawnYaw) {
 		Entity created = null;
 		try {
-			// Greenprints already determine the body. Spawn finalization could reroll its traits and equipment.
-			created = operationOwner.fromGreenprint ? entityType.create(serverLevel)
+			// An assembled body derives its attributes and hit parts from its installed geometry.
+			created = operationOwner.isBionicTarget() ? entityType.create(serverLevel)
 				: entityType.create(serverLevel, null, spawnPos, MobSpawnType.DISPENSER, true, false);
 			if (!(created instanceof Mob mob)) {
 				if (created != null)
@@ -141,6 +143,13 @@ final class PetriDishCultivation {
 				return null;
 			}
 
+			if (mob instanceof SlimeBionicEntity body) {
+				if (operationOwner.recordedBionic == null) {
+					body.discard();
+					return null;
+				}
+				operationOwner.recordedBionic.apply(body);
+			}
 			PetriDishCultivation.prepareSpawnedMimic(operationOwner, mob);
 			PetriDishCultivation.positionSpawnedMob(mob, spawnX, spawnY, spawnZ, spawnYaw);
 			if (!serverLevel.addFreshEntity(mob)) {

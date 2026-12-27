@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Problem;
 
 /** The executable scripts and disconnected blocks in a computer's workspace. */
 public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition> declarationPositions,
@@ -163,6 +164,13 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 
 	public boolean hasEmptyInputs() {
 		return commands.stream().anyMatch(Block::hasEmptyInputs);
+	}
+
+	public record PlacementIssue(Block block, Problem problem) {}
+
+	/** Only attached scripts affect execution. Detached blocks are checked by the editor. */
+	public List<PlacementIssue> placementIssues() {
+		return ComputerPlacementValidation.find(commands);
 	}
 
 	@Nullable
@@ -597,6 +605,23 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		public int blockCost(int inputs) { return shape != Shape.COMMAND ? 0 : this == IF_ELSE ? inputs : 1; }
 		public boolean isRoutineDefinition() { return this == DEFINE_FUNCTION || this == DEFINE_PROCEDURE; }
 		public boolean isRoutineCall() { return this == CALL_FUNCTION || this == CALL_PROCEDURE; }
+		public boolean isLoop() {
+			return switch (this) {
+				case EVERY, FOREVER, REPEAT, REPEAT_UNTIL, FOR_EACH -> true;
+				default -> false;
+			};
+		}
+
+		@Nullable
+		public Problem scopeProblem(@Nullable Op root, boolean inLoop) {
+			return switch (this) {
+				case RETURN -> root == DEFINE_FUNCTION ? null : Problem.RETURN_SCOPE;
+				case FUNCTION_PARAMETER -> root != null && root.isRoutineDefinition() ? null : Problem.PARAMETER_SCOPE;
+				case BREAK_LOOP -> inLoop ? null : Problem.LOOP_SCOPE;
+				default -> null;
+			};
+		}
+
 		public boolean hasParameters() { return isRoutineDefinition() || isRoutineCall(); }
 		public boolean hasVariableInputs() { return isCollection() || this == IF_ELSE || hasParameters(); }
 		public String key() { return key; }

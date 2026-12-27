@@ -215,6 +215,10 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		switch (pulse.tick(feed.consumed(), feed.required())) {
 		case ADVANCED -> setChanged();
 		case STARTED, READY -> notifyUpdate();
+		case EXPANDING -> {
+			level.playSound(null, worldPosition.above(), SoundEvents.SLIME_SQUISH_SMALL, SoundSource.BLOCKS, .18f, 1.05f);
+			setChanged();
+		}
 		case SETTLED -> {
 			level.playSound(null, worldPosition.above(), SoundEvents.SLIME_BLOCK_PLACE, SoundSource.BLOCKS, .6f, 1.15f);
 			notifyUpdate();

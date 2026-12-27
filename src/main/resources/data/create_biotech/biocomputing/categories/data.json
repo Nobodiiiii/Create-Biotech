@@ -17,20 +17,6 @@
   ],
   "sections": [
     {
-      "id": "variables",
-      "name": {
-        "translate": "create_biotech.biocomputing.scratch.section.variables"
-      },
-      "order": 10
-    },
-    {
-      "id": "conversion",
-      "name": {
-        "translate": "create_biotech.biocomputing.scratch.section.conversion"
-      },
-      "order": 20
-    },
-    {
       "id": "lists",
       "name": {
         "translate": "create_biotech.biocomputing.scratch.section.lists"
@@ -43,6 +29,13 @@
         "translate": "create_biotech.biocomputing.scratch.section.maps"
       },
       "order": 40
+    },
+    {
+      "id": "conversion",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.conversion"
+      },
+      "order": 50
     }
   ]
 }

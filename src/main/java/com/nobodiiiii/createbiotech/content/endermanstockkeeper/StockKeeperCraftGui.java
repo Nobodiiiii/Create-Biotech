@@ -56,17 +56,24 @@ final class StockKeeperCraftGui {
 		strip(graphics, sheet, x, y + height - 18, width, 18, 31, 229, 193, 40, 42);
 	}
 
+	// Apply the same vertical correction to the requester's field surrounds
+	// and to the corresponding mouse hit areas.
+	static int fieldTop(int y) {
+		return y - 2;
+	}
+
 	static void slot(GuiGraphics graphics, int x, int y, ItemStack stack) {
-		graphics.blit(REQUESTER, x, y, 39, 43, 18, 18);
-		graphics.renderItem(stack, x + 1, y + 1);
+		int top = fieldTop(y);
+		graphics.blit(REQUESTER, x, top, 39, 43, 18, 18);
+		graphics.renderItem(stack, x + 1, top + 1);
 	}
 
 	static void quantity(GuiGraphics graphics, int x, int y, int width) {
-		strip(graphics, REQUESTER, x, y, width, 18, 39, 43, 18, 2, 2);
+		strip(graphics, REQUESTER, x, fieldTop(y), width, 18, 39, 43, 18, 2, 2);
 	}
 
 	static void address(GuiGraphics graphics, int x, int y, int width) {
-		strip(graphics, REQUESTER, x, y, width, 25, 42, 74, 159, 26, 4);
+		strip(graphics, REQUESTER, x, fieldTop(y), width, 25, 42, 74, 159, 26, 4);
 	}
 
 	static void parcel(GuiGraphics graphics, int x, int y, ItemStack box) {

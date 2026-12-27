@@ -91,7 +91,7 @@ public class PetriDishRenderer extends SmartBlockEntityRenderer<PetriDishBlockEn
 		float animationTick = be.getEmergenceAnimationTick(partialTicks);
 		LivingEntity previewEntity = be.getClientPreviewEntity();
 
-		if (previewEntity == null) {
+		if (previewEntity == null && !be.isBionicTarget()) {
 			float fallbackScale = getEmergenceScale(animationTick, STAGE_SCALES[4],
 				STAGE_SCALES[4] * EMERGENCE_OVERSHOOT_FACTOR, STAGE_SCALES[4] * EMERGENCE_END_FACTOR);
 			renderSlimeCube(be, poseStack, buffer, packedLight, packedOverlay, fallbackScale, SLIME_BASE_Y,
@@ -99,8 +99,8 @@ public class PetriDishRenderer extends SmartBlockEntityRenderer<PetriDishBlockEn
 			return;
 		}
 
-		float adultWidth = getAdultWidth(previewEntity);
-		float adultHeight = getAdultHeight(previewEntity);
+		float adultWidth = previewEntity == null ? be.recordedWidth : getAdultWidth(previewEntity);
+		float adultHeight = previewEntity == null ? be.recordedHeight : getAdultHeight(previewEntity);
 
 		float targetWidth = Math.max(STAGE_SCALES[4], adultWidth * EMERGENCE_END_FACTOR);
 		float targetHeight = Math.max(STAGE_SCALES[4], adultHeight * EMERGENCE_END_FACTOR);

@@ -14,7 +14,7 @@ import net.minecraft.world.item.ItemStack;
 /** Groups material occurrences for display without changing the execution graph. */
 final class GaugeCraftTreeCompaction {
 
-	private record Material(ItemStack stack) {
+	record Material(ItemStack stack) {
 		@Override
 		public boolean equals(Object other) {
 			return other instanceof Material material && ItemStack.isSameItemSameComponents(stack, material.stack());

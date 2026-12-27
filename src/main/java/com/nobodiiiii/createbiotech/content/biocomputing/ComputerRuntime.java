@@ -121,6 +121,8 @@ public final class ComputerRuntime {
 			connect(io);
 			budget.check();
 			loadScripts(program, io);
+		} catch (ProgramFailure failure) {
+			fail(failure.status, io);
 		} catch (ComputerExecutionBudget.Exceeded ignored) {
 			fail(Status.EXECUTION_LIMIT, io);
 		}
@@ -128,6 +130,14 @@ public final class ComputerRuntime {
 
 	private void loadScripts(ComputerProgram program, ComputerIO io) {
 		evalBudget = Math.max(MIN_EVALS_PER_TICK, blockLimit * 8);
+		// Saved auto-starts can bypass both the editor and the manual run checks.
+		var invalid = program.placementIssues();
+		if (!invalid.isEmpty()) {
+			currentBlock = invalid.getFirst().block();
+			report(invalid.getFirst().problem(), io);
+			finish(Status.FINISHED);
+			return;
+		}
 		// A binding or another function may call a function declared further down the canvas.
 		for (Block command : program.commands()) {
 			if (!command.op().isRoutineDefinition())
@@ -226,6 +236,8 @@ public final class ComputerRuntime {
 				};
 				scripts.add(new Script(event, body));
 			}
+		} catch (StopInvocation ignored) {
+			// A function in a binding can stop that declaration before it takes effect.
 		} catch (InvalidInput invalid) {
 			report(invalid.problem, io);
 		} catch (ComputerValue.LimitExceeded ignored) {
@@ -334,6 +346,8 @@ public final class ComputerRuntime {
 			detectEvents(io);
 			budget.check();
 			tickScripts(io, now);
+		} catch (ProgramFailure failure) {
+			fail(failure.status, io);
 		} catch (ComputerExecutionBudget.Exceeded ignored) {
 			fail(Status.EXECUTION_LIMIT, io);
 		} catch (ComputerValue.LimitExceeded ignored) {
@@ -383,6 +397,9 @@ public final class ComputerRuntime {
 					case ON_BROADCAST -> script.broadcast;
 					default -> false;
 				};
+			} catch (StopInvocation ignored) {
+				script.pending = false;
+				script.stopInvocation();
 			} catch (InvalidInput invalid) {
 				script.pending = false;
 				script.stopInvocation();
@@ -439,6 +456,11 @@ public final class ComputerRuntime {
 				} else {
 					frames.pop();
 				}
+			} catch (StopInvocation ignored) {
+				script.stopInvocation();
+				// A local stop must not cut off other scripts or event listeners sharing the outputs.
+				if (!hasLiveScripts())
+					stop();
 			} catch (InvalidInput invalid) {
 				report(invalid.problem, io);
 				script.stopInvocation();
@@ -493,7 +515,13 @@ public final class ComputerRuntime {
 	}
 
 	@Nullable
-	private List<Block> selectedBranch(Block block, ComputerIO io) {
+	private List<Block> selectedBranch(Block block, ComputerIO io, long now) {
+		if (block.op() == Op.COOLDOWN) {
+			if (now < cooldowns.getOrDefault(block, 0L))
+				return null;
+			cooldowns.put(block, now + duration(block, 0, io));
+			return block.bodies().getFirst();
+		}
 		int body = 0;
 		while (body < block.inputs().size() && !condition(block, body, io)) {
 			if (!calls.isEmpty())
@@ -516,12 +544,6 @@ public final class ComputerRuntime {
 		switch (block.op()) {
 			case RETURN -> throw new InvalidInput(Problem.RETURN_SCOPE);
 			case WAIT -> script.wakeTick = now + duration(block, 0, io);
-			case STOP -> {
-				script.stopInvocation();
-				// A local stop must not cut off other scripts or event listeners sharing the outputs.
-				if (!hasLiveScripts())
-					stop();
-			}
 			case BREAK_LOOP -> {
 				Frame loop = enclosingLoop(false);
 				while (script.frames.peek() != loop)
@@ -552,23 +574,10 @@ public final class ComputerRuntime {
 					}
 				}
 			}
-			case BROADCAST -> {
-				String message = firstName(block);
-				for (Script listener : scripts)
-					if (listener.event != null && listener.event.op() == Op.ON_BROADCAST
-						&& listener.event.message().equals(message))
-						listener.broadcast = true;
-			}
-			case IF, IF_ELSE -> {
-				List<Block> branch = selectedBranch(block, io);
+			case IF, IF_ELSE, COOLDOWN -> {
+				List<Block> branch = selectedBranch(block, io, now);
 				if (branch != null)
 					pushFrame(script, branch, null, 1, now, io);
-			}
-			case COOLDOWN -> {
-				if (now >= cooldowns.getOrDefault(block, 0L)) {
-					cooldowns.put(block, now + duration(block, 0, io));
-					pushFrame(script, block.bodies().getFirst(), null, 1, now, io);
-				}
 			}
 			case REPEAT -> {
 				int count = Math.clamp(Math.round(number(block, 0, io)), 0, Integer.MAX_VALUE);
@@ -579,15 +588,30 @@ public final class ComputerRuntime {
 				if (block.op() == Op.FOREVER || !condition(block, 0, io))
 					pushFrame(script, block.bodies().getFirst(), block, 0, now, io);
 			}
+			default -> executeImmediate(block, io, now);
+		}
+	}
+
+	// Scripts and functions share the same I/O, permission checks and variable semantics.
+	private void executeImmediate(Block block, ComputerIO io, long now) {
+		switch (block.op()) {
+			case STOP -> throw StopInvocation.INSTANCE;
+			case BROADCAST -> {
+				String message = firstName(block);
+				for (Script listener : scripts)
+					if (listener.event != null && listener.event.op() == Op.ON_BROADCAST
+						&& listener.event.message().equals(message))
+						listener.broadcast = true;
+			}
 			case DEFINE_VARIABLE, SET, CHANGE, TOGGLE -> {
 				String name = firstName(block);
 				ComputerValue value = assignedValue(block, name, io);
 				CallScope scope = currentScope();
-				// A procedure can still update global variables it hasn't shadowed.
+				// Only an explicit definition creates a shadowing local variable.
 				if (scope != null && (block.op() == Op.DEFINE_VARIABLE || scope.locals.containsKey(name)))
 					scope.assign(name, value);
 				else
-					putVariable(name, value, io);
+					putVariable(name, value);
 			}
 			case SEED_RANDOM -> random.setSeed((long) number(block, 0, io));
 			case LIST_ADD -> {
@@ -887,8 +911,8 @@ public final class ComputerRuntime {
 		CallScope scope = arguments(call, definition, io);
 		calls.push(scope);
 		try {
-			// Reporters must finish in this evaluation. Only local assignments, branches
-			// and returns run here, never the tick scheduler or a procedure's frames.
+			// A function runs to completion without yielding or changing the caller's frames.
+			long now = io.gameTick();
 			Deque<Iterator<Block>> bodies = new ArrayDeque<>();
 			bodies.push(definition.block.bodies().getFirst().iterator());
 			while (!bodies.isEmpty()) {
@@ -900,18 +924,18 @@ public final class ComputerRuntime {
 				currentBlock = command;
 				chargeExpression();
 				io.executionBudget().check();
-				switch (command.op()) {
+				switch (ComputerPlacementValidation.step(command.op())) {
 					case RETURN -> { return value(command, 0, io); }
-					case IF, IF_ELSE -> {
-						List<Block> branch = selectedBranch(command, io);
+					case BRANCH -> {
+						List<Block> branch = selectedBranch(command, io, now);
 						if (branch != null)
 							bodies.push(branch.iterator());
 					}
-					case DEFINE_VARIABLE, SET, CHANGE, TOGGLE -> {
-						String name = firstName(command);
-						scope.assign(name, assignedValue(command, name, io));
+					case IMMEDIATE -> {
+						executeImmediate(command, io, now);
+						io.executionBudget().check();
 					}
-					default -> throw new InvalidInput(Problem.FUNCTION_COMMAND);
+					case FORBIDDEN -> throw new InvalidInput(Problem.FUNCTION_COMMAND);
 				}
 			}
 			currentBlock = definition.block;
@@ -1343,10 +1367,10 @@ public final class ComputerRuntime {
 		Input source = block.inputs().get(index);
 		String name = referencedVariableName(source);
 		if (name != null)
-			return namedCollection(name, kind, create, io);
+			return namedCollection(name, kind, create);
 		ComputerValue value = value(block, index, io);
 		Block owner = source instanceof Block reporter && reporter.op().isCollection() ? reporter : block;
-		// Inline edits inside procedures live only as long as that invocation.
+		// Inline edits in a function or procedure live only as long as that invocation.
 		CallScope scope = currentScope();
 		if (scope != null) {
 			if (scope.collections == null)
@@ -1357,11 +1381,11 @@ public final class ComputerRuntime {
 	}
 
 	@Nullable
-	private ValueCell namedCollection(String name, Op kind, boolean create, ComputerIO io) {
+	private ValueCell namedCollection(String name, Op kind, boolean create) {
 		ValueCell variable = variableCell(name);
 		if (variable != null || !create)
 			return variable;
-		putVariable(name, kind == Op.LIST ? EMPTY_LIST : EMPTY_MAP, io);
+		putVariable(name, kind == Op.LIST ? EMPTY_LIST : EMPTY_MAP);
 		return variables.get(name);
 	}
 
@@ -1380,15 +1404,11 @@ public final class ComputerRuntime {
 		return values.isEmpty() ? "" : values.get(random.nextInt(values.size()));
 	}
 
-	private boolean putVariable(String name, ComputerValue value, ComputerIO io) {
-		if (name.isEmpty()) {
-			fail(Status.EMPTY_VARIABLE, io);
-			return false;
-		}
-		if (variables.size() == MAX_VARIABLES && !variables.containsKey(name)) {
-			fail(Status.VARIABLE_LIMIT, io);
-			return false;
-		}
+	private void putVariable(String name, ComputerValue value) {
+		if (name.isEmpty())
+			throw new ProgramFailure(Status.EMPTY_VARIABLE);
+		if (variables.size() == MAX_VARIABLES && !variables.containsKey(name))
+			throw new ProgramFailure(Status.VARIABLE_LIMIT);
 		ValueCell cell = variables.get(name);
 		if (cell == null) {
 			variables.put(name, new ValueCell(value));
@@ -1396,7 +1416,6 @@ public final class ComputerRuntime {
 		} else {
 			setValue(cell, value);
 		}
-		return true;
 	}
 
 	private void setValue(ValueCell cell, ComputerValue value) {
@@ -1558,12 +1577,16 @@ public final class ComputerRuntime {
 		EXPRESSION_LIMIT, EXTENSION,
 		FUNCTION_NAME, FUNCTION_PARAMETERS, UNKNOWN_FUNCTION, FUNCTION_ARITY, FUNCTION_DEPTH,
 		PARAMETER_SCOPE, RETURN_SCOPE, FUNCTION_COMMAND, FUNCTION_LOCAL, MISSING_RETURN,
-		PROCEDURE_NAME, UNKNOWN_PROCEDURE, PROCEDURE_ARITY
+		PROCEDURE_NAME, UNKNOWN_PROCEDURE, PROCEDURE_ARITY, FUNCTION_RECURSION;
+
+		public String messageKey() {
+			return "scratch.problem." + name().toLowerCase(Locale.ROOT);
+		}
 	}
 
 	public record Diagnostic(Problem problem, int blockIndex) {
 		public Component message(ComputerCapacity capacity) {
-			String key = "create_biotech.biocomputing.scratch.problem." + problem.name().toLowerCase(Locale.ROOT);
+			String key = "create_biotech.biocomputing." + problem.messageKey();
 			return switch (problem) {
 				case INPUT_PORT -> Component.translatable(key, capacity.inputPorts());
 				case OUTPUT_LINE -> Component.translatable(key, capacity.outputLines());
@@ -1633,6 +1656,21 @@ public final class ComputerRuntime {
 			if (diagnostic != null)
 				return diagnostic.blockIndex();
 			return status.isError() ? activeBlockIndex : -1;
+		}
+	}
+
+	// A stop or a hard failure must unwind nested expressions before the enclosing
+	// command can use their result, including when evaluating event or binding inputs.
+	private static final class StopInvocation extends RuntimeException {
+		static final StopInvocation INSTANCE = new StopInvocation();
+		private StopInvocation() { super(null, null, false, false); }
+	}
+
+	private static final class ProgramFailure extends RuntimeException {
+		final Status status;
+		ProgramFailure(Status status) {
+			super(null, null, false, false);
+			this.status = status;
 		}
 	}
 

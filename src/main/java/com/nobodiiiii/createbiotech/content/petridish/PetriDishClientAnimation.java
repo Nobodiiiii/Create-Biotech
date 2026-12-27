@@ -138,7 +138,8 @@ final class PetriDishClientAnimation {
 
 	static @Nullable
 	LivingEntity getClientPreviewEntity(PetriDishBlockEntity operationOwner) {
-		if (operationOwner.getLevel() == null || !operationOwner.getLevel().isClientSide || operationOwner.recordedEntityId == null)
+		if (operationOwner.getLevel() == null || !operationOwner.getLevel().isClientSide
+			|| operationOwner.recordedEntityId == null || operationOwner.isBionicTarget())
 			return null;
 
 		if (operationOwner.clientPreviewEntity != null && Objects.equals(operationOwner.clientPreviewEntityId, operationOwner.recordedEntityId)

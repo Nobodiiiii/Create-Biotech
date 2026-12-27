@@ -33,7 +33,7 @@ public record ComputerProgramPacket(int menuId, Action action, long expectedRevi
 
 		public boolean changesMerge() { return this == ENABLE_MERGE || this == DISABLE_MERGE; }
 	}
-	public enum EditResult { SYNC, ACCEPTED, CONFLICT, REJECTED, LIBRARY_LOCKED, INCOMPLETE, STOCK_LINK_REQUIRED, BLOCK_LIMIT }
+	public enum EditResult { SYNC, ACCEPTED, CONFLICT, REJECTED, LIBRARY_LOCKED, INCOMPLETE, STOCK_LINK_REQUIRED, BLOCK_LIMIT, INVALID_PLACEMENT }
 
 	public ComputerProgramPacket(RegistryFriendlyByteBuf buffer) {
 		this(

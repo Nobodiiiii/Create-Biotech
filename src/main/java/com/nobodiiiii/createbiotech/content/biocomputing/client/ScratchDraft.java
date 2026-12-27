@@ -31,10 +31,12 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.EmptyIn
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Input;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Literal;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Op;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.PlacementIssue;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Shape;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Slot;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Socket;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Problem;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.Snapshot;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Placed;
 
@@ -63,6 +65,8 @@ final class ScratchDraft {
 	private ComputerProgram cachedSnapshot;
 	private final List<Tile> indexedBlocks = new ArrayList<>();
 	private long indexedRevision = -1;
+	private long placementRevision = -1;
+	private PlacementIssues placementIssues = new PlacementIssues(-1, Map.of());
 
 	ScratchDraft(ComputerProgram program) {
 		load(program);
@@ -171,6 +175,48 @@ final class ScratchDraft {
 
 	long revision() {
 		return revision;
+	}
+
+	record PlacementIssues(int firstBlock, Map<Tile, Problem> problems) {}
+
+	// Recompute on the first validation after a drop, rename, paste, undo or reload.
+	// Use the same snapshot and pre-order as server diagnostics, not structural equality.
+	PlacementIssues placementIssues() {
+		if (placementRevision == revision)
+			return placementIssues;
+		ComputerProgram program = snapshot();
+		List<PlacementIssue> issues = program.placementIssues();
+		Map<Tile, Problem> problems = new IdentityHashMap<>();
+		int first = -1;
+		if (!issues.isEmpty()) {
+			Map<Block, Integer> indices = program.indexBlocks();
+			for (PlacementIssue issue : issues)
+				problems.put(blockAt(indices.get(issue.block())), issue.problem());
+			first = indices.get(issues.getFirst().block());
+		}
+		// Loose pieces have no execution index. Mark them without blocking unrelated scripts.
+		for (CanvasStack stack : detachedStacks)
+			for (Tile tile : stack.tiles)
+				checkDetached(tile, false, problems);
+		for (LooseData data : looseData)
+			if (data.element instanceof Tile tile)
+				checkDetached(tile, false, problems);
+		placementIssues = new PlacementIssues(first, Collections.unmodifiableMap(problems));
+		placementRevision = revision;
+		return placementIssues;
+	}
+
+	private static void checkDetached(Tile tile, boolean inLoop, Map<Tile, Problem> problems) {
+		Problem problem = tile.op().scopeProblem(null, inLoop);
+		if (problem != null)
+			problems.put(tile, problem);
+		for (Field field : tile.fields)
+			if (field.value instanceof Tile child)
+				checkDetached(child, inLoop, problems);
+		boolean bodyInLoop = inLoop || tile.op().isLoop();
+		for (List<Tile> body : tile.bodies)
+			for (Tile child : body)
+				checkDetached(child, bodyInLoop, problems);
 	}
 
 	@Nullable

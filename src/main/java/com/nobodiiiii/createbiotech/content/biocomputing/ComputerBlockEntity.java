@@ -440,6 +440,9 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 		var unavailable = program.firstUnavailableBlock(group.libraries());
 		if (unavailable != null)
 			return unavailable.definition().missing() ? "scratch.status.missing_block" : "scratch.status.library_locked";
+		var issues = program.placementIssues();
+		if (!issues.isEmpty())
+			return issues.getFirst().problem().messageKey();
 		return program.hasEmptyInputs() ? "scratch.fill_inputs" : null;
 	}
 
