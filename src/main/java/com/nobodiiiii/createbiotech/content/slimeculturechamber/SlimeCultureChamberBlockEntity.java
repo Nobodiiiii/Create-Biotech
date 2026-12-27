@@ -34,32 +34,27 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	static final int OPEN_TICKS = 8;
 	static final int DROP_TICKS = 12;
 	static final int RELEASE_TICKS = OPEN_TICKS * 2 + DROP_TICKS;
-	private static final int SYNC_INTERVAL = 4;
-	private static final int PLAYBACK_TICKS = 2 * SYNC_INTERVAL;
 
 	@Nullable
 	private final ChamberInventory inventory;
 	@Nullable
 	private final ChamberFeed feed;
+	@Nullable
+	private final ChamberGrowthPulse pulse;
 	private ItemStack greenprint = ItemStack.EMPTY;
 	private int releaseTicks;
-	private int syncDelay;
 	private boolean syncGreenprint;
 
 	private int clientBoxes;
 	private boolean clientPackage;
 	private int animationTicks;
-	private float olderGrowth;
-	private float previousGrowth;
-	private float growth;
-	private int interpolationTicks;
-	private long lastGrowthSample;
 
 	public SlimeCultureChamberBlockEntity(BlockPos pos, BlockState state) {
 		super(CBBlockEntityTypes.SLIME_CULTURE_CHAMBER.get(), pos, state);
 		boolean anchor = state.getValue(SlimeCultureChamberBlock.PART) == SlimeCultureChamberBlock.ANCHOR_PART;
 		inventory = anchor ? new ChamberInventory(this) : null;
 		feed = anchor ? new ChamberFeed(this) : null;
+		pulse = anchor ? new ChamberGrowthPulse() : null;
 	}
 
 	// Port blocks have no inventory or tank of their own. Both capabilities must be discoverable
@@ -146,8 +141,8 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 
 		inventory.resetPreview();
 		feed.reset();
+		pulse.reset();
 		feed.bind(server);
-		syncDelay = 0;
 		syncGreenprint = true;
 		notifyUpdate();
 		level.playSound(null, worldPosition, SoundEvents.BOOK_PAGE_TURN, SoundSource.BLOCKS, 0.7f, 1f);
@@ -182,24 +177,13 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		return inventory != null && inventory.hasPackage();
 	}
 
-	boolean mature() {
-		return feed != null && feed.mature();
+	boolean readyToRelease() {
+		return feed != null && feed.mature() && pulse.ready(feed.required());
 	}
 
 	ItemStack boxMimic(ItemStack input) {
 		CompoundTag body = GreenprintItem.cultivationEntity(greenprint);
 		return body == null ? ItemStack.EMPTY : CapturedEntityBoxHelper.boxSnapshot(input, body, feed.maxHealth());
-	}
-
-	void grew() {
-		setChanged();
-		if (mature()) {
-			syncDelay = 0;
-			sendData();
-			level.playSound(null, worldPosition.above(), SoundEvents.SLIME_BLOCK_PLACE, SoundSource.BLOCKS, .6f, 1.15f);
-		} else if (syncDelay == 0) {
-			syncDelay = SYNC_INTERVAL;
-		}
 	}
 
 	boolean releasing() {
@@ -211,17 +195,11 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 			return;
 		if (level.isClientSide) {
 			animationTicks++;
-			olderGrowth = previousGrowth;
-			previousGrowth = growth;
-			if (interpolationTicks > 0)
-				growth += (targetGrowth() - growth) / interpolationTicks--;
-			// The final server packet may arrive after the local animation has already closed.
-			if (releasing() && --releaseTicks == 0)
-				setClientGrowth(0);
+			pulse.clientTick();
+			if (releasing())
+				releaseTicks--;
 			return;
 		}
-		if (syncDelay > 0 && --syncDelay == 0)
-			sendData();
 		if (releasing()) {
 			releaseTicks--;
 			setChanged();
@@ -231,23 +209,29 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 				level.playSound(null, worldPosition, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, .55f, .85f);
 				sendData();
 			}
-		} else if (inventory.beginRequestedRelease()) {
+			return;
+		}
+
+		switch (pulse.tick(feed.consumed(), feed.required())) {
+		case ADVANCED -> setChanged();
+		case STARTED, READY -> notifyUpdate();
+		case SETTLED -> {
+			level.playSound(null, worldPosition.above(), SoundEvents.SLIME_BLOCK_PLACE, SoundSource.BLOCKS, .6f, 1.15f);
+			notifyUpdate();
+		}
+		case NONE -> {}
+		}
+		if (inventory.beginRequestedRelease()) {
 			feed.reset();
+			pulse.reset();
 			releaseTicks = RELEASE_TICKS;
 			level.playSound(null, worldPosition, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, .55f, .8f);
 			notifyUpdate();
 		}
 	}
 
-	private float targetGrowth() {
-		if (releasing())
-			return 1;
-		return feed.required() == 0 ? 0 : (float) ((double) feed.consumed() / feed.required());
-	}
-
-	private void setClientGrowth(float value) {
-		olderGrowth = previousGrowth = growth = value;
-		interpolationTicks = 0;
+	ChamberGrowthPulse pulse() {
+		return pulse;
 	}
 
 	float animationTime(float partialTick) {
@@ -255,11 +239,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	}
 
 	float growth(float partialTick) {
-		// Interpolate three confirmed steps with a continuous slope across client ticks.
-		// At constant flow this is linear. At a stop it settles without predicting more feed.
-		float remaining = 1 - partialTick;
-		return previousGrowth + .5f * (partialTick * partialTick * (growth - previousGrowth)
-			- remaining * remaining * (previousGrowth - olderGrowth));
+		return releasing() ? 1 : pulse.growth(feed.required(), partialTick);
 	}
 
 	float releaseTime(float partialTick) {
@@ -285,6 +265,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 			return;
 		inventory.save(tag, registries);
 		feed.save(tag);
+		pulse.write(tag);
 		tag.putInt("ReleaseTicks", releaseTicks);
 		if (!greenprint.isEmpty())
 			tag.put("Greenprint", greenprint.saveOptional(registries));
@@ -298,6 +279,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		greenprint = ItemStack.parseOptional(registries, tag.getCompound("Greenprint"));
 		inventory.load(tag, registries);
 		feed.load(tag);
+		pulse.read(tag, feed.consumed(), false);
 		releaseTicks = hasPackage() ? Mth.clamp(tag.getInt("ReleaseTicks"), 0, RELEASE_TICKS) : 0;
 		// Contraptions may restore NBT onto an already placed controller in a watched chunk.
 		syncGreenprint = true;
@@ -309,9 +291,8 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		if (inventory == null)
 			return tag;
 		feed.save(tag);
+		pulse.write(tag);
 		tag.putLong("Required", feed.required());
-		if (level != null)
-			tag.putLong("GrowthSample", level.getGameTime());
 		tag.putInt("ReleaseTicks", releaseTicks);
 		tag.putInt("BoxCount", inventory.getStackInSlot(ChamberInventory.INPUT).getCount());
 		tag.putBoolean("Packaged", hasPackage());
@@ -339,29 +320,13 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	public void readClient(CompoundTag tag, HolderLookup.Provider registries) {
 		if (feed == null)
 			return;
-		float previousTarget = targetGrowth();
 		if (tag.contains("Greenprint"))
 			greenprint = ItemStack.parseOptional(registries, tag.getCompound("Greenprint"));
 		feed.readClient(tag);
-		boolean wasReleasing = releasing();
+		pulse.read(tag, feed.consumed(), !tag.contains("Greenprint"));
 		releaseTicks = tag.getInt("ReleaseTicks");
 		clientBoxes = tag.getInt("BoxCount");
 		clientPackage = tag.getBoolean("Packaged");
-		float target = targetGrowth();
-		if (tag.contains("Greenprint") || target < previousTarget || wasReleasing && !releasing()) {
-			setClientGrowth(target);
-		} else if (target > previousTarget) {
-			// Space samples by server ticks, not arrival time. Keep a little confirmed growth
-			// in hand for late packets. Box updates with no growth leave the line untouched.
-			long sample = tag.getLong("GrowthSample");
-			interpolationTicks = interpolationTicks == 0 ? PLAYBACK_TICKS
-				: Math.clamp(interpolationTicks + sample - lastGrowthSample, SYNC_INTERVAL, PLAYBACK_TICKS + 2);
-			lastGrowthSample = sample;
-		}
-		if (releasing()) {
-			int opening = releaseTicks - DROP_TICKS - OPEN_TICKS;
-			interpolationTicks = Math.min(interpolationTicks, Math.max(1, opening));
-		}
 	}
 
 	@Override
@@ -375,9 +340,11 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 			tooltip.add(Component.translatable(key + (releasing() ? "packing" : "packed")).withStyle(ChatFormatting.GREEN));
 		} else if (feed.required() <= 0) {
 			tooltip.add(Component.translatable(key + "greenprint").withStyle(ChatFormatting.YELLOW));
-		} else if (mature()) {
+		} else if (readyToRelease()) {
 			tooltip.add(Component.translatable(key + (clientBoxes > 0 ? "ready" : "missing_box"))
 				.withStyle(clientBoxes > 0 ? ChatFormatting.GREEN : ChatFormatting.YELLOW));
+		} else if (feed.mature()) {
+			tooltip.add(Component.translatable(key + "settling").withStyle(ChatFormatting.AQUA));
 		} else {
 			tooltip.add(Component.translatable(key + "growth", feed.consumed(), feed.required()).withStyle(ChatFormatting.AQUA));
 		}

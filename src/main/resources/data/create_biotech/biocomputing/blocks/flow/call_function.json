@@ -1,7 +1,7 @@
 {
-  "category": "create_biotech:flow",
+  "category": "create_biotech:custom",
   "library": "create_biotech:core",
-  "order": 194,
+  "order": 30,
   "color": "#7B6094",
   "name": {
     "translate": "create_biotech.biocomputing.scratch.palette.call_function"
@@ -24,5 +24,6 @@
       "type": "number",
       "hint": "any"
     }
-  ]
+  ],
+  "section": "functions"
 }

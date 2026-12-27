@@ -1,0 +1,27 @@
+{
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.category.custom"
+  },
+  "short_name": {
+    "translate": "create_biotech.biocomputing.scratch.category.custom.short"
+  },
+  "icon": "minecraft:enchanted_book",
+  "color": "#7B6094",
+  "order": 500,
+  "sections": [
+    {
+      "id": "functions",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.functions"
+      },
+      "order": 100
+    },
+    {
+      "id": "procedures",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.procedures"
+      },
+      "order": 200
+    }
+  ]
+}

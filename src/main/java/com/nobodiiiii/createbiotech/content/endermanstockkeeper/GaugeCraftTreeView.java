@@ -89,10 +89,10 @@ final class GaugeCraftTreeView {
 	void resize(int width, int height) {
 		screenWidth = width;
 		screenHeight = height;
-		int w = Math.min(Math.min(460, width - 20), Math.max(300, graphWidth * 2 + 24));
+		int w = Math.min(Math.min(460, width - 20), Math.max(300, graphWidth * 2 + 40));
 		int h = Math.min(Math.min(310, height - 20), Math.max(190, graphHeight * 2 + 102));
 		bounds = new Rect2i((width - w) / 2, (height - h) / 2, w, h);
-		viewport = new Rect2i(bounds.getX() + 12, bounds.getY() + 54, w - 24, h - 102);
+		viewport = new Rect2i(bounds.getX() + 20, bounds.getY() + 54, w - 40, h - 102);
 		fit();
 	}
 
@@ -385,7 +385,7 @@ final class GaugeCraftTreeView {
 				x + w / 2, viewport.getY() + viewport.getHeight() / 2 - 4, LABEL);
 		}
 		graphics.disableScissor();
-		renderLegend(graphics, x + 12, y + h - 43, x + w - 12);
+		renderLegend(graphics, viewport.getX(), y + h - 43, viewport.getX() + viewport.getWidth());
 		if (hovered >= 0) {
 			GaugeCraftTree.Node node = tree.nodes().get(hovered);
 			List<Component> tooltip = new ArrayList<>();
@@ -398,7 +398,8 @@ final class GaugeCraftTreeView {
 				tooltip.add(Component.translatable("create_biotech.gauge_craft.tree.crafted", node.completed(),
 					fullView ? node.count() : compaction.productionCount(hovered)));
 			graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
-		} else if (mouseX >= x + 12 && mouseX < x + w - 12 && mouseY >= y + 19 && mouseY < y + 40) {
+		} else if (mouseX >= viewport.getX() && mouseX < viewport.getX() + viewport.getWidth()
+			&& mouseY >= y + 19 && mouseY < y + 40) {
 			List<Component> tooltip = new ArrayList<>();
 			tooltip.add(output.getHoverName().copy().append(" ×" + requested));
 			tooltip.add(status());
@@ -416,7 +417,7 @@ final class GaugeCraftTreeView {
 	}
 
 	private void renderHeader(GuiGraphics graphics, ItemStack output, int requested) {
-		int left = bounds.getX() + 12, right = bounds.getX() + bounds.getWidth() - 12, top = bounds.getY() + 20;
+		int left = viewport.getX(), right = left + viewport.getWidth(), top = bounds.getY() + 20;
 		StockKeeperCraftGui.slot(graphics, left, top, output);
 		int available = right - left - 22;
 		if (activeStep != null && available >= 172) {

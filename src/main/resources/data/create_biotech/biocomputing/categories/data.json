@@ -14,5 +14,35 @@
     "boolean",
     "item",
     "item_tag"
+  ],
+  "sections": [
+    {
+      "id": "variables",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.variables"
+      },
+      "order": 10
+    },
+    {
+      "id": "conversion",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.conversion"
+      },
+      "order": 20
+    },
+    {
+      "id": "lists",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.lists"
+      },
+      "order": 30
+    },
+    {
+      "id": "maps",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.maps"
+      },
+      "order": 40
+    }
   ]
 }

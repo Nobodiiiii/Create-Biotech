@@ -23,5 +23,12 @@
       "hint": "any",
       "default": 0
     }
+  ],
+  "section": "variables",
+  "also_in": [
+    {
+      "category": "create_biotech:custom",
+      "order": 10
+    }
   ]
 }

@@ -29,7 +29,7 @@ final class StockKeeperCraftGui {
 	private StockKeeperCraftGui() {}
 
 	// Only repeat one plain column. This keeps the corners intact and skips baked-in
-	// controls (search field, category delete cross, and footer confirmation button).
+	// controls (search field, clipboard clip, and footer confirmation button).
 	private static void strip(GuiGraphics graphics, ResourceLocation sheet, int x, int y, int width, int height,
 		int u, int v, int sourceWidth, int left, int right) {
 		graphics.blit(sheet, x, y, u, v, left, height);
@@ -91,18 +91,43 @@ final class StockKeeperCraftGui {
 			graphics.blit(fg.location, x, y, fg.getStartX(), fg.getStartY(), amount, fg.getHeight());
 	}
 
-	static void scrollBar(GuiGraphics graphics, int x, int y, int height, int offset, int visible, int size) {
-		if (size <= visible)
-			return;
-		int length = Math.max(10, height * visible / size);
-		int top = y + (height - length) * offset / (size - visible);
-		AllGuiTextures pad = AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_PAD;
-		graphics.fill(x, y, x + 5, y + height, 0x66301A13);
-		graphics.blit(pad.location, x, top, 5, length, pad.getStartX(), pad.getStartY(), 5, 1, 256, 256);
-		AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_TOP.render(graphics, x, top);
-		if (length > 16)
-			AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_MID.render(graphics, x, top + length / 2 - 4);
-		AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_BOT.render(graphics, x, top + length - 5);
+	record ScrollBar(int x, int y, int height, int offset, int visible, int size) {
+		private int length() {
+			return Math.max(10, height * visible / size);
+		}
+
+		private int top() {
+			return y + (height - length()) * offset / (size - visible);
+		}
+
+		void render(GuiGraphics graphics) {
+			if (size <= visible)
+				return;
+			int top = top(), length = length();
+			AllGuiTextures pad = AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_PAD;
+			graphics.fill(x, y, x + 5, y + height, 0x66301A13);
+			graphics.blit(pad.location, x, top, 5, length, pad.getStartX(), pad.getStartY(), 5, 1, 256, 256);
+			AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_TOP.render(graphics, x, top);
+			if (length > 16)
+				AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_MID.render(graphics, x, top + length / 2 - 4);
+			AllGuiTextures.STOCK_KEEPER_REQUEST_SCROLL_BOT.render(graphics, x, top + length - 5);
+		}
+
+		boolean contains(double mouseX, double mouseY) {
+			return size > visible && mouseX >= x - 1 && mouseX < x + 6 && mouseY >= y && mouseY < y + height;
+		}
+
+		double anchor(double mouseY) {
+			double scale = (height - length()) / (double) (size - visible);
+			return mouseY >= top() && mouseY < top() + length() ? mouseY - y - offset * scale : length() / 2.0;
+		}
+
+		int position(double mouseY, double anchor) {
+			if (size <= visible)
+				return 0;
+			double fraction = (mouseY - y - anchor) / (height - length());
+			return (int) Math.round(Mth.clamp(fraction, 0, 1) * (size - visible));
+		}
 	}
 
 	/** Retain vanilla keyboard and narration behaviour with Create's 18px button faces. */

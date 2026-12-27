@@ -17,5 +17,6 @@
       "type": "text",
       "socket": "variable_name"
     }
-  ]
+  ],
+  "section": "variables"
 }

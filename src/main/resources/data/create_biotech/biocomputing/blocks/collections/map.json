@@ -1,14 +1,8 @@
 {
-  "category": "create_biotech:collections",
+  "category": "create_biotech:data",
   "library": "create_biotech:core",
   "order": 80,
   "section": "maps",
-  "also_in": [
-    {
-      "category": "create_biotech:data",
-      "order": -10
-    }
-  ],
   "color": "#666666",
   "name": {
     "translate": "create_biotech.biocomputing.scratch.palette.map"

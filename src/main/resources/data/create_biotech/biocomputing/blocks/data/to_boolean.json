@@ -17,5 +17,6 @@
       "type": "text",
       "hint": "any"
     }
-  ]
+  ],
+  "section": "conversion"
 }

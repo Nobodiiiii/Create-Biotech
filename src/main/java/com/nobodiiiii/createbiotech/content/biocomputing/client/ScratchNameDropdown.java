@@ -6,11 +6,13 @@ import java.util.function.IntConsumer;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerItemReference;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Rect;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchPanelArt.Scrollbar;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.world.item.ItemStack;
 
 final class ScratchNameDropdown {
 	private static final int ROW_HEIGHT = 14;
@@ -18,7 +20,7 @@ final class ScratchNameDropdown {
 	private static final int TEXT_INSET = 4;
 	private static final int SCROLLBAR_GUTTER = Scrollbar.WIDTH + 1;
 	private final IntConsumer onSelect;
-	private final List<String> names;
+	private final List<Option> names;
 	private final String emptyLabel;
 	private final float originX;
 	private final float originY;
@@ -30,7 +32,23 @@ final class ScratchNameDropdown {
 	private int first;
 	private int selected;
 
-	ScratchNameDropdown(Font font, List<String> names, int initial, String emptyLabel, Rect anchor,
+	// Match references by their saved keys. Only explicit item IDs get a localized caption.
+	record Option(String label, @Nullable ItemStack icon) {
+		static Option plain(String text) { return new Option(text, null); }
+
+		static Option name(String key) {
+			if (key.indexOf(':') > 0) {
+				ItemStack stack = ComputerItemReference.read(key, true);
+				if (!stack.isEmpty())
+					return new Option(stack.getHoverName().getString(), stack);
+			}
+			return plain(key);
+		}
+
+		int iconWidth() { return icon == null ? 0 : ScratchCanvas.ITEM_ICON_ADVANCE; }
+	}
+
+	ScratchNameDropdown(Font font, List<Option> names, int initial, String emptyLabel, Rect anchor,
 		Rect panel, Rect available, float scale, IntConsumer onSelect) {
 		this.names = names;
 		this.onSelect = onSelect;
@@ -47,7 +65,8 @@ final class ScratchNameDropdown {
 		int localHeight = rows * ROW_HEIGHT + 2;
 		originY = y;
 
-		int labelWidth = names.stream().mapToInt(font::width).max().orElseGet(() -> font.width(emptyLabel));
+		int labelWidth = names.stream().mapToInt(name -> font.width(name.label) + name.iconWidth()).max()
+			.orElseGet(() -> font.width(emptyLabel));
 		int padding = 2 * TEXT_INSET + (scrollable ? SCROLLBAR_GUTTER : 0);
 		int preferredWidth = Math.max((int) Math.ceil(anchor.width() / this.scale), labelWidth + padding);
 		Rect horizontal = preferredWidth * this.scale <= panel.width() ? panel : available;
@@ -113,7 +132,6 @@ final class ScratchNameDropdown {
 		ScratchPanelArt.recess(graphics, bounds, 0xff352f28, 0xffa18b6e);
 		int hovered = indexAt(mouseX, mouseY);
 		int right = bounds.right() - (scrollable ? SCROLLBAR_GUTTER : 0) - 1;
-		int textX = TEXT_INSET;
 		int textOffsetY = Math.round((ROW_HEIGHT - (font.lineHeight - 1) * textScale) / 2f);
 		for (int row = 0; row < rows; row++) {
 			int index = first + row;
@@ -122,11 +140,13 @@ final class ScratchNameDropdown {
 				graphics.fill(1, y, right, y + ROW_HEIGHT, 0xff554534);
 			if (index == hovered)
 				graphics.fill(1, y, right, y + ROW_HEIGHT, 0xff72583a);
-			String label = names.isEmpty() ? emptyLabel : names.get(index);
+			Option option = names.isEmpty() ? Option.plain(emptyLabel) : names.get(index);
 			graphics.pose().pushPose();
-			graphics.pose().translate(textX, y + textOffsetY, 0);
+			graphics.pose().translate(TEXT_INSET, y + textOffsetY, 0);
 			graphics.pose().scale(textScale, textScale, 1);
-			graphics.drawString(font, label, 0, 0, ScratchPanelArt.LABEL_COLOR, false);
+			if (option.icon != null)
+				ScratchCanvas.drawItemIcon(graphics, option.icon, 0, (font.lineHeight - ScratchCanvas.ITEM_ICON_SIZE) / 2);
+			graphics.drawString(font, option.label, option.iconWidth(), 0, ScratchPanelArt.LABEL_COLOR, false);
 			graphics.pose().popPose();
 		}
 		scrollbar().render(graphics, (mouseX - originX) / scale, (mouseY - originY) / scale);

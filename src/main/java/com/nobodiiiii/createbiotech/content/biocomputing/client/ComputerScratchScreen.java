@@ -96,6 +96,7 @@ import net.minecraft.world.item.Items;
 
 public final class ComputerScratchScreen extends AbstractContainerScreen<ComputerProgramMenu> {
 	private static final int PALETTE_SCROLL_STEP = 27;
+	private static final ResourceLocation CUSTOM_CATEGORY = ComputerCatalog.id("custom");
 	private static final int PALETTE_PADDING = 4;
 	private static final int PALETTE_SCROLLBAR_GUTTER = 8;
 	private static final int SCREEN_MARGIN = 6;
@@ -162,6 +163,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private ComputerCatalog catalog = ComputerCatalog.client();
 	private Category category = catalog.categories().getFirst();
 	private final Map<ResourceLocation, ComputerBlockDefinition> paletteModes = new HashMap<>();
+	private long paletteRevision = -1;
 	private LibrarySet libraries;
 	private List<PaletteRow> paletteRows = List.of();
 	private int paletteContentHeight;
@@ -525,6 +527,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	}
 
 	private void rebuildPalette() {
+		paletteRevision = draft.revision();
 		List<PaletteRow> rows = new ArrayList<>();
 		int y = PALETTE_PADDING;
 		for (var section : category.sections()) {
@@ -534,6 +537,14 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			for (var block : section.blocks()) {
 				var mode = paletteModes.getOrDefault(block.id(), block);
 				y = addPaletteRow(rows, paletteEntry(Tile.create(mode), y));
+				if (category.id().equals(CUSTOM_CATEGORY)) {
+					List<Tile> shortcuts = draft.namedTiles(mode);
+					if (!shortcuts.isEmpty()) {
+						y = addPaletteRow(rows, new PaletteHeading(y, font.lineHeight + 4, text("defined." + mode.op().key())));
+						for (Tile shortcut : shortcuts)
+							y = addPaletteRow(rows, paletteEntry(shortcut, y));
+					}
+				}
 			}
 		}
 		paletteRows = List.copyOf(rows);
@@ -938,6 +949,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		if (category.id().equals(CUSTOM_CATEGORY) && paletteRevision != draft.revision())
+			rebuildPalette();
 		boolean canSubmit = drag == null && pendingAction == null && !hasConflict() && !draft.overLimit()
 			&& catalog.revision() == menu.programState().catalogRevision();
 		boolean running = menu.snapshot().status() == Status.RUNNING;
@@ -1178,7 +1191,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				Drop empty = layout.emptyAt(placed, x, y);
 				if (layout.modeAt(placed, x, y) != null) {
 					setTooltipForNextRenderPass(text("mode_help"));
-				} else if (control != null && control.tile().op().isFunctionSignature()) {
+				} else if (control != null && control.tile().op().hasParameters()) {
 					setTooltipForNextRenderPass(text(control.row() < 0 ? "add_parameter" : "remove_parameter"));
 				} else if (control != null) {
 					boolean branch = control.tile().op() == Op.IF_ELSE;
@@ -1547,8 +1560,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				InputPoint point = name.point();
 				List<String> choices = draft.choices(point, menu.snapshot());
 				int selectedChoice = choices.indexOf(point.field().selection());
-				List<String> labels = point.field().isOrderResult()
-					? choices.stream().map(key -> OrderResult.displayName(key).getString()).toList() : choices;
+				List<ScratchNameDropdown.Option> labels = choices.stream().map(key -> point.field().isOrderResult()
+					? ScratchNameDropdown.Option.plain(OrderResult.displayName(key).getString())
+					: ScratchNameDropdown.Option.name(key)).toList();
 				String emptyLabel = labels.isEmpty() ? text("no_names." + point.choiceDeclaration().key()).getString() : "";
 				openOptions(labels, selectedChoice, emptyLabel, anchor, (float) viewport.scale(), i -> draft.selectChoice(point, choices.get(i), menu.snapshot()));
 			}
@@ -1566,8 +1580,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			if (control.tile().op() == Op.IF_ELSE) {
 				if (!draft.editElseIf(control.tile(), control.row()))
 					flashStatus(text("else_if_limit", draft.blockLimit()), 0xffff8983);
-			} else if (control.tile().op().isFunctionSignature()) {
-				draft.editFunctionInputs(control.tile(), control.row() < 0);
+			} else if (control.tile().op().hasParameters()) {
+				draft.editParameters(control.tile(), control.row() < 0);
 			} else {
 				draft.editCollection(control.tile(), control.row());
 			}
@@ -1708,6 +1722,11 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		} else {
 			Drop target = released.target;
 			if (target != null) {
+				if (released.element instanceof Datum item && item.type == DataType.ITEM
+					&& target.location() instanceof InputPoint point && point.isNameChoice()) {
+					selectItemName(point, item.text);
+					return true;
+				}
 				CanvasPosition ejection = ejectionPosition(target);
 				Element dropped = released.element;
 				if (dropped instanceof Datum datum && target.location() instanceof InputPoint point) {
@@ -1929,6 +1948,11 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			draft.drop(sample, null, slot);
 	}
 
+	private void selectItemName(InputPoint point, String key) {
+		if (!draft.selectChoice(point, key, menu.snapshot()))
+			flashStatus(text("unknown_item_name"), 0xffff8983);
+	}
+
 	private void setItem(@Nullable Placed spot, @Nullable Drop slot, ItemStack stack) {
 		if (stack.isEmpty() || (spot == null && slot == null))
 			return;
@@ -1942,7 +1966,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			Datum item = new Datum(DataType.ITEM, value);
 			if (input != null)
 				finishInput();
-			if (draft.canDrop(item, null, destination))
+			if (destination.isNameChoice())
+				selectItemName(destination, value);
+			else if (draft.canDrop(item, null, destination))
 				draft.drop(item, null, destination);
 		} else if (input != null && input.spot.element() == spot.element()) {
 			input.setValue(value);
@@ -2090,11 +2116,11 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	private void openModeMenu(ComputerBlockDefinition current, Rect anchor, float scale, Consumer<ComputerBlockDefinition> select) {
 		var modes = catalog.choices(current);
-		List<String> labels = modes.stream().map(mode -> mode.caption().getString()).toList();
+		var labels = modes.stream().map(mode -> ScratchNameDropdown.Option.plain(mode.caption().getString())).toList();
 		openOptions(labels, modes.indexOf(current), "", anchor, scale, i -> select.accept(modes.get(i)));
 	}
 
-	private void openOptions(List<String> labels, int initial, String emptyLabel, Rect anchor, float scale, IntConsumer select) {
+	private void openOptions(List<ScratchNameDropdown.Option> labels, int initial, String emptyLabel, Rect anchor, float scale, IntConsumer select) {
 		int left = (int) Math.ceil(panelCoordinate(SCREEN_MARGIN, leftPos));
 		int right = (int) Math.floor(panelCoordinate(width - SCREEN_MARGIN, leftPos));
 		Rect available = new Rect(left, panelArea.y(), Math.max(1, right - left), panelArea.height());

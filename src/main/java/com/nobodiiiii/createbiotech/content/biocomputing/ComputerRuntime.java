@@ -56,9 +56,9 @@ public final class ComputerRuntime {
 	private static final MapValue EMPTY_MAP = new MapValue(Map.of());
 
 	private final List<Script> scripts = new ArrayList<>();
-	private final Map<String, List<Block>> procedures = new HashMap<>();
-	private final Map<String, FunctionDefinition> functions = new HashMap<>();
-	private final Deque<FunctionScope> calls = new ArrayDeque<>();
+	private final Map<String, Routine> procedures = new HashMap<>();
+	private final Map<String, Routine> functions = new HashMap<>();
+	private final Deque<CallScope> calls = new ArrayDeque<>();
 	private int evaluationDepth;
 	private final Map<String, ValueCell> variables = new LinkedHashMap<>();
 	private final Map<Block, ValueCell> inlineCollections = new IdentityHashMap<>();
@@ -130,7 +130,7 @@ public final class ComputerRuntime {
 		evalBudget = Math.max(MIN_EVALS_PER_TICK, blockLimit * 8);
 		// A binding or another function may call a function declared further down the canvas.
 		for (Block command : program.commands()) {
-			if (command.op() != Op.DEFINE_FUNCTION)
+			if (!command.op().isRoutineDefinition())
 				continue;
 			currentBlock = command;
 			String name = firstName(command);
@@ -144,8 +144,10 @@ public final class ComputerRuntime {
 				}
 				parameters.add(parameter);
 			}
-			if (name.isEmpty() || functions.putIfAbsent(name, new FunctionDefinition(command, List.copyOf(parameters))) != null) {
-				report(Problem.FUNCTION_NAME, io);
+			boolean procedure = command.op() == Op.DEFINE_PROCEDURE;
+			Map<String, Routine> definitions = procedure ? procedures : functions;
+			if (name.isEmpty() || definitions.putIfAbsent(name, new Routine(command, List.copyOf(parameters))) != null) {
+				report(procedure ? Problem.PROCEDURE_NAME : Problem.FUNCTION_NAME, io);
 				finish(Status.FINISHED);
 				return;
 			}
@@ -164,7 +166,7 @@ public final class ComputerRuntime {
 			} else if (command.op() == Op.DEFINE_FREQUENCY || command.op() == Op.SET_STOCK_FREQUENCY) {
 				if (!loadDeclaration(command, io))
 					return;
-			} else if (command.op() != Op.DEFINE_FUNCTION)
+			} else if (!command.op().isRoutineDefinition())
 				scriptDeclarations.add(command);
 		}
 		sampleInitialSignals(io);
@@ -209,9 +211,7 @@ public final class ComputerRuntime {
 				return true;
 			}
 			List<Block> body = command.bodies().getFirst();
-			if (command.op() == Op.DEFINE_PROCEDURE) {
-				procedures.put(firstName(command), body);
-			} else if (command.op() == Op.EVERY) {
+			if (command.op() == Op.EVERY) {
 				if (!body.isEmpty()) {
 					Script script = new Script(null, body);
 					script.frames.push(new Frame(body, command, 0, timerStartTick));
@@ -539,11 +539,17 @@ public final class ComputerRuntime {
 				}
 			}
 			case CALL_PROCEDURE -> {
-				List<Block> body = procedures.get(firstName(block));
-				if (body != null && !body.isEmpty()) {
+				Routine procedure = procedures.get(firstName(block));
+				if (procedure == null)
+					throw new InvalidInput(Problem.UNKNOWN_PROCEDURE);
+				CallScope scope = arguments(block, procedure, io);
+				List<Block> body = procedure.block.bodies().getFirst();
+				if (!body.isEmpty()) {
 					Frame call = pushFrame(script, body, null, 1, now, io);
-					if (call != null)
+					if (call != null) {
 						call.procedure = true;
+						call.scope = scope;
+					}
 				}
 			}
 			case BROADCAST -> {
@@ -575,7 +581,13 @@ public final class ComputerRuntime {
 			}
 			case DEFINE_VARIABLE, SET, CHANGE, TOGGLE -> {
 				String name = firstName(block);
-				putVariable(name, assignedValue(block, name, io), io);
+				ComputerValue value = assignedValue(block, name, io);
+				CallScope scope = currentScope();
+				// A procedure can still update global variables it hasn't shadowed.
+				if (scope != null && (block.op() == Op.DEFINE_VARIABLE || scope.locals.containsKey(name)))
+					scope.assign(name, value);
+				else
+					putVariable(name, value, io);
 			}
 			case SEED_RANDOM -> random.setSeed((long) number(block, 0, io));
 			case LIST_ADD -> {
@@ -685,6 +697,8 @@ public final class ComputerRuntime {
 			return null;
 		}
 		Frame frame = new Frame(body, loop, count, now);
+		// Branches and loops keep the enclosing invocation, including across waits.
+		frame.scope = script.frames.getFirst().scope;
 		script.frames.push(frame);
 		return frame;
 	}
@@ -746,7 +760,8 @@ public final class ComputerRuntime {
 		return switch (block.op()) {
 			case CALL_FUNCTION -> callFunction(block, io);
 			case FUNCTION_PARAMETER -> {
-				ComputerValue argument = calls.isEmpty() ? null : calls.peek().parameters.get(firstName(block));
+				CallScope scope = currentScope();
+				ComputerValue argument = scope == null ? null : scope.parameters.get(firstName(block));
 				if (argument == null)
 					throw new InvalidInput(Problem.PARAMETER_SCOPE);
 				yield argument;
@@ -831,26 +846,45 @@ public final class ComputerRuntime {
 			throw new InvalidInput(Problem.EXPRESSION_LIMIT);
 	}
 
-	private record FunctionDefinition(Block block, List<String> parameters) {}
+	private record Routine(Block block, List<String> parameters) {}
 
-	private static final class FunctionScope {
+	private static final class CallScope {
 		final Map<String, ComputerValue> parameters = new HashMap<>();
-		final Map<String, ComputerValue> locals = new HashMap<>();
+		final Map<String, ValueCell> locals = new HashMap<>();
+		@Nullable Map<Block, ValueCell> collections;
+
+		void assign(String name, ComputerValue value) {
+			if (name.isEmpty() || locals.size() >= MAX_VARIABLES && !locals.containsKey(name))
+				throw new InvalidInput(Problem.FUNCTION_LOCAL);
+			locals.put(name, new ValueCell(value));
+		}
+	}
+
+	@Nullable
+	private CallScope currentScope() {
+		if (!calls.isEmpty())
+			return calls.peek();
+		return activeScript == null || activeScript.frames.isEmpty() ? null : activeScript.frames.getFirst().scope;
+	}
+
+	private CallScope arguments(Block call, Routine definition, ComputerIO io) {
+		if (call.inputs().size() - 1 != definition.parameters.size())
+			throw new InvalidInput(call.op() == Op.CALL_PROCEDURE ? Problem.PROCEDURE_ARITY : Problem.FUNCTION_ARITY);
+		// Evaluate once in caller order before installing the callee's scope.
+		CallScope scope = new CallScope();
+		for (int i = 0; i < definition.parameters.size(); i++)
+			scope.parameters.put(definition.parameters.get(i), value(call, i + 1, io));
+		return scope;
 	}
 
 	private ComputerValue callFunction(Block call, ComputerIO io) {
-		FunctionDefinition definition = functions.get(firstName(call));
+		Routine definition = functions.get(firstName(call));
 		if (definition == null)
 			throw new InvalidInput(Problem.UNKNOWN_FUNCTION);
-		if (call.inputs().size() - 1 != definition.parameters.size())
-			throw new InvalidInput(Problem.FUNCTION_ARITY);
 		if (calls.size() >= MAX_FUNCTION_DEPTH)
 			throw new InvalidInput(Problem.FUNCTION_DEPTH);
 
-		// Evaluate each argument once, left to right, while the caller's scope is still active.
-		FunctionScope scope = new FunctionScope();
-		for (int i = 0; i < definition.parameters.size(); i++)
-			scope.parameters.put(definition.parameters.get(i), value(call, i + 1, io));
+		CallScope scope = arguments(call, definition, io);
 		calls.push(scope);
 		try {
 			// Reporters must finish in this evaluation. Only local assignments, branches
@@ -875,9 +909,7 @@ public final class ComputerRuntime {
 					}
 					case DEFINE_VARIABLE, SET, CHANGE, TOGGLE -> {
 						String name = firstName(command);
-						if (name.isEmpty() || scope.locals.size() >= MAX_VARIABLES && !scope.locals.containsKey(name))
-							throw new InvalidInput(Problem.FUNCTION_LOCAL);
-						scope.locals.put(name, assignedValue(command, name, io));
+						scope.assign(name, assignedValue(command, name, io));
 					}
 					default -> throw new InvalidInput(Problem.FUNCTION_COMMAND);
 				}
@@ -1029,8 +1061,16 @@ public final class ComputerRuntime {
 		};
 	}
 
+	@Nullable
+	private ValueCell inlineCollection(Block block) {
+		CallScope scope = currentScope();
+		if (scope == null)
+			return inlineCollections.get(block);
+		return scope.collections == null ? null : scope.collections.get(block);
+	}
+
 	private ComputerValue evaluateCollection(Block block, ComputerIO io) {
-		ValueCell stored = inlineCollections.get(block);
+		ValueCell stored = inlineCollection(block);
 		if (stored != null)
 			return stored.value;
 		if (block.op() == Op.LIST) {
@@ -1076,7 +1116,7 @@ public final class ComputerRuntime {
 		String name = firstName(block);
 		String first = "";
 		String second = "";
-		if (block.inputs().get(1) instanceof Block inline && inline.op() == Op.LIST && !inlineCollections.containsKey(inline)) {
+		if (block.inputs().get(1) instanceof Block inline && inline.op() == Op.LIST && inlineCollection(inline) == null) {
 			// Evaluate only the two frequency items, even if the inline list has additional rows.
 			if (!inline.inputs().isEmpty())
 				first = input(inline, 0, io).strip();
@@ -1144,7 +1184,7 @@ public final class ComputerRuntime {
 				: io.orderStock(slot, address, List.of(orderEntry(input(block, 0, io), value(block, 1, io), io)));
 
 		List<OrderEntry> entries = new ArrayList<>();
-		if (block.inputs().getFirst() instanceof Block inline && inline.op() == Op.MAP && !inlineCollections.containsKey(inline)) {
+		if (block.inputs().getFirst() instanceof Block inline && inline.op() == Op.MAP && inlineCollection(inline) == null) {
 			// Inline orders can have repeated item rows, which the logistics layer sums.
 			for (int i = 0; i < inline.inputs().size(); i += 2) {
 				String item = input(inline, i, io).strip();
@@ -1306,26 +1346,33 @@ public final class ComputerRuntime {
 			return namedCollection(name, kind, create, io);
 		ComputerValue value = value(block, index, io);
 		Block owner = source instanceof Block reporter && reporter.op().isCollection() ? reporter : block;
-		// An inline destination holds its edits until the program is restarted.
+		// Inline edits inside procedures live only as long as that invocation.
+		CallScope scope = currentScope();
+		if (scope != null) {
+			if (scope.collections == null)
+				scope.collections = new IdentityHashMap<>();
+			return scope.collections.computeIfAbsent(owner, ignored -> new ValueCell(value));
+		}
 		return inlineCollections.computeIfAbsent(owner, ignored -> new ValueCell(value));
 	}
 
 	@Nullable
 	private ValueCell namedCollection(String name, Op kind, boolean create, ComputerIO io) {
-		ValueCell variable = variables.get(name);
+		ValueCell variable = variableCell(name);
 		if (variable != null || !create)
 			return variable;
 		putVariable(name, kind == Op.LIST ? EMPTY_LIST : EMPTY_MAP, io);
 		return variables.get(name);
 	}
 
+	@Nullable
+	private ValueCell variableCell(String name) {
+		CallScope scope = currentScope();
+		return scope == null ? variables.get(name) : scope.locals.getOrDefault(name, variables.get(name));
+	}
+
 	private ComputerValue variableValue(String name) {
-		if (!calls.isEmpty()) {
-			ComputerValue local = calls.peek().locals.get(name);
-			if (local != null)
-				return local;
-		}
-		ValueCell cell = variables.get(name);
+		ValueCell cell = variableCell(name);
 		return cell == null ? Missing.INSTANCE : cell.value;
 	}
 
@@ -1510,7 +1557,8 @@ public final class ComputerRuntime {
 		DIVIDE_BY_ZERO, MOD_BY_ZERO, MATH_DOMAIN, NUMERIC_OVERFLOW, STOCK_NETWORK, WIRELESS_NAME_LIMIT, STOCK_NAME_LIMIT, LOOP_SCOPE, ITERATION_SCOPE, EXPECTED_COLLECTION,
 		EXPRESSION_LIMIT, EXTENSION,
 		FUNCTION_NAME, FUNCTION_PARAMETERS, UNKNOWN_FUNCTION, FUNCTION_ARITY, FUNCTION_DEPTH,
-		PARAMETER_SCOPE, RETURN_SCOPE, FUNCTION_COMMAND, FUNCTION_LOCAL, MISSING_RETURN
+		PARAMETER_SCOPE, RETURN_SCOPE, FUNCTION_COMMAND, FUNCTION_LOCAL, MISSING_RETURN,
+		PROCEDURE_NAME, UNKNOWN_PROCEDURE, PROCEDURE_ARITY
 	}
 
 	public record Diagnostic(Problem problem, int blockIndex) {
@@ -1651,6 +1699,7 @@ public final class ComputerRuntime {
 		private long lastStableCheck;
 		private boolean awaitingNextIteration;
 		private boolean procedure;
+		@Nullable private CallScope scope;
 		private Iterator<MapValue.Entry> entries;
 		private MapValue.Entry entry;
 

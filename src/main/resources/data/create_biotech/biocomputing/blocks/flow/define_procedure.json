@@ -1,7 +1,7 @@
 {
-  "category": "create_biotech:flow",
+  "category": "create_biotech:custom",
   "library": "create_biotech:timing",
-  "order": 180,
+  "order": 10,
   "name": {
     "translate": "create_biotech.biocomputing.scratch.palette.define_procedure"
   },
@@ -12,8 +12,18 @@
   "operation": "create_biotech:define_procedure",
   "inputs": [
     {
-      "id": "value",
-      "type": "text"
+      "id": "name",
+      "type": "text",
+      "socket": "fixed_name",
+      "hint": "text"
+    },
+    {
+      "id": "parameter",
+      "type": "text",
+      "socket": "fixed_name",
+      "hint": "text"
     }
-  ]
+  ],
+  "section": "procedures",
+  "color": "#AC8750"
 }

@@ -267,8 +267,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 				boolean channelName = input instanceof Literal name && name.type() == DataType.CHANNEL_NAME;
 				if (socket.isChannel() != channelName)
 					throw new IllegalArgumentException("A channel reference requires a selected name");
-				if ((socket == Socket.FIXED_NAME || socket == Socket.CHANNEL_LABEL || socket == Socket.VARIABLE_NAME
-					|| op == Op.DEFINE_PROCEDURE || op == Op.CALL_PROCEDURE)
+				if ((socket == Socket.FIXED_NAME || socket == Socket.CHANNEL_LABEL || socket == Socket.VARIABLE_NAME)
 					&& !(input instanceof Literal))
 					throw new IllegalArgumentException("A declaration or variable name requires a literal");
 				boolean stockLinkSlot = socket == Socket.STOCK_LINK;
@@ -432,8 +431,8 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		COOLDOWN(1, Socket.VALUE),
 		TIMER(Shape.REPORTER),
 		RESET_TIMER(0),
-		DEFINE_PROCEDURE(1, Socket.VALUE),
-		CALL_PROCEDURE(0, Socket.VALUE),
+		DEFINE_PROCEDURE(1, Socket.FIXED_NAME, Socket.FIXED_NAME),
+		CALL_PROCEDURE(0, Socket.FIXED_NAME, Socket.VALUE),
 		DEFINE_FUNCTION(1, Socket.FIXED_NAME, Socket.FIXED_NAME),
 		CALL_FUNCTION(Shape.REPORTER, Socket.FIXED_NAME, Socket.VALUE),
 		FUNCTION_PARAMETER(Shape.REPORTER, Socket.FIXED_NAME),
@@ -596,8 +595,10 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		}
 		public int bodyCount(int inputs) { return this == IF_ELSE ? inputs + 1 : bodyCount; }
 		public int blockCost(int inputs) { return shape != Shape.COMMAND ? 0 : this == IF_ELSE ? inputs : 1; }
-		public boolean isFunctionSignature() { return this == DEFINE_FUNCTION || this == CALL_FUNCTION; }
-		public boolean hasVariableInputs() { return isCollection() || this == IF_ELSE || isFunctionSignature(); }
+		public boolean isRoutineDefinition() { return this == DEFINE_FUNCTION || this == DEFINE_PROCEDURE; }
+		public boolean isRoutineCall() { return this == CALL_FUNCTION || this == CALL_PROCEDURE; }
+		public boolean hasParameters() { return isRoutineDefinition() || isRoutineCall(); }
+		public boolean hasVariableInputs() { return isCollection() || this == IF_ELSE || hasParameters(); }
 		public String key() { return key; }
 
 		public boolean isCollection() {
@@ -615,13 +616,13 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		}
 
 		public int maxInputs() {
-			if (isFunctionSignature())
+			if (hasParameters())
 				return 1 + MAX_FUNCTION_PARAMETERS;
 			return this == IF_ELSE ? MAX_BLOCKS : sockets.size() * (isCollection() ? MAX_COLLECTION_ROWS : 1);
 		}
 
 		public boolean acceptsInputCount(int count) {
-			if (this == IF_ELSE || isFunctionSignature())
+			if (this == IF_ELSE || hasParameters())
 				return count >= 1 && count <= maxInputs();
 			return isCollection() ? count >= 0 && count <= maxInputs() && count % sockets.size() == 0 : count == sockets.size();
 		}

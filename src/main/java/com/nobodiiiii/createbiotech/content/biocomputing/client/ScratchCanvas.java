@@ -37,6 +37,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.Loo
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.LoosePoint;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.StackPoint;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchDraft.Tile;
+import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchNameDropdown.Option;
 import com.simibubi.create.AllBlocks;
 
 import net.minecraft.Util;
@@ -80,9 +81,9 @@ final class ScratchCanvas {
 	private static final int HAT_RISE = 4;
 	private static final int ROW_CONTROL_SIZE = 14;
 	private static final int ROW_SIGN_LENGTH = 6;
-	private static final int ITEM_ICON_SIZE = 12;
+	static final int ITEM_ICON_SIZE = 12;
 	private static final int ITEM_ICON_GAP = 2;
-	private static final int ITEM_ICON_ADVANCE = ITEM_ICON_SIZE + ITEM_ICON_GAP;
+	static final int ITEM_ICON_ADVANCE = ITEM_ICON_SIZE + ITEM_ICON_GAP;
 	private static final int ITEM_TEXT_PADDING = LITERAL_TEXT_PADDING + 1;
 	private static final int MAX_ITEM_WIDTH = 180;
 	private static final int BLOCK_INK = 0xfff7ecd9;
@@ -381,17 +382,21 @@ final class ScratchCanvas {
 		return ComputerItemReference.read(datum.text, true);
 	}
 
+	static void drawItemIcon(GuiGraphics graphics, ItemStack stack, int x, int y) {
+		graphics.pose().pushPose();
+		graphics.pose().translate(x, y, 0);
+		graphics.pose().scale(ITEM_ICON_SIZE / 16f, ITEM_ICON_SIZE / 16f, 1);
+		// Keep item depth within the control's layer without changing lighting normals.
+		graphics.pose().last().pose().scale(1, 1, 1 / 256f);
+		graphics.renderItem(stack, 0, 0);
+		graphics.pose().popPose();
+	}
+
 	private void drawItem(GuiGraphics graphics, Rect bounds, ItemStack stack, String caption, int ink) {
 		int textX = bounds.x + DATA_TEXT_INSET_X;
 		int available = bounds.width - ITEM_TEXT_PADDING;
 		if (!stack.isEmpty()) {
-			graphics.pose().pushPose();
-			graphics.pose().translate(textX, bounds.centeredY(ITEM_ICON_SIZE), 0);
-			graphics.pose().scale(ITEM_ICON_SIZE / 16f, ITEM_ICON_SIZE / 16f, 1);
-			// Fit GuiGraphics' item depth into this piece's layer without changing the lighting normals.
-			graphics.pose().last().pose().scale(1, 1, 1 / 256f);
-			graphics.renderItem(stack, 0, 0);
-			graphics.pose().popPose();
+			drawItemIcon(graphics, stack, textX, bounds.centeredY(ITEM_ICON_SIZE));
 			textX += ITEM_ICON_ADVANCE;
 			available -= ITEM_ICON_ADVANCE;
 		}
@@ -418,7 +423,8 @@ final class ScratchCanvas {
 		private final Insertion insertion;
 		private final InlineInput editor;
 		private final Map<Tile, Header> headers = new IdentityHashMap<>();
-		private final Map<String, Tile> functions = new HashMap<>();
+		private final Map<ScratchDraft.Signature, Tile> routines = new HashMap<>();
+		private final Map<String, Option> nameLabels = new HashMap<>();
 		private final List<Layer> layers = new ArrayList<>();
 		private Layer layer;
 		private final List<Placed> placed = new ArrayList<>();
@@ -456,12 +462,14 @@ final class ScratchCanvas {
 			}
 		}
 
-		private String choiceCaption(Tile owner, Field field) {
+		private Option choiceCaption(Tile owner, Field field) {
 			if (palettePreview && field.isChannel() && field.selection().isEmpty())
-				return text(field.slot.socket() == Socket.REDSTONE_CHANNEL ? "default_channel_name" : "default_network_name").getString();
+				return Option.plain(text(field.slot.socket() == Socket.REDSTONE_CHANNEL ? "default_channel_name" : "default_network_name").getString());
 			if (isSourceField(field))
-				return text("select_name").getString();
-			return ScratchCanvas.choiceCaption(owner, field);
+				return Option.plain(text("select_name").getString());
+			if (!field.isOrderResult() && !field.selection().isEmpty())
+				return nameLabels.computeIfAbsent(field.selection(), Option::name);
+			return Option.plain(ScratchCanvas.choiceCaption(owner, field));
 		}
 
 		private int color(int argb) {
@@ -667,6 +675,8 @@ final class ScratchCanvas {
 
 		Drop inputDropAt(ScratchDraft draft, Element element, Location from, double x, double y, DragBounds bounds) {
 			NameControl control = nameControlAt(blockAt(x, y), x, y);
+			if (control != null && control.point.isNameChoice() && element instanceof Datum item && item.type == DataType.ITEM)
+				return new Drop(control.bounds, control.point, ScratchValueShape.ITEM, false, false);
 			if (control != null && !draft.canDrop(element, from, control.point, true))
 				return null;
 			Drop name = itemInputAt(x, y);
@@ -715,8 +725,8 @@ final class ScratchCanvas {
 		private void declarationRoots(ScratchDraft draft) {
 			List<Tile> commands = draft.commands;
 			for (Tile tile : commands)
-				if (tile.op() == Op.DEFINE_FUNCTION && !tile.fields.getFirst().name().isEmpty())
-					functions.putIfAbsent(tile.fields.getFirst().name(), tile);
+				if (tile.op().isRoutineDefinition() && !tile.fields.getFirst().name().isEmpty())
+					routines.putIfAbsent(tile.signature(), tile);
 			MovingSelection moving = insertion == null ? null : insertion.selection;
 			int y = ROOT_MARGIN;
 			for (int i = 0; i < commands.size(); i++) {
@@ -918,7 +928,7 @@ final class ScratchCanvas {
 					left = socket.right() + SLOT_MARGIN;
 				}
 			}
-			if (tile.op().isFunctionSignature()) {
+			if (tile.op().hasParameters()) {
 				int x = bounds.right() - header.inset - ROW_CONTROL_SIZE;
 				int y = row.centeredY(ROW_CONTROL_SIZE);
 				if (canAddParameter(tile)) {
@@ -939,7 +949,7 @@ final class ScratchCanvas {
 				return bounds;
 			}
 			Datum datum = (Datum) element;
-			Rect bounds = new Rect(x, y, dataWidth(datum), DATUM_HEIGHT);
+			Rect bounds = new Rect(x, y, dataWidth(datum, false), DATUM_HEIGHT);
 			datum(datum, from, bounds, false, null, false, Outline.NONE);
 			return bounds;
 		}
@@ -950,7 +960,7 @@ final class ScratchCanvas {
 			Element contents = visibleValue(field);
 			if (tile.showsDropdown(field)) {
 				nameControls.add(new NameControl(socket, point));
-				if (field.usesVariableChoice() || field.isChannel())
+				if (point.isNameChoice())
 					layer.drops.add(new Drop(socket, point, expected, coloredItems, allowsItemTag));
 				Sprite face = dropdown(socket, choiceCaption(tile, field), isSourceField(field) ? GUIDE : 0);
 				inputSprites.put(field, face);
@@ -970,7 +980,8 @@ final class ScratchCanvas {
 			boolean singleItem = field.slot.socket().isItemCollection()
 				&& (actual == ScratchValueShape.ITEM || actual == ScratchValueShape.ITEM_TAG || actual == ScratchValueShape.TEXT);
 			boolean tagInItem = actual == ScratchValueShape.ITEM_TAG && expected == ScratchValueShape.ITEM && allowsItemTag;
-			boolean different = expected != ScratchValueShape.ANY && actual != expected && !singleItem && !tagInItem;
+			boolean different = expected != ScratchValueShape.ANY && actual != expected && !singleItem && !tagInItem
+				&& !(point.isFixedName() && actual == ScratchValueShape.ITEM);
 			Outline outline = different && actual != ScratchValueShape.ANY ? Outline.MISMATCH : Outline.NONE;
 			if (different)
 				sprite(socket, expected.region, SOCKET_FILL, SOCKET_EDGE);
@@ -979,9 +990,12 @@ final class ScratchCanvas {
 			inputSprites.put(field, face);
 		}
 
-		private Sprite dropdown(Rect bounds, String caption, int outline) {
+		private Sprite dropdown(Rect bounds, Option option, int outline) {
 			Sprite face = sprite(bounds, Region.TEXT, LITERAL_TINT, outline);
-			label(caption, bounds.x + DATA_TEXT_INSET_X, bounds, VALUE_INK);
+			int x = bounds.x + DATA_TEXT_INSET_X;
+			if (option.icon() != null)
+				layer.pieces.add(new Drawing(bounds, graphics -> drawItemIcon(graphics, option.icon(), x, bounds.centeredY(ITEM_ICON_SIZE))));
+			label(option.label(), x + option.iconWidth(), bounds, VALUE_INK);
 			dropdownArrow(bounds, VALUE_INK);
 			return face;
 		}
@@ -1005,9 +1019,12 @@ final class ScratchCanvas {
 				if (datum.type == DataType.ITEM && placement.nameSlot() == null)
 					items.add(placement);
 			}
+			Option name = from instanceof InputPoint point && point.isFixedName() ? itemName(datum) : null;
 			if (editor != null && editor.spot.element == datum) {
 				editor.place(bounds);
 				layer.pieces.add(new Drawing(bounds, graphics -> editor.renderWidget(graphics, 0, 0, 0)));
+			} else if (name != null && name.icon() != null) {
+				itemContent(bounds, datum, name.icon(), name.label());
 			} else if (datum.type == DataType.ITEM || datum.type == DataType.ITEM_TAG || datum.type == DataType.STOCK_LINK) {
 				ItemStack stack = itemStack(datum);
 				itemContent(bounds, datum, stack, itemLabel(datum, stack));
@@ -1112,17 +1129,17 @@ final class ScratchCanvas {
 		}
 
 		private boolean canAddParameter(Tile tile) {
-			if (tile.op() == Op.DEFINE_FUNCTION)
+			if (tile.op().isRoutineDefinition())
 				return tile.fields.size() < tile.op().maxInputs();
-			Tile function = functions.get(tile.fields.getFirst().name());
-			return function != null && tile.fields.size() < function.fields.size();
+			Tile routine = routines.get(tile.signature());
+			return routine != null && tile.fields.size() < routine.fields.size();
 		}
 
 		private boolean canRemoveParameter(Tile tile) {
-			if (tile.op() == Op.DEFINE_FUNCTION)
+			if (tile.op().isRoutineDefinition())
 				return tile.fields.size() > 1;
-			Tile function = functions.get(tile.fields.getFirst().name());
-			return function != null && tile.fields.size() > function.fields.size();
+			Tile routine = routines.get(tile.signature());
+			return routine != null && tile.fields.size() > routine.fields.size();
 		}
 
 		private Header measure(Tile tile, @Nullable Socket parentSocket) {
@@ -1140,7 +1157,7 @@ final class ScratchCanvas {
 			int headerFields = tile.op() == Op.IF_ELSE ? 1 : tile.fields.size();
 			boolean hasMode = !tile.definition.saved().mode().isEmpty() && !tile.definition.missing();
 			String template = resolveItemListTitle(tile, tile.definition.label().getString());
-			if (tile.op().isFunctionSignature()) {
+			if (tile.op().hasParameters()) {
 				String arguments = IntStream.rangeClosed(2, headerFields).mapToObj(i -> "{" + i + "}")
 					.collect(Collectors.joining(", "));
 				template = template.replace("{2}", arguments);
@@ -1149,13 +1166,14 @@ final class ScratchCanvas {
 			if (pattern == null)
 				pattern = HeaderPattern.fallback(tile.definition.name().getString(), headerFields, hasMode);
 			List<String> spans = pattern.spans;
-			if (tile.op() == Op.CALL_FUNCTION) {
-				Tile function = functions.get(tile.fields.getFirst().name());
-				if (function != null) {
+			if (tile.op().isRoutineCall()) {
+				Tile routine = routines.get(tile.signature());
+				if (routine != null) {
 					for (int i = 0; i < pattern.fieldOrder.size(); i++) {
 						int index = pattern.fieldOrder.get(i);
-						if (index > 0 && index < function.fields.size())
-							spans.set(i, spans.get(i) + " " + shorten(function.fields.get(index).name(), 54));
+						if (index > 0 && index < routine.fields.size())
+							spans.set(i, spans.get(i) + " " + shorten(nameLabels.computeIfAbsent(
+								routine.fields.get(index).name(), Option::name).label(), 54));
 					}
 				}
 			}
@@ -1177,7 +1195,7 @@ final class ScratchCanvas {
 				left = socket.right() + SLOT_MARGIN;
 			}
 			int width = left + font.width(spans.getLast()) + inset;
-			if (tile.op().isFunctionSignature()) {
+			if (tile.op().hasParameters()) {
 				if (canAddParameter(tile))
 					width += ROW_CONTROL_SIZE + SLOT_MARGIN;
 				if (canRemoveParameter(tile))
@@ -1233,9 +1251,19 @@ final class ScratchCanvas {
 				|| field.value != null && insertion.lifts(field.value));
 		}
 
-		private int dataWidth(Datum datum) {
+		@Nullable
+		private Option itemName(Datum datum) {
+			// Channel labels and names from older programs may store an item ID as plain text.
+			return datum.type == DataType.TEXT && datum.text.indexOf(':') > 0
+				? nameLabels.computeIfAbsent(datum.text.strip(), Option::name) : null;
+		}
+
+		private int dataWidth(Datum datum, boolean fixedName) {
 			if (editor != null && editor.spot.element == datum)
 				return editor.slotWidth();
+			Option name = fixedName ? itemName(datum) : null;
+			if (name != null && name.icon() != null)
+				return itemWidth(name.icon(), name.label());
 			return switch (datum.type) {
 				case BOOLEAN -> Region.BOOLEAN.width();
 				case ITEM, ITEM_TAG, STOCK_LINK -> {
@@ -1247,15 +1275,19 @@ final class ScratchCanvas {
 		}
 
 		private Rect socketBounds(Tile owner, Field field, int left, int y, int rowHeight) {
-			if (owner.showsDropdown(field))
-				return dropdownBounds(choiceCaption(owner, field), left, y, rowHeight);
+			if (owner.showsDropdown(field)) {
+				Option option = choiceCaption(owner, field);
+				Rect text = dropdownBounds(option.label(), left, y, rowHeight);
+				return new Rect(text.x, text.y, text.width + option.iconWidth(), text.height);
+			}
 			int x = left + SLOT_MARGIN;
 			Element value = visibleValue(field);
 			if (value instanceof Tile child) {
 				Header header = measure(child, field.slot.socket());
 				return header.boundsAt(x, y + (rowHeight - header.height) / 2);
 			}
-			int width = value instanceof Datum datum ? dataWidth(datum) : switch (field.slot.socket()) {
+			int width = value instanceof Datum datum
+				? dataWidth(datum, field.slot.isFixedName() || field.slot.socket() == Socket.CHANNEL_LABEL) : switch (field.slot.socket()) {
 				case LIST, MAP, LIST_REFERENCE, MAP_REFERENCE, LIST_TARGET, MAP_TARGET, STOCK_ITEMS, ORDER_ITEMS, VARIABLE_NAME, STOCK_LINK -> 58;
 				case CONDITION -> 40;
 				default -> 26;
@@ -1389,7 +1421,7 @@ final class ScratchCanvas {
 	record Drop(Rect area, Location location, @Nullable ScratchValueShape shape, boolean includeItemColor, boolean allowsItemTag) {
 		@Nullable
 		InputPoint itemSlot() {
-			if (shape == ScratchValueShape.STOCK_LINK && location instanceof InputPoint point)
+			if (location instanceof InputPoint point && (shape == ScratchValueShape.STOCK_LINK || point.isNameChoice()))
 				return point;
 			if (location instanceof InputPoint point && point.field().value == null
 				&& (shape == ScratchValueShape.ITEM || shape == ScratchValueShape.ANY || point.field().slot.socket().isItemCollection()))

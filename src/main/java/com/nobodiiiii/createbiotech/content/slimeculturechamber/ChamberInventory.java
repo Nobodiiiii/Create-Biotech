@@ -74,7 +74,7 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 
 	private ItemStack preview() {
 		ItemStack input = boxes.getStackInSlot(INPUT);
-		if (!owner.mature() || input.isEmpty() || hasPackage() || owner.isRemoved())
+		if (!owner.readyToRelease() || input.isEmpty() || hasPackage() || owner.isRemoved())
 			return ItemStack.EMPTY;
 		if (preview.isEmpty())
 			preview = owner.boxMimic(input);

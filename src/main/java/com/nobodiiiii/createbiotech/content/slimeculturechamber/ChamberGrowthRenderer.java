@@ -39,31 +39,36 @@ final class ChamberGrowthRenderer {
 		// Server clock corrections must not move the breathing phase.
 		float phase = be.animationTime(partialTick) * (Mth.TWO_PI / 64)
 			+ (be.getBlockPos().hashCode() & 31) * .21f;
-		float pulse = Mth.sin(phase);
+		float breathe = Mth.sin(phase) * .022f * (1 - drop);
+		float squash = be.pulse().squash(partialTick);
+		float swell = be.pulse().swell(partialTick);
 		float fall = Math.max(0, (drop - SQUEEZE_END) / (1 - SQUEEZE_END));
 		pose.pushPose();
 		try {
 			pose.translate(0, Mth.lerp(fall * fall, FLOOR, WELL_BOTTOM), 0);
-			renderBody(body, pose, buffer, light, growth, drop, pulse);
+			// Keep the feet on the plate. Squashing displaces gel sideways before the
+			// new tissue expands and settles back to its actual size.
+			float width = 1 - breathe * .5f + .047f * squash + .018f * swell;
+			float height = 1 + breathe - .09f * squash + .055f * swell;
+			pose.scale(width, height, width);
+			renderBody(body, pose, buffer, light, growth, drop);
 		} finally {
 			pose.popPose();
 		}
 	}
 
 	private static void renderBody(BakedCapturedEntityIcon body, PoseStack pose, MultiBufferSource buffer,
-		int light, float growth, float drop, float pulse) {
+		int light, float growth, float drop) {
 		float span = Math.max(body.span(), .001f);
 		float height = Math.max(body.height(), .001f);
 		float scale = Math.min(1.8f, Math.min(MAX_HEIGHT / height, MAX_SPAN / span));
-		float breathe = pulse * .022f * (1 - drop);
 		// Draw the edges inward before the feet leave the floor. The body stretches slightly
 		// under its own weight, then collapses into the well with its head following last.
 		float throat = Math.min(1, HATCH_SPAN / (span * scale));
-		float width = scale * (1 - breathe * .5f) * Mth.lerp(smooth(0, SQUEEZE_END, drop), 1, throat);
-		float stretch = 1 + breathe + .045f * Mth.sin(drop * Mth.PI);
+		float width = scale * Mth.lerp(smooth(0, SQUEEZE_END, drop), 1, throat);
+		float stretch = 1 + .045f * Mth.sin(drop * Mth.PI);
 		pose.scale(width, scale * stretch, width);
-		// The two last interpolation steps can finish as the body narrows, before the fall.
-		if (growth < 1 && drop <= SQUEEZE_END) {
+		if (growth < 1) {
 			ChamberGrowthPlan plan = PLANS.computeIfAbsent(body, ChamberGrowthPlan::new);
 			plan.pose(growth);
 			body.render(pose, buffer, light, plan);

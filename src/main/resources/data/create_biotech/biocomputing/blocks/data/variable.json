@@ -19,5 +19,12 @@
       "type": "text",
       "socket": "fixed_name"
     }
+  ],
+  "section": "variables",
+  "also_in": [
+    {
+      "category": "create_biotech:custom",
+      "order": 20
+    }
   ]
 }

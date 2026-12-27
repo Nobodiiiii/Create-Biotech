@@ -118,7 +118,7 @@ final class ChamberFeed implements IFluidHandler {
 			intakeTick = now;
 			intake = used + accepted;
 			consumed += accepted;
-			owner.grew();
+			owner.setChanged();
 		}
 		return accepted;
 	}

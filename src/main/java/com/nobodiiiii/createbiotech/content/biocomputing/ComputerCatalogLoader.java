@@ -204,8 +204,7 @@ public final class ComputerCatalogLoader extends SimplePreparableReloadListener<
 					check(first.slots().equals(next.slots()) && first.shape() == next.shape() && first.result() == next.result()
 						&& first.bodyCount() == next.bodyCount() && first.isDeclaration() == next.isDeclaration()
 						&& first.op().hasVariableInputs() == next.op().hasVariableInputs()
-						&& (!first.op().hasVariableInputs() || first.op() == next.op())
-						&& nameOnly(first.op()) == nameOnly(next.op()), "Incompatible mode " + key);
+						&& (!first.op().hasVariableInputs() || first.op() == next.op()), "Incompatible mode " + key);
 				}
 				definitions.add(next);
 			}
@@ -219,10 +218,6 @@ public final class ComputerCatalogLoader extends SimplePreparableReloadListener<
 				check(placed.add(category.id), "Duplicate category " + category.id);
 				category.place(extra, definitions.getFirst());
 			}
-		}
-
-		private static boolean nameOnly(Op op) {
-			return op == Op.CALL_PROCEDURE || op == Op.DEFINE_PROCEDURE;
 		}
 
 		private CategoryBuilder categoryOf(JsonObject json) {
