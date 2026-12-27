@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.content.surgery;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -101,14 +102,16 @@ public final class SurgicalTableSupportManager {
 		Set<Long> removedTiles = new HashSet<>(batch.removed.size() * 2);
 		batch.removed.keySet().forEach(pos -> removedTiles.add(pos.asLong()));
 		List<SurgicalTablePlane.Plane> remainingPlanes = scanRemainingPlanes(level, batch.removed.keySet());
-		Set<SurgicalTableBlockEntity> finalPlaneHolders = identitySet();
-		for (SurgicalTablePlane.Plane plane : remainingPlanes)
-			for (BlockPos tile : plane.tiles())
-				if (level.getBlockEntity(tile) instanceof SurgicalTableBlockEntity table && table.hasSubjects())
-					finalPlaneHolders.add(table);
-
 		Set<SurgicalTableBlockEntity> affected = identitySet();
 		affected.addAll(batch.removed.values());
+		// Breaking a bridge can separate a body from its controller without touching its footprint.
+		// Even a controller that remains the north-west corner must redistribute its far side.
+		for (SurgicalTablePlane.Plane plane : remainingPlanes)
+			for (BlockPos tile : plane.tiles())
+				if ((remainingPlanes.size() > 1 || !tile.equals(plane.source()))
+					&& level.getBlockEntity(tile) instanceof SurgicalTableBlockEntity table && table.hasSubjects())
+					affected.add(table);
+
 		Set<SurgicalTableBlockEntity> tracked = SUBJECT_HOLDERS.get(level);
 		if (tracked != null)
 			for (SurgicalTableBlockEntity table : List.copyOf(tracked))
@@ -117,10 +120,24 @@ public final class SurgicalTableSupportManager {
 
 		Set<SurgicalTableBlockEntity> changed = identitySet();
 		Map<ChunkPos, List<ReleasedCube>> releases = new LinkedHashMap<>();
+		List<Transfer> transfers = new ArrayList<>();
 		for (SurgicalTableBlockEntity table : affected) {
 			if (!table.hasSubjects())
 				continue;
-			List<ReleasedCube> unsupported = table.releaseUnsupportedComponents();
+			Map<SurgicalTableBlockEntity, Map<UUID, BitSet>> destinations = new LinkedHashMap<>();
+			List<ReleasedCube> unsupported = table.releaseUnsupportedComponents(group -> {
+				SurgicalTableBlockEntity target = findController(level, remainingPlanes, table, group);
+				// Unloaded supports may return later. Never detach a group into a missing controller.
+				if (target == null) return !table.isRemoved();
+				if (target != table) {
+					var members = destinations.computeIfAbsent(target, ignored -> new LinkedHashMap<>());
+					group.components().forEach((key, cubes) ->
+						members.computeIfAbsent(key, ignored -> new BitSet()).or(cubes));
+				}
+				return true;
+			});
+			destinations.forEach((target, members) -> transfers.add(new Transfer(table, target,
+				new SurgicalTableBlockEntity.ComponentGroup(members))));
 			if (!unsupported.isEmpty()) {
 				releases.computeIfAbsent(new ChunkPos(table.getBlockPos()), ignored -> new ArrayList<>())
 					.addAll(unsupported);
@@ -131,35 +148,10 @@ public final class SurgicalTableSupportManager {
 		// Request exact client render geometry before the following block-entity sync removes the cubes.
 		releases.forEach((chunk, cubes) -> beginReleases(level, chunk.getWorldPosition(), cubes));
 
-		Set<SurgicalTableBlockEntity> migrationSources = identitySet();
-		migrationSources.addAll(batch.removed.values());
-		Map<BlockPos, BlockPos> finalControllers = new HashMap<>();
-		for (SurgicalTablePlane.Plane plane : remainingPlanes)
-			for (BlockPos tile : plane.tiles())
-				finalControllers.put(tile, plane.source());
-		for (SurgicalTableBlockEntity holder : finalPlaneHolders) {
-			BlockPos controller = finalControllers.get(holder.getBlockPos());
-			if (controller != null && !controller.equals(holder.getBlockPos()))
-				migrationSources.add(holder);
-		}
-		List<DetachedSubject> detached = new ArrayList<>();
-		for (SurgicalTableBlockEntity source : migrationSources) {
-			if (!source.hasSubjects())
-				continue;
-			BlockPos previousController = source.getBlockPos().immutable();
-			for (SurgicalSubject subject : source.detachSubjects())
-				detached.add(new DetachedSubject(previousController, subject));
-			changed.add(source);
-		}
-
-		for (DetachedSubject entry : detached) {
-			SurgicalTablePlane.Plane target = bestTargetPlane(level, remainingPlanes, entry.subject,
-				entry.previousController.getY());
-			if (target == null || target.source() == null
-				|| !(level.getBlockEntity(target.source()) instanceof SurgicalTableBlockEntity controller))
-				continue;
-			controller.adoptSubjects(entry.previousController, List.of(entry.subject));
-			changed.add(controller);
+		for (Transfer transfer : transfers) {
+			transfer.apply();
+			changed.add(transfer.source());
+			changed.add(transfer.target());
 		}
 		for (SurgicalTableBlockEntity table : changed)
 			if (!table.isRemoved() && level.getBlockEntity(table.getBlockPos()) == table)
@@ -190,31 +182,43 @@ public final class SurgicalTableSupportManager {
 	}
 
 	@Nullable
-	private static SurgicalTablePlane.Plane bestTargetPlane(ServerLevel level,
-		List<SurgicalTablePlane.Plane> candidates, SurgicalSubject subject, int tableY) {
-		SurgicalTablePlane.Plane best = null;
+	private static SurgicalTableBlockEntity findController(ServerLevel level,
+		List<SurgicalTablePlane.Plane> candidates, SurgicalTableBlockEntity source,
+		SurgicalTableBlockEntity.ComponentGroup group) {
+		int tableY = source.getBlockPos().getY();
+		List<SurgicalTableLayout.Footprint> footprints = new ArrayList<>();
+		group.components().forEach((key, cubes) -> {
+			SurgicalSubject subject = source.getSubjectByPersistentId(key);
+			for (var footprint : subject.occupiedFootprints())
+				if (subject.containsFootprint(cubes, footprint)) footprints.add(footprint);
+		});
+		SurgicalTableBlockEntity best = null;
 		double bestArea = 0.0d;
 		for (SurgicalTablePlane.Plane plane : candidates) {
 			if (plane.workArea().y() != tableY)
 				continue;
-			double area = overlapArea(subject, plane.workArea());
-			if (area > bestArea) {
+			double area = overlapArea(footprints, plane.workArea());
+			if (area > bestArea && level.getBlockEntity(plane.source()) instanceof SurgicalTableBlockEntity controller
+				&& !controller.isRemoved()) {
 				bestArea = area;
-				best = plane;
+				best = controller;
 			}
 		}
 		if (best != null)
 			return best;
-		BlockPos support = firstSupportingTile(level, subject, tableY);
+		BlockPos support = firstSupportingTile(level, footprints, tableY);
 		if (support == null)
 			return null;
 		SurgicalTablePlane.Plane plane = SurgicalTablePlane.scan(level, support);
-		return plane.valid() ? plane : null;
+		if (plane.valid() && level.getBlockEntity(plane.source()) instanceof SurgicalTableBlockEntity controller
+			&& !controller.isRemoved()) return controller;
+		// Keep the data on a surviving tile until the surface can be consolidated again.
+		return level.getBlockEntity(support) instanceof SurgicalTableBlockEntity tile && !tile.isRemoved() ? tile : null;
 	}
 
-	private static double overlapArea(SurgicalSubject subject, SurgicalTablePlane.WorkArea area) {
+	private static double overlapArea(List<SurgicalTableLayout.Footprint> footprints, SurgicalTablePlane.WorkArea area) {
 		double total = 0.0d;
-		for (SurgicalTableLayout.Footprint footprint : subject.occupiedFootprints()) {
+		for (SurgicalTableLayout.Footprint footprint : footprints) {
 			int firstX = Math.max(area.minX(), (int) Math.floor(footprint.minX()));
 			int lastX = Math.min(area.maxXExclusive() - 1, (int) Math.ceil(footprint.maxX()) - 1);
 			int firstZ = Math.max(area.minZ(), (int) Math.floor(footprint.minZ()));
@@ -234,8 +238,8 @@ public final class SurgicalTableSupportManager {
 	}
 
 	@Nullable
-	private static BlockPos firstSupportingTile(ServerLevel level, SurgicalSubject subject, int tableY) {
-		for (SurgicalTableLayout.Footprint footprint : subject.occupiedFootprints()) {
+	private static BlockPos firstSupportingTile(ServerLevel level, List<SurgicalTableLayout.Footprint> footprints, int tableY) {
+		for (SurgicalTableLayout.Footprint footprint : footprints) {
 			int firstX = (int) Math.floor(footprint.minX());
 			int lastX = (int) Math.ceil(footprint.maxX()) - 1;
 			int firstZ = (int) Math.floor(footprint.minZ());
@@ -388,7 +392,55 @@ public final class SurgicalTableSupportManager {
 		private final Map<BlockPos, SurgicalTableBlockEntity> removed = new LinkedHashMap<>();
 	}
 
-	private record DetachedSubject(BlockPos previousController, SurgicalSubject subject) {}
+	/** All components moving from one holder to one destination, in the source's packing order. */
+	private record Transfer(SurgicalTableBlockEntity source, SurgicalTableBlockEntity target,
+		SurgicalTableBlockEntity.ComponentGroup group) {
+		void apply() {
+			List<SurgicalSubject> selected = source.getSubjects().stream()
+				.filter(subject -> group.components().containsKey(subject.persistentId())).toList();
+			boolean split = selected.stream().anyMatch(subject ->
+				!subject.presentCubesEqual(group.components().get(subject.persistentId())));
+			if (!split && selected.size() == source.getSubjects().size()) {
+				target.adoptSubjects(source.getBlockPos(), source.detachSubjects());
+				return;
+			}
+
+			// A cut donor can have independent pieces on different planes. Reuse the glue operation's
+			// extraction and endpoint remapping so each piece retains its donor, pose and local links.
+			Set<SurgicalGlueJoint> glue = split ? SurgicalTableConnections.jointsWithin(source, group) : Set.of();
+			Set<SurgicalCombination> combinations = split ? SurgicalTableConnections.combinationsWithin(source, group) : Set.of();
+			Set<SurgicalLimbJoint> limbs = split ? source.limbsWithin(group) : Set.of();
+			Map<UUID, SurgicalTableBlockEntity.ExtractedSubject> extracted = new HashMap<>();
+			List<SurgicalSubject> moved = new ArrayList<>(selected.size());
+			for (SurgicalSubject subject : selected) {
+				BitSet cubes = group.components().get(subject.persistentId());
+				if (split) {
+					subject.removeGlueJoints(glue);
+					subject.removeCombinations(combinations);
+					subject.removeLimbJoints(limbs);
+				}
+				if (subject.presentCubesEqual(cubes)) {
+					source.removeSubject(subject);
+					moved.add(subject);
+				} else {
+					SurgicalSubject piece = subject.extract(source.allocateSubjectId(), cubes);
+					extracted.put(subject.persistentId(), new SurgicalTableBlockEntity.ExtractedSubject(cubes, piece));
+					moved.add(piece);
+				}
+			}
+			target.adoptSubjects(source.getBlockPos(), moved);
+			for (var joint : glue)
+				SurgicalGlueOperations.attachJoint(target, SurgicalGlueOperations.remapJoint(joint, extracted));
+			for (var combination : combinations) {
+				var remapped = SurgicalGlueOperations.remapCombination(combination, extracted);
+				if (remapped != null) SurgicalGlueOperations.attachCombination(target, remapped);
+			}
+			for (var limb : limbs)
+				target.attachLimbJoint(new SurgicalLimbJoint(limb.type(), SurgicalGlueOperations.remapEndpoint(limb.child(), extracted),
+					SurgicalGlueOperations.remapEndpoint(limb.parent(), extracted)));
+		}
+	}
+
 	private record CubeKey(UUID subjectKey, int cube) {}
 	private record PendingRelease(ServerLevel level, BlockPos origin,
 		Map<CubeKey, ReleasedCube> expected, AABB bounds, long createdTick) {}

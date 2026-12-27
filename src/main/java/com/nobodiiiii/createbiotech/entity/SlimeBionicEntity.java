@@ -972,13 +972,21 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		if (customResult != InteractionResult.PASS) return customResult;
 		InteractionResult chestRemovalResult = equipment.removeChest(player, hand, interactionHit);
 		if (chestRemovalResult != InteractionResult.PASS) return chestRemovalResult;
-		if (player.isSecondaryUseActive() && equipment.openInventory(player, interactionHit))
-			return InteractionResult.sidedSuccess(level().isClientSide);
+		boolean secondary = player.isSecondaryUseActive();
+		if (secondary) {
+			// A mount can also wield a weapon. Resolve the explicit transfer before opening its menu.
+			InteractionResult equipmentResult = equipment.interact(player, hand, interactionHit);
+			if (equipmentResult != InteractionResult.PASS) return equipmentResult;
+			if (equipment.openInventory(player, interactionHit))
+				return InteractionResult.sidedSuccess(level().isClientSide);
+		}
 		ItemStack held = player.getItemInHand(hand);
 		InteractionResult productionResult = production.interact(player, hand);
 		if (productionResult != InteractionResult.PASS) return productionResult;
-		InteractionResult equipmentResult = equipment.interact(player, hand, interactionHit);
-		if (equipmentResult != InteractionResult.PASS) return equipmentResult;
+		if (!secondary) {
+			InteractionResult equipmentResult = equipment.interact(player, hand, interactionHit);
+			if (equipmentResult != InteractionResult.PASS) return equipmentResult;
+		}
 		InteractionResult shearingResult = production.interactShears(player, hand);
 		if (shearingResult != InteractionResult.PASS) return shearingResult;
 		BionicTraitSet traits = getBionicTraits();
@@ -2041,16 +2049,19 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			setBionicOwner(null);
 	}
 
-	@Override public boolean isSaddleable() { return isAlive() && getBionicTraits().has(BionicTrait.RIDEABLE); }
+	public boolean hasRideableCarrier() { return isAlive() && getBionicTraits().has(BionicTrait.RIDEABLE); }
+	// Vanilla SaddleItem and dispensers split off a saddle before calling equipSaddle.
+	@Override public boolean isSaddleable() {
+		return hasRideableCarrier() && equipment.acceptsSaddle(Items.SADDLE.getDefaultInstance());
+	}
 	@Override public boolean isSaddled() { return equipment != null && equipment.saddled(); }
 	@Override public void equipSaddle(ItemStack stack, @Nullable net.minecraft.sounds.SoundSource source) {
-		if (!isSaddleable()) return;
-		equipment.equipSaddle(stack);
+		if (!hasRideableCarrier() || !equipment.tryEquipSaddle(stack)) return;
 		if (source != null) level().playSound(null, this, net.minecraft.sounds.SoundEvents.HORSE_SADDLE, source, 0.5f, 1);
 	}
 	@Override protected boolean canAddPassenger(Entity passenger) {
 		return passenger instanceof Player && entityData.get(DEVOURED_PLAYER).isEmpty()
-			&& !isOrderedToSit() && isSaddled() && isSaddleable()
+			&& !isOrderedToSit() && isSaddled() && hasRideableCarrier()
 			&& equipment.canSeat(passenger)
 			&& BionicRiding.pose(this, passenger, 1, yBodyRot) != null
 			&& BionicRiding.clear(passenger, BionicRiding.pose(this, passenger, 1, yBodyRot).bounds(passenger));
@@ -2065,7 +2076,7 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		equipment.passengerRemoved(passenger);
 	}
 	@Override @Nullable public LivingEntity getControllingPassenger() {
-		return isSaddled() && isSaddleable() && ownerId != null && getFirstPassenger() instanceof Player player
+		return isSaddled() && hasRideableCarrier() && ownerId != null && getFirstPassenger() instanceof Player player
 			&& equipment.canSeat(player) ? player : null;
 	}
 	@Override protected Vec3 getPassengerAttachmentPoint(Entity passenger, EntityDimensions dimensions, float scale) {

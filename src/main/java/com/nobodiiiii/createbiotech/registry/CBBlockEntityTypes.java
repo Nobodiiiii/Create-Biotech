@@ -20,6 +20,7 @@ import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogBlockEntity;
 import com.nobodiiiii.createbiotech.content.fluid.NetherPortalFluidBlockEntity;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastHotAirBalloonAssemblyStationBlockEntity;
 import com.nobodiiiii.createbiotech.content.honeycombgauge.HoneycombGaugeClusterBlockEntity;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.LargeCultureChamberBlockEntity;
 import com.nobodiiiii.createbiotech.content.schrodingerscat.SchrodingersCatBlockEntity;
 import com.nobodiiiii.createbiotech.content.shulkerpackager.ShulkerPackagerBlockEntity;
 import com.nobodiiiii.createbiotech.content.shulkerteleporter.ShulkerTeleporterBlockEntity;
@@ -31,6 +32,7 @@ import com.nobodiiiii.createbiotech.content.petridish.PetriDishBlockEntity;
 import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltBlockEntity;
 import com.nobodiiiii.createbiotech.content.slimebelt.SlimeBeltBlockEntity;
 import com.nobodiiiii.createbiotech.content.slimeclutch.SlimeClutchBlockEntity;
+import com.nobodiiiii.createbiotech.content.slimeculturechamber.SlimeCultureChamberBlockEntity;
 import com.nobodiiiii.createbiotech.content.squidprinter.SquidPrinterBlockEntity;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalKitBlockEntity;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableBlockEntity;
@@ -138,6 +140,16 @@ public class CBBlockEntityTypes {
 		BLOCK_ENTITY_TYPES.register("computer",
 			() -> BlockEntityType.Builder.of(ComputerBlockEntity::new,
 				CBBlocks.COMPUTER.get(), CBBlocks.CREATIVE_COMPUTER.get()).build(null));
+
+	public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<SlimeCultureChamberBlockEntity>> SLIME_CULTURE_CHAMBER =
+		BLOCK_ENTITY_TYPES.register("slime_culture_chamber",
+			() -> BlockEntityType.Builder.of(SlimeCultureChamberBlockEntity::new,
+				CBBlocks.SLIME_CULTURE_CHAMBER.get()).build(null));
+
+	public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<LargeCultureChamberBlockEntity>> LARGE_CULTURE_CHAMBER =
+		BLOCK_ENTITY_TYPES.register("large_culture_chamber",
+			() -> BlockEntityType.Builder.of(LargeCultureChamberBlockEntity::new,
+				CBBlocks.LARGE_CULTURE_CHAMBER.get()).build(null));
 
 	public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<PetriDishBlockEntity>> PETRI_DISH =
 		BLOCK_ENTITY_TYPES.register("petri_dish",

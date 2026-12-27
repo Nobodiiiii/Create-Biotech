@@ -7,7 +7,6 @@ import com.simibubi.create.AllDataComponents;
 import com.simibubi.create.foundation.item.ItemHelper;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.nobodiiiii.createbiotech.registry.CBMenuTypes;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -39,7 +38,7 @@ public class AllayCourierMenu extends AbstractContainerMenu {
 			}
 		}
 	};
-	private final int ownerHotbarSlot;
+	private final int ownerInventorySlot;
 	private final int ownerMenuSlot;
 	private ItemStack packageTemplate = ItemStack.EMPTY;
 
@@ -54,26 +53,19 @@ public class AllayCourierMenu extends AbstractContainerMenu {
 	}
 
 	public AllayCourierMenu(MenuType<?> type, int id, Inventory playerInventory, RegistryFriendlyByteBuf extraData) {
-		super(type, id);
-		this.player = playerInventory.player;
-		this.playerInventory = playerInventory;
-		this.openedStack = ItemStack.STREAM_CODEC.decode(extraData);
-		this.hand = extraData.readEnum(InteractionHand.class);
-		this.initialAddress = readInitialContents(openedStack);
-		this.ownerHotbarSlot = hand == InteractionHand.MAIN_HAND ? playerInventory.selected : -1;
-		this.ownerMenuSlot = ownerHotbarSlot >= 0 ? PLAYER_SLOT_START + 27 + ownerHotbarSlot : -1;
-		addSlots();
+		this(type, id, playerInventory, ItemStack.STREAM_CODEC.decode(extraData), extraData.readEnum(InteractionHand.class));
 	}
 
 	public AllayCourierMenu(MenuType<?> type, int id, Inventory playerInventory, ItemStack openedStack, InteractionHand hand) {
 		super(type, id);
 		this.player = playerInventory.player;
 		this.playerInventory = playerInventory;
-		this.openedStack = openedStack.copy();
+		// The server edits only this isolated carrier, even if another one replaces it in the same hand.
+		this.openedStack = openedStack;
 		this.hand = hand;
 		this.initialAddress = readInitialContents(this.openedStack);
-		this.ownerHotbarSlot = hand == InteractionHand.MAIN_HAND ? playerInventory.selected : -1;
-		this.ownerMenuSlot = ownerHotbarSlot >= 0 ? PLAYER_SLOT_START + 27 + ownerHotbarSlot : -1;
+		this.ownerInventorySlot = hand == InteractionHand.MAIN_HAND ? playerInventory.selected : Inventory.SLOT_OFFHAND;
+		this.ownerMenuSlot = hand == InteractionHand.MAIN_HAND ? PLAYER_SLOT_START + 27 + ownerInventorySlot : -1;
 		addSlots();
 	}
 
@@ -117,12 +109,12 @@ public class AllayCourierMenu extends AbstractContainerMenu {
 		return new Slot(playerInventory, index, x, y) {
 			@Override
 			public boolean mayPickup(Player player) {
-				return hand != InteractionHand.MAIN_HAND || index != ownerHotbarSlot;
+				return index != ownerInventorySlot;
 			}
 
 			@Override
 			public boolean mayPlace(ItemStack stack) {
-				return hand != InteractionHand.MAIN_HAND || index != ownerHotbarSlot;
+				return index != ownerInventorySlot;
 			}
 		};
 	}
@@ -151,21 +143,15 @@ public class AllayCourierMenu extends AbstractContainerMenu {
 	}
 
 	private boolean persistCurrentState() {
-		if (player.level().isClientSide) {
+		if (player.level().isClientSide || !stillValid(player)) {
 			return false;
 		}
-
-		ItemStack heldStack = player.getItemInHand(hand);
-		if (!heldStack.is(CBItems.ALLAY_COURIER.get()) || heldStack.isEmpty()) {
-			return false;
-		}
-
-		ItemStack packageBox = createCurrentPackage(AllayCourierItem.copyCargoPackage(heldStack));
+		ItemStack packageBox = createCurrentPackage(AllayCourierItem.copyCargoPackage(openedStack));
 		if (packageBox.isEmpty()) {
-			AllayCourierItem.clearCargo(heldStack);
+			AllayCourierItem.clearCargo(openedStack);
 		} else {
 			packageTemplate = packageBox.copy();
-			AllayCourierItem.loadCargo(heldStack, packageBox);
+			AllayCourierItem.loadCargo(openedStack, packageBox);
 		}
 		playerInventory.setChanged();
 		return true;
@@ -204,7 +190,8 @@ public class AllayCourierMenu extends AbstractContainerMenu {
 	@Override
 	public boolean stillValid(Player player) {
 		ItemStack heldStack = player.getItemInHand(hand);
-		return heldStack.is(CBItems.ALLAY_COURIER.get());
+		return player == this.player && heldStack.is(CBItems.ALLAY_COURIER.get())
+			&& (player.level().isClientSide || heldStack == openedStack && heldStack.getCount() == 1);
 	}
 
 	@Override
@@ -216,18 +203,13 @@ public class AllayCourierMenu extends AbstractContainerMenu {
 	}
 
 	private boolean isOwnerInteraction(int slotId, int dragType, ClickType clickType) {
-		if (ownerMenuSlot < 0) {
-			return false;
-		}
-		if (slotId == ownerMenuSlot) {
-			return true;
-		}
-		return clickType == ClickType.SWAP && dragType == ownerHotbarSlot;
+		return ownerMenuSlot >= 0 && slotId == ownerMenuSlot
+			|| clickType == ClickType.SWAP && dragType == ownerInventorySlot;
 	}
 
 	@Override
 	public boolean canTakeItemForPickAll(ItemStack stack, Slot slot) {
-		return super.canTakeItemForPickAll(stack, slot) && slot.index != ownerHotbarSlot;
+		return super.canTakeItemForPickAll(stack, slot) && slot.index != ownerMenuSlot;
 	}
 
 	@Override

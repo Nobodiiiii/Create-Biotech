@@ -17,8 +17,6 @@ import com.simibubi.create.content.contraptions.MountedStorageManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.Containers;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -107,16 +105,7 @@ public final class BioPackagerContraptionTracker {
 			if (state.deposited)
 				continue;
 			Vec3 anchor = contraptionEntity.toGlobalVector(Vec3.atCenterOf(entry.getKey()), 1f);
-			Entity captured = CapturedEntityBoxHelper.createCapturedEntity(state.box, level);
-			if (captured == null) {
-				Containers.dropItemStack(level, anchor.x, anchor.y, anchor.z, state.box.copy());
-				continue;
-			}
-			captured.setPos(anchor.x, anchor.y, anchor.z);
-			if (captured instanceof Mob mob)
-				mob.setNoAi(false);
-			CapturedEntityBoxHelper.unmarkAiDisabledByMod(captured);
-			if (!level.addFreshEntity(captured))
+			if (CapturedEntityBoxHelper.releaseFromPackager(state.box, level, anchor) == null)
 				Containers.dropItemStack(level, anchor.x, anchor.y, anchor.z, state.box.copy());
 		}
 		states.clear();

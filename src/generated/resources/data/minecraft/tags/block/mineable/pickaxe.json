@@ -20,6 +20,7 @@
     "create_biotech:squid_printer",
     "create_biotech:petri_dish",
     "create_biotech:slime_culture_chamber",
+    "create_biotech:large_culture_chamber",
     "create_biotech:empty_biocomputer",
     "create_biotech:biocomputer",
     "create_biotech:creative_biocomputer",

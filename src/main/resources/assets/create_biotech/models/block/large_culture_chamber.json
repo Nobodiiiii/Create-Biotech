@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "create_biotech:block/biotech_casing",
+    "side": "create_biotech:block/large_culture_chamber_side"
+  }
+}

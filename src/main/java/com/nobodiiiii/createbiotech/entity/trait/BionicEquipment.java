@@ -92,9 +92,20 @@ public final class BionicEquipment {
 		return members.stream().filter(member -> member.source() == source).map(CombinationMember::cube)
 			.collect(java.util.stream.Collectors.toUnmodifiableSet());
 	}
+	public boolean acceptsSaddle(ItemStack stack) {
+		receive();
+		return !stack.isEmpty() && entity.getBionicTraits().members(BionicTrait.RIDEABLE).stream()
+			.anyMatch(member -> !saddles.containsKey(member) && acceptsMount(member, stack, false));
+	}
 	public void equipSaddle(ItemStack stack) {
-		var member = defaultCarrier(BionicTrait.RIDEABLE, saddles.keySet());
-		if (member != null) equipSaddle(member, stack);
+		tryEquipSaddle(stack);
+	}
+	public boolean tryEquipSaddle(ItemStack stack) {
+		if (stack.isEmpty()) return false;
+		var member = defaultSaddleCarrier(stack);
+		if (member == null) return false;
+		equipSaddle(member, stack);
+		return true;
 	}
 	private void equipSaddle(CombinationMember member, ItemStack stack) {
 		saddles.put(member, stack.copyWithCount(1)); sync();
@@ -166,14 +177,14 @@ public final class BionicEquipment {
 		return assembly == null || member == null || member.source() < 0 || member.source() >= assembly.sources().size()
 			? null : assembly.sources().get(member.source());
 	}
-	@Nullable private CombinationMember defaultCarrier(BionicTrait trait, Set<CombinationMember> occupied) {
+	@Nullable private CombinationMember defaultSaddleCarrier(ItemStack stack) {
 		var assembly = entity.getAssembly();
 		if (assembly == null) return null;
 		var geometry = assembly.attackGeometry();
-		var dominant = BionicTraitRuntime.dominant(entity, trait);
-		return entity.getBionicTraits().members(trait).stream().filter(member -> !occupied.contains(member)).min(Comparator
-			.comparing((CombinationMember member) -> BionicTrait.RIDEABLE.equals(trait)
-				&& (geometry == null || !geometry.ridingSeats().containsKey(member)))
+		var dominant = BionicTraitRuntime.dominant(entity, BionicTrait.RIDEABLE);
+		return entity.getBionicTraits().members(BionicTrait.RIDEABLE).stream()
+			.filter(member -> !saddles.containsKey(member) && acceptsMount(member, stack, false)).min(Comparator
+			.comparing((CombinationMember member) -> geometry == null || !geometry.ridingSeats().containsKey(member))
 			.thenComparing(member -> assembly.sources().get(member.source()) != dominant)
 			.thenComparing(Comparator.comparingDouble((CombinationMember member) ->
 				assembly.sources().get(member.source()).anatomy().volume(member.cube())).reversed())
@@ -542,7 +553,7 @@ public final class BionicEquipment {
 					entity.equipBionicLoot(EquipmentSlot.MAINHAND, held.copyWithCount(1));
 					held.consume(1, player); give(player, previous);
 				});
-			} else if (held.isEmpty() && hasChest(member)) {
+			} else if (held.isEmpty() && hasChest(member) && mayOpenInventory(player)) {
 				return equipmentAction(player, hand, () -> openCarrierInventory(player, member));
 			} else if (held.isEmpty() && !entity.getMainHandItem().isEmpty()) {
 				return equipmentAction(player, hand, () -> { give(player, entity.getMainHandItem()); entity.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY); });
@@ -560,7 +571,7 @@ public final class BionicEquipment {
 				});
 			}
 		}
-		if (entity.isSaddleable() && entity.getBionicTraits().members(BionicTrait.RIDEABLE).stream().anyMatch(m -> acceptsMount(m, held, false))) {
+		if (entity.hasRideableCarrier() && acceptsSaddle(held)) {
 			var saddle = nearestCarrier(player, hit, entity.getBionicTraits().members(BionicTrait.RIDEABLE), m -> canSaddle(m) && !saddles.containsKey(m) && acceptsMount(m, held, false));
 			if (saddle != null && acceptsMount(saddle, held, false)) {
 				return equipmentAction(player, hand, () -> {
@@ -573,7 +584,7 @@ public final class BionicEquipment {
 	}
 	/** Both vanilla's OPEN_INVENTORY command and secondary interaction use this entry point. */
 	public boolean openInventory(Player player, @Nullable Vec3 hit) {
-		if (!entity.isSaddleable() || !mayOpenInventory(player)) return false;
+		if (!entity.hasRideableCarrier() || !mayOpenInventory(player)) return false;
 		receive();
 		var seat = entity.hasPassenger(player) ? passengerSeat(player) : null;
 		var member = seat == null ? nearestSaddle(player, hit, SaddleAction.INVENTORY) : seat.carrier();
@@ -594,7 +605,7 @@ public final class BionicEquipment {
 	public InteractionResult ride(Player player, InteractionHand hand, @Nullable Vec3 hit) {
 		if (player.isSecondaryUseActive()) return InteractionResult.PASS;
 		receive();
-		if (!entity.isSaddleable()) return InteractionResult.PASS;
+		if (!entity.hasRideableCarrier()) return InteractionResult.PASS;
 		var member = nearestSaddle(player, hit, SaddleAction.RIDE);
 		if (member == null) return InteractionResult.PASS;
 		ItemStack held = player.getItemInHand(hand);

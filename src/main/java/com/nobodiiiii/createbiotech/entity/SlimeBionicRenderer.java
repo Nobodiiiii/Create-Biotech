@@ -43,6 +43,7 @@ import com.nobodiiiii.createbiotech.entity.client.SlimeBionicAnimator;
 import com.nobodiiiii.createbiotech.entity.client.BionicGuardianBeamRenderer;
 import com.nobodiiiii.createbiotech.entity.client.SlimeBionicAttackRangeRenderer;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTrait;
+import com.nobodiiiii.createbiotech.foundation.render.ComponentBufferSource;
 import com.nobodiiiii.createbiotech.foundation.render.EntityGeometry;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
 
@@ -369,8 +370,8 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 		Matrix4f transform = new Matrix4f(incoming).scale(1.0f, SITTING_HEIGHT_SCALE, 1.0f)
 			.mul(new Matrix4f(incoming).invert());
 		Matrix3f normal = new Matrix3f(transform).invert().transpose();
-		return renderType -> new SittingVertexConsumer(buffer.getBuffer(renderType), transform, normal,
-			new Vector3f());
+		return ComponentBufferSource.wrap(buffer, target -> new SittingVertexConsumer(target, transform, normal,
+			new Vector3f()));
 	}
 
 	private record SittingVertexConsumer(VertexConsumer delegate, Matrix4f transform, Matrix3f normal,

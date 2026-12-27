@@ -63,6 +63,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.IItemHandlerModifiable;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
 import net.neoforged.neoforge.items.ItemStackHandler;
 
 public class SpiderAssemblyTableBlockEntity extends KineticBlockEntity implements MenuProvider {
@@ -78,7 +79,7 @@ public class SpiderAssemblyTableBlockEntity extends KineticBlockEntity implement
 	final ItemStack[] itemLocks = new ItemStack[LEG_COUNT];
 	final FluidStack[] fluidLocks = new FluidStack[LEG_COUNT];
 	final boolean[] slotBlocked = new boolean[LEG_COUNT];
-	private final IItemHandler itemCapability = new HybridItemWrapper();
+	private final HybridItemWrapper itemCapability = new HybridItemWrapper();
 	private final IFluidHandler fluidCapability = new SpiderFluidHandler();
 
 	int nextSlot;
@@ -181,6 +182,7 @@ public class SpiderAssemblyTableBlockEntity extends KineticBlockEntity implement
 		if (casingId != null)
 			casing = BuiltInRegistries.BLOCK.getOptional(casingId).orElse(null);
 		inventory.deserializeNBT(registries, tag.getCompound("Inventory"));
+		itemCapability.refreshOrder();
 		ListTag fluids = tag.getList("Fluids", Tag.TAG_COMPOUND);
 		for (int i = 0; i < fluidTanks.length && i < fluids.size(); i++)
 			fluidTanks[i].readFromNBT(registries, fluids.getCompound(i));
@@ -301,6 +303,33 @@ public class SpiderAssemblyTableBlockEntity extends KineticBlockEntity implement
 
 	public IItemHandler getItemCapability(@Nullable Direction side) {
 		return itemCapability;
+	}
+
+	/** Plan the whole package on copies so partial stacks and locks have identical effects in both passes. */
+	public boolean unpack(List<ItemStack> items, boolean simulate) {
+		ItemStackHandler staged = new ItemStackHandler(LEG_COUNT) {
+			@Override
+			public int getSlotLimit(int slot) {
+				return itemCapability.getSlotLimit(slot);
+			}
+
+			@Override
+			public boolean isItemValid(int slot, ItemStack stack) {
+				return itemCapability.isItemValid(slot, stack);
+			}
+		};
+		for (int slot = 0; slot < LEG_COUNT; slot++)
+			staged.setStackInSlot(slot, itemCapability.getStackInSlot(slot).copy());
+		for (ItemStack item : items)
+			if (!ItemHandlerHelper.insertItem(staged, item.copy(), false).isEmpty())
+				return false;
+		if (!simulate)
+			for (int slot = 0; slot < LEG_COUNT; slot++) {
+				ItemStack result = staged.getStackInSlot(slot);
+				if (!ItemStack.matches(result, itemCapability.getStackInSlot(slot)))
+					itemCapability.setStackInSlot(slot, result);
+			}
+		return true;
 	}
 
 	public IFluidHandler getFluidCapability(@Nullable Direction side) {
@@ -502,8 +531,10 @@ public class SpiderAssemblyTableBlockEntity extends KineticBlockEntity implement
 
 	private void onInventoryChanged(int slot) {
 		setChanged();
-		if (slot >= MACHINE_SLOT_START && slot < MACHINE_SLOT_START + LEG_COUNT)
+		if (slot >= MACHINE_SLOT_START && slot < MACHINE_SLOT_START + LEG_COUNT) {
+			itemCapability.refreshOrder();
 			updateStressFromMachineSlots();
+		}
 		sendData();
 	}
 
@@ -582,6 +613,16 @@ public class SpiderAssemblyTableBlockEntity extends KineticBlockEntity implement
 	}
 
 	private class HybridItemWrapper implements IItemHandlerModifiable {
+		// Reads, writes and simulated inserts must agree on the same physical slot.
+		private int[] order = SpiderHybridStorage.computeItemInsertOrder(SpiderAssemblyTableBlockEntity.this);
+
+		private void refreshOrder() {
+			order = SpiderHybridStorage.computeItemInsertOrder(SpiderAssemblyTableBlockEntity.this);
+		}
+
+		private int inventorySlot(int slot) {
+			return HYBRID_SLOT_START + order[slot];
+		}
 
 		@Override
 		public int getSlots() {
@@ -590,48 +631,32 @@ public class SpiderAssemblyTableBlockEntity extends KineticBlockEntity implement
 
 		@Override
 		public ItemStack getStackInSlot(int slot) {
-			return inventory.getStackInSlot(HYBRID_SLOT_START + mapExtractIndex(slot));
+			return inventory.getStackInSlot(inventorySlot(slot));
 		}
 
 		@Override
 		public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-			if (stack.isEmpty())
-				return ItemStack.EMPTY;
-			int[] order = SpiderHybridStorage.computeItemInsertOrder(SpiderAssemblyTableBlockEntity.this);
-			ItemStack remaining = stack;
-			for (int hybridIdx : order) {
-				remaining = inventory.insertItem(HYBRID_SLOT_START + hybridIdx, remaining, simulate);
-				if (remaining.isEmpty())
-					break;
-			}
-			return remaining;
+			return inventory.insertItem(inventorySlot(slot), stack, simulate);
 		}
 
 		@Override
 		public ItemStack extractItem(int slot, int amount, boolean simulate) {
-			return inventory.extractItem(HYBRID_SLOT_START + mapExtractIndex(slot), amount, simulate);
+			return inventory.extractItem(inventorySlot(slot), amount, simulate);
 		}
 
 		@Override
 		public int getSlotLimit(int slot) {
-			return inventory.getSlotLimit(HYBRID_SLOT_START + mapExtractIndex(slot));
+			return inventory.getSlotLimit(inventorySlot(slot));
 		}
 
 		@Override
 		public boolean isItemValid(int slot, ItemStack stack) {
-			return inventory.isItemValid(HYBRID_SLOT_START + mapExtractIndex(slot), stack);
+			return inventory.isItemValid(inventorySlot(slot), stack);
 		}
 
 		@Override
 		public void setStackInSlot(int slot, @Nonnull ItemStack stack) {
-			inventory.setStackInSlot(HYBRID_SLOT_START + mapExtractIndex(slot), stack);
-		}
-
-		private int mapExtractIndex(int visibleSlot) {
-			int[] order = SpiderHybridStorage.computeItemExtractOrder(SpiderAssemblyTableBlockEntity.this);
-			if (visibleSlot < 0 || visibleSlot >= order.length)
-				return 0;
-			return order[visibleSlot];
+			inventory.setStackInSlot(inventorySlot(slot), stack);
 		}
 	}
 

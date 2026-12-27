@@ -1,0 +1,80 @@
+package com.nobodiiiii.createbiotech.content.slimeculturechamber;
+
+import java.util.Map;
+import java.util.WeakHashMap;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.nobodiiiii.createbiotech.content.cardboardbox.BakedCapturedEntityIcon;
+import com.nobodiiiii.createbiotech.content.cardboardbox.GreenprintPreview;
+
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.util.Mth;
+
+/** Chamber-local coordinates, centered on the hatch, with +Z toward the paper. */
+final class ChamberGrowthRenderer {
+	private static final float FLOOR = 1f;
+	private static final float WELL_BOTTOM = 6 / 16f;
+	private static final float MAX_HEIGHT = 2.14f;
+	private static final float MAX_SPAN = 1.64f;
+	private static final float HATCH_SPAN = .82f;
+	// The cached pose holds bounds and transforms only, so a resource reload can reclaim the mesh.
+	private static final Map<BakedCapturedEntityIcon, ChamberGrowthPlan> PLANS = new WeakHashMap<>();
+
+	private ChamberGrowthRenderer() {}
+
+	static void render(SlimeCultureChamberBlockEntity be, float growth, float drop, float partialTick,
+		PoseStack pose, MultiBufferSource buffer, int light) {
+		if (drop >= 1 || be.greenprint().isEmpty() || be.getLevel() == null)
+			return;
+		// Queue the real body as soon as the greenprint is installed, before the first fill.
+		BakedCapturedEntityIcon body = GreenprintPreview.growingBody(be.greenprint());
+		if (body == null || body.parts().isEmpty() || growth <= 0)
+			return;
+		// Server clock corrections must not move the breathing phase.
+		float phase = be.animationTime(partialTick) * (Mth.TWO_PI / 64)
+			+ (be.getBlockPos().hashCode() & 31) * .21f;
+		float pulse = Mth.sin(phase);
+		float fall = Math.max(0, (drop - .2f) / .8f);
+		pose.pushPose();
+		try {
+			pose.translate(0, Mth.lerp(fall * fall, FLOOR, WELL_BOTTOM), 0);
+			renderBody(body, pose, buffer, light, growth, drop, pulse);
+		} finally {
+			pose.popPose();
+		}
+	}
+
+	private static void renderBody(BakedCapturedEntityIcon body, PoseStack pose, MultiBufferSource buffer,
+		int light, float growth, float drop, float pulse) {
+		float span = Math.max(body.span(), .001f);
+		float height = Math.max(body.height(), .001f);
+		float scale = Math.min(1.8f, Math.min(MAX_HEIGHT / height, MAX_SPAN / span));
+		float breathe = pulse * .022f * (1 - drop);
+		// Draw the edges inward before the feet leave the floor. The body stretches slightly
+		// under its own weight, then collapses into the well with its head following last.
+		float throat = Math.min(1, HATCH_SPAN / (span * scale));
+		float width = scale * (1 - breathe * .5f) * Mth.lerp(smooth(0, .2f, drop), 1, throat);
+		float stretch = 1 + breathe + .045f * Mth.sin(drop * Mth.PI);
+		pose.scale(width, scale * stretch, width);
+		if (growth < 1 && drop <= 0) {
+			ChamberGrowthPlan plan = PLANS.computeIfAbsent(body, ChamberGrowthPlan::new);
+			plan.pose(growth);
+			body.render(pose, buffer, light, plan);
+			return;
+		}
+		if (drop <= .21f) {
+			body.render(pose, buffer, light, null);
+			return;
+		}
+		body.render(pose, buffer, light, (part, point) -> {
+			float y = point.y / height;
+			float sink = 1 - smooth(.21f + .32f * y, 1, drop);
+			point.mul(sink);
+		});
+	}
+
+	private static float smooth(float from, float to, float progress) {
+		float t = Mth.clamp((progress - from) / (to - from), 0, 1);
+		return t * t * (3 - 2 * t);
+	}
+}

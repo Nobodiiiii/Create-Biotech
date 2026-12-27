@@ -75,14 +75,23 @@ public final class CapturedEntityBoxIconRenderer {
 		try {
 			pose.translate(8.0f, 8.0f, 150.0f);
 			pose.scale(scale, -scale, scale);
-			pose.mulPose(Axis.YP.rotationDegrees(-ITEM_PLANE_TO_FACE_Y_ROT));
-			pose.translate(-face.x() - FACE_OFFSET, -face.centerY(), -face.centerZ());
-			icon.render(pose, graphics.bufferSource(), LightTexture.FULL_BRIGHT);
+			renderCentered(icon, face, pose, graphics.bufferSource(), LightTexture.FULL_BRIGHT);
 			graphics.flush();
 		} finally {
 			pose.popPose();
 		}
 		return true;
+	}
+
+	static void renderCentered(BakedCapturedEntityIcon icon, PoseStack pose, MultiBufferSource buffer, int light) {
+		renderCentered(icon, FaceBounds.LARGE, pose, buffer, light);
+	}
+
+	private static void renderCentered(BakedCapturedEntityIcon icon, FaceBounds face, PoseStack pose,
+		MultiBufferSource buffer, int light) {
+		pose.mulPose(Axis.YP.rotationDegrees(-ITEM_PLANE_TO_FACE_Y_ROT));
+		pose.translate(-face.x() - FACE_OFFSET, -face.centerY(), -face.centerZ());
+		icon.render(pose, buffer, light);
 	}
 
 	public static void renderOnEntity(ItemStack stack, float yaw, PoseStack poseStack, MultiBufferSource buffer,

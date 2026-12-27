@@ -6,14 +6,20 @@ import java.util.Objects;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import com.mojang.authlib.GameProfile;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
 import com.nobodiiiii.createbiotech.entity.PlayerMimicEntity;
+import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 
 /** PetriDishRecording algorithms over the canonical PetriDishBlockEntity state. */
@@ -22,7 +28,7 @@ final class PetriDishRecording {
 
 
 	static void refreshTargetMode(PetriDishBlockEntity operationOwner) {
-		if (operationOwner.recordedEntityId == null)
+		if (operationOwner.fromGreenprint || operationOwner.recordedEntityId == null)
 			return;
 		if (PetriDishRecording.isPlayerTargetMode(operationOwner) != (operationOwner.recordedPlayerProfile != null))
 			PetriDishRecording.clearRecordedEntity(operationOwner);
@@ -33,7 +39,7 @@ final class PetriDishRecording {
 	}
 
 	static void updateRecordedEntityFromNearby(PetriDishBlockEntity operationOwner) {
-		if (operationOwner.getLevel() == null || !operationOwner.hasBionicMechanism())
+		if (operationOwner.fromGreenprint || operationOwner.getLevel() == null || !operationOwner.hasBionicMechanism())
 			return;
 		if (operationOwner.recordedEntityId != null) {
 			if (PetriDishRecording.requiresNearbyMatchingEntity() && !PetriDishRecording.hasMatchingEntityNearby(operationOwner)) {
@@ -47,7 +53,7 @@ final class PetriDishRecording {
 			for (Player player : PetriDishRecording.getNearbyPlayers(operationOwner)) {
 				if (!operationOwner.isRecordablePlayer(player))
 					continue;
-				PetriDishRecording.recordPlayer(operationOwner, player);
+				recordTarget(operationOwner, player, false);
 				return;
 			}
 			return;
@@ -57,7 +63,7 @@ final class PetriDishRecording {
 		for (Mob entity : entities) {
 			if (!operationOwner.isRecordableEntity(entity))
 				continue;
-			PetriDishRecording.recordEntity(operationOwner, entity);
+			recordTarget(operationOwner, entity, false);
 			return;
 		}
 	}
@@ -65,6 +71,8 @@ final class PetriDishRecording {
 	static boolean hasMatchingEntityNearby(PetriDishBlockEntity operationOwner) {
 		if (operationOwner.recordedEntityId == null)
 			return false;
+		if (operationOwner.fromGreenprint)
+			return true;
 		if (operationOwner.recordedPlayerProfile != null) {
 			for (Player player : PetriDishRecording.getNearbyPlayers(operationOwner)) {
 				if (operationOwner.recordedPlayerProfile.getId().equals(player.getGameProfile().getId()))
@@ -133,26 +141,8 @@ final class PetriDishRecording {
 		return player.isAlive() && !player.isSpectator();
 	}
 
-	static void recordPlayer(PetriDishBlockEntity operationOwner, Player player) {
-		operationOwner.recordedEntityId = CBEntityTypes.PLAYER_MIMIC.getId();
-		operationOwner.recordedMimicProfile = null;
-		operationOwner.recordedPlayerProfile = PetriDishRecording.copyPlayerProfile(player);
-		if (operationOwner.recordedPlayerProfile == null) {
-			PetriDishRecording.clearRecordedEntity(operationOwner);
-			return;
-		}
-		operationOwner.recordedMaxHealth = player.getMaxHealth();
-		operationOwner.recordedWidth = PlayerMimicEntity.WIDTH;
-		operationOwner.recordedHeight = PlayerMimicEntity.HEIGHT;
-		PetriDishCultivation.clampFluidToRequiredAmount(operationOwner);
-		operationOwner.clientPreviewEntityId = null;
-		operationOwner.clientPreviewEntity = null;
-		operationOwner.setChanged();
-		operationOwner.sendData();
-	}
-
 	static void snapshotPlayerProfileAtSpawn(PetriDishBlockEntity operationOwner) {
-		if (operationOwner.recordedPlayerProfile == null)
+		if (operationOwner.fromGreenprint || operationOwner.recordedPlayerProfile == null)
 			return;
 		UUID playerId = operationOwner.recordedPlayerProfile.getId();
 		for (Player player : PetriDishRecording.getNearbyPlayers(operationOwner)) {
@@ -171,24 +161,49 @@ final class PetriDishRecording {
 			PlayerMimicEntity.encodePlayerProfile(player.getGameProfile()));
 	}
 
-	static void recordEntity(PetriDishBlockEntity operationOwner, Mob entity) {
-		ResourceLocation entityId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
-		if (entityId == null)
-			return;
-		operationOwner.recordedEntityId = entityId;
-		operationOwner.recordedMimicProfile = MimicProfile.capture(entity);
-		operationOwner.recordedPlayerProfile = null;
-		operationOwner.recordedMaxHealth = entity.getMaxHealth();
-		operationOwner.recordedWidth = entity.getBbWidth();
-		operationOwner.recordedHeight = entity.getBbHeight();
-		PetriDishCultivation.clampFluidToRequiredAmount(operationOwner);
-		operationOwner.clientPreviewEntityId = null;
-		operationOwner.clientPreviewEntity = null;
-		operationOwner.setChanged();
-		operationOwner.sendData();
+	static boolean recordGreenprint(PetriDishBlockEntity dish, ItemStack stack) {
+		if (!(dish.getLevel() instanceof ServerLevel level) || !GreenprintItem.isOrdinaryBinding(stack))
+			return false;
+		CompoundTag tag = GreenprintItem.cultivationEntity(stack);
+		if (tag == null || !(EntityType.loadEntityRecursive(tag, level, entity -> entity) instanceof Mob mob)
+			|| mob instanceof SlimeBionicEntity || !mob.isAlive())
+			return false;
+		// An earlier batch is already incorporated. Reject a switch that would waste it.
+		int cost = PetriDishBlockEntity.fluidCost(mob.getMaxHealth());
+		return cost > 0 && cost >= dish.absorbedFluid && recordTarget(dish, mob, true);
+	}
+
+	private static boolean recordTarget(PetriDishBlockEntity dish, LivingEntity entity, boolean fromGreenprint) {
+		GameProfile player = null;
+		MimicProfile mimic = null;
+		if (entity instanceof Player target)
+			player = copyPlayerProfile(target);
+		else if (entity instanceof PlayerMimicEntity target)
+			player = target.getImitatedPlayer();
+		else
+			mimic = MimicProfile.capture(entity);
+		if (mimic == null && player == null)
+			return false;
+
+		dish.fromGreenprint = fromGreenprint;
+		dish.recordedEntityId = mimic != null ? mimic.entityTypeId() : CBEntityTypes.PLAYER_MIMIC.getId();
+		dish.recordedMimicProfile = mimic;
+		dish.recordedPlayerProfile = player;
+		dish.recordedMaxHealth = entity.getMaxHealth();
+		dish.recordedWidth = player != null ? PlayerMimicEntity.WIDTH : entity.getBbWidth();
+		dish.recordedHeight = player != null ? PlayerMimicEntity.HEIGHT : entity.getBbHeight();
+		if (!fromGreenprint)
+			PetriDishCultivation.clampFluidToRequiredAmount(dish);
+		dish.clientPreviewEntityId = null;
+		dish.clientPreviewEntity = null;
+		dish.setChanged();
+		dish.sendData();
+		return true;
 	}
 
 	static void clearRecordedEntity(PetriDishBlockEntity operationOwner) {
+		operationOwner.fromGreenprint = false;
+		operationOwner.absorbedFluid = 0;
 		operationOwner.recordedEntityId = null;
 		operationOwner.recordedMimicProfile = null;
 		operationOwner.recordedPlayerProfile = null;

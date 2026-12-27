@@ -24,6 +24,9 @@ public class EndermanStockKeeperRequestMenu extends StockKeeperRequestMenu {
 
 	private BlockPos keeperPos;
 	private List<ItemStack> gaugeOutputs;
+	// A preview belongs to exactly this open menu, including for wireless access.
+	@Nullable
+	GaugeCraftRequestPacket.Preview pendingPreview;
 
 	public EndermanStockKeeperRequestMenu(int id, Inventory inventory, RegistryFriendlyByteBuf extraData) {
 		this(CBMenuTypes.ENDERMAN_STOCK_KEEPER_REQUEST.get(), id, inventory, extraData);
@@ -67,6 +70,12 @@ public class EndermanStockKeeperRequestMenu extends StockKeeperRequestMenu {
 		if (level != null && level.getBlockEntity(stockTickerPos) instanceof StockTickerBlockEntity stockTicker)
 			return stockTicker;
 		return null;
+	}
+
+	@Override
+	public void removed(Player player) {
+		pendingPreview = null;
+		super.removed(player);
 	}
 
 	@Override

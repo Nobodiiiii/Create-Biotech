@@ -187,18 +187,6 @@ final class SpiderHybridStorage {
 		return order;
 	}
 
-	static int[] computeItemExtractOrder(SpiderAssemblyTableBlockEntity operationOwner) {
-		int[] order = new int[SpiderAssemblyTableBlockEntity.LEG_COUNT];
-		int idx = 0;
-		for (int i = 0; i < SpiderAssemblyTableBlockEntity.LEG_COUNT; i++)
-			if (operationOwner.getMachineKind(i) != SpiderAssemblyTableBlockEntity.MachineKind.DEPLOYER)
-				order[idx++] = i;
-		for (int i = 0; i < SpiderAssemblyTableBlockEntity.LEG_COUNT; i++)
-			if (operationOwner.getMachineKind(i) == SpiderAssemblyTableBlockEntity.MachineKind.DEPLOYER)
-				order[idx++] = i;
-		return order;
-	}
-
 	static SpiderAssemblyTableBlockEntity.FluidExchangeResult exchangeFluidWithItem(SpiderAssemblyTableBlockEntity operationOwner, int hybridIndex, ItemStack singleItem) {
 		if (hybridIndex < 0 || hybridIndex >= SpiderAssemblyTableBlockEntity.LEG_COUNT)
 			return SpiderAssemblyTableBlockEntity.FluidExchangeResult.failure();

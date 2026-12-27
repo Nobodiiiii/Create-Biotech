@@ -3,31 +3,49 @@ package com.nobodiiiii.createbiotech.content.slimeculturechamber;
 import javax.annotation.Nullable;
 
 import com.mojang.serialization.MapCodec;
+import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
 import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
+import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
+import com.nobodiiiii.createbiotech.registry.CBItems;
+import com.simibubi.create.api.equipment.goggles.IProxyHoveringInformation;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.BlockItemStateProperties;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock implements CBMultiBlockLifecycle.Part {
+public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
+	implements EntityBlock, CBMultiBlockLifecycle.Part, IProxyHoveringInformation {
 
 	public static final MapCodec<SlimeCultureChamberBlock> CODEC = simpleCodec(SlimeCultureChamberBlock::new);
 	static final int WIDTH = 3;
@@ -36,11 +54,13 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock impleme
 	static final int ANCHOR_PART = 4;
 	public static final IntegerProperty PART = IntegerProperty.create("part", 0, PART_COUNT - 1);
 
+	static final EnumProperty<ChamberPort> PORT = EnumProperty.create("port", ChamberPort.class);
 	private static final VoxelShape[] PART_SHAPES = makePartShapes();
 
 	public SlimeCultureChamberBlock(Properties properties) {
 		super(properties);
-		registerDefaultState(defaultBlockState().setValue(FACING, Direction.SOUTH).setValue(PART, ANCHOR_PART));
+		registerDefaultState(defaultBlockState().setValue(FACING, Direction.SOUTH).setValue(PART, ANCHOR_PART)
+			.setValue(PORT, ChamberPort.CLOSED));
 	}
 
 	@Override
@@ -50,14 +70,84 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock impleme
 
 	@Override
 	protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-		builder.add(FACING, PART);
+		builder.add(FACING, PART, PORT);
 	}
 
 	@Override
 	public BlockState getStateForPlacement(BlockPlaceContext context) {
 		BlockState state = defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
 		return context.getItemInHand().getOrDefault(DataComponents.BLOCK_STATE, BlockItemStateProperties.EMPTY)
-			.apply(state).setValue(PART, ANCHOR_PART);
+			.apply(state).setValue(PART, ANCHOR_PART).setValue(PORT, ChamberPort.CLOSED);
+	}
+
+	@Override
+	@Nullable
+	public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+		// Create checks for a block entity at the actual pipe/funnel target.
+		return state.getValue(PART) == ANCHOR_PART || ChamberPort.outward(state) != null
+			? new SlimeCultureChamberBlockEntity(pos, state) : null;
+	}
+
+	@Override
+	@Nullable
+	public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
+		if (state.getValue(PART) != ANCHOR_PART || type != CBBlockEntityTypes.SLIME_CULTURE_CHAMBER.get())
+			return null;
+		return (world, pos, blockState, be) -> ((SlimeCultureChamberBlockEntity) be).tick();
+	}
+
+	@Override
+	public BlockPos getInformationSource(Level level, BlockPos pos, BlockState state) {
+		return getMultiBlockAnchor(pos, state);
+	}
+
+	@Nullable
+	static SlimeCultureChamberBlockEntity controller(Level level, BlockPos pos, BlockState state) {
+		BlockPos target = ((SlimeCultureChamberBlock) state.getBlock()).getMultiBlockAnchor(pos, state);
+		if (!level.isLoaded(target) || !(level.getBlockEntity(target) instanceof SlimeCultureChamberBlockEntity be)
+			|| be.isRemoved() || be.getBlockState().getValue(PART) != ANCHOR_PART
+			|| be.getBlockState().getValue(FACING) != state.getValue(FACING))
+			return null;
+		return be;
+	}
+
+	@Override
+	protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
+		Player player, InteractionHand hand, BlockHitResult hit) {
+		boolean box = CapturedEntityBoxHelper.isEmptyBox(stack);
+		if (!box && !stack.is(CBItems.GREENPRINT.get()))
+			return super.useItemOn(stack, state, level, pos, player, hand, hit);
+		if (player.isSpectator() || !player.mayBuild() || !box && !GreenprintItem.isBound(stack))
+			return ItemInteractionResult.FAIL;
+		if (!level.isClientSide) {
+			if (!box && !GreenprintItem.canCultivate(stack)) {
+				player.displayClientMessage(Component.translatable("message.create_biotech.greenprint.invalid_target"), true);
+				return ItemInteractionResult.FAIL;
+			}
+			SlimeCultureChamberBlockEntity be = controller(level, pos, state);
+			if (be == null)
+				return ItemInteractionResult.FAIL;
+			if (box)
+				be.insertBoxes(player, stack);
+			else
+				be.exchangeGreenprint(player, hand);
+		}
+		return ItemInteractionResult.sidedSuccess(level.isClientSide);
+	}
+
+	@Override
+	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
+		BlockHitResult hit) {
+		if (!player.getMainHandItem().isEmpty() || player.isSpectator() || !player.mayBuild())
+			return InteractionResult.PASS;
+		SlimeCultureChamberBlockEntity be = controller(level, pos, state);
+		if (be == null)
+			return InteractionResult.PASS;
+		if (player.isShiftKeyDown() || be.greenprint().isEmpty())
+			return be.takeBoxes(player) ? InteractionResult.sidedSuccess(level.isClientSide) : InteractionResult.PASS;
+		if (!level.isClientSide)
+			be.exchangeGreenprint(player, InteractionHand.MAIN_HAND);
+		return InteractionResult.sidedSuccess(level.isClientSide);
 	}
 
 	@Override
@@ -102,7 +192,25 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock impleme
 
 	@Override
 	protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-		return PART_SHAPES[state.getValue(PART)];
+		int part = state.getValue(PART);
+		Direction facing = state.getValue(FACING);
+		int rotated = part;
+		for (Direction dir = Direction.SOUTH; dir != facing; dir = dir.getClockWise())
+			rotated = localY(rotated) * 9 + (localX(rotated) + 1) * 3 + 1 - localZ(rotated);
+		VoxelShape base = PART_SHAPES[rotated];
+		if (part == 7) {
+			// Only the ten-pixel greenprint holder projects from the front panel.
+			return Shapes.or(base, switch (facing) {
+			case NORTH -> box(3, 6, 0, 13, 15, 4);
+			case SOUTH -> box(3, 6, 12, 13, 15, 16);
+			case WEST -> box(0, 6, 3, 4, 15, 13);
+			case EAST -> box(12, 6, 3, 16, 15, 13);
+			default -> throw new IllegalStateException("Expected horizontal chamber facing");
+			});
+		}
+		Direction side = ChamberPort.outward(state);
+		return side != null && state.getValue(PORT) != ChamberPort.CLOSED
+			? Shapes.or(base, ChamberPort.shape(side)) : base;
 	}
 
 	private static VoxelShape[] makePartShapes() {
@@ -131,6 +239,8 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock impleme
 	@Override
 	protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean isMoving) {
 		super.onPlace(state, level, pos, oldState, isMoving);
+		if (oldState.is(this))
+			return;
 		BlockPos anchor = getMultiBlockAnchor(pos, state);
 		BlockPos checkPos = CBMultiBlockLifecycle.isLoaded(level, anchor) && belongsTo(level, anchor, anchor)
 			? anchor : pos;
@@ -138,14 +248,40 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock impleme
 	}
 
 	@Override
+	protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbor,
+		LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+		if (direction == ChamberPort.outward(state))
+			CBMultiBlockLifecycle.scheduleValidation(level, pos, this);
+		return super.updateShape(state, direction, neighbor, level, pos, neighborPos);
+	}
+
+	@Override
+	protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block block,
+		BlockPos fromPos, boolean moving) {
+		Direction side = ChamberPort.outward(state);
+		if (side != null && pos.relative(side).equals(fromPos))
+			CBMultiBlockLifecycle.scheduleValidation(level, pos, this);
+	}
+
+	@Override
 	protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
 		// Structure templates and contraptions restore parts individually. Validate after placement settles.
 		BlockPos anchor = getMultiBlockAnchor(pos, state);
+		Direction side = ChamberPort.outward(state);
+		if (side != null) {
+			if (level.isLoaded(anchor) && !belongsTo(level, anchor, anchor))
+				CBMultiBlockLifecycle.removeSilently(level, pos);
+			else
+				ChamberPort.refresh(level, pos, state, side);
+			return;
+		}
 		Direction facing = state.getValue(FACING);
 		for (int part = 0; part < PART_COUNT; part++) {
 			BlockPos partPos = partPos(anchor, facing, part);
-			if (CBMultiBlockLifecycle.isLoaded(level, partPos)
-				&& level.getBlockState(partPos) != state.setValue(PART, part)) {
+			if (!CBMultiBlockLifecycle.isLoaded(level, partPos))
+				continue;
+			BlockState actual = level.getBlockState(partPos);
+			if (!actual.is(this) || actual.getValue(PART) != part || actual.getValue(FACING) != facing) {
 				CBMultiBlockLifecycle.removeSilently(level, pos);
 				return;
 			}
@@ -154,6 +290,10 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock impleme
 
 	@Override
 	protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
+		if (!newState.is(this) && !level.isClientSide && !isMoving && !level.restoringBlockSnapshots
+			&& state.getValue(PART) == ANCHOR_PART
+			&& level.getBlockEntity(pos) instanceof SlimeCultureChamberBlockEntity be)
+			be.dropContents();
 		super.onRemove(state, level, pos, newState, isMoving);
 		if (newState.is(this) || isMoving || level.restoringBlockSnapshots)
 			return;

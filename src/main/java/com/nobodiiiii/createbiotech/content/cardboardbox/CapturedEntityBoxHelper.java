@@ -183,15 +183,31 @@ public class CapturedEntityBoxHelper {
 		target.saveWithoutId(entityData);
 
 		entityData.putString("id", entityId.toString());
-		restoreAiInSavedEntityData(entityData);
-
-		CompoundTag stackTag = CBItemData.getOrEmpty(stack);
-		stackTag.put(CAPTURED_ENTITY_TAG, entityData);
-		stackTag.putString(CAPTURED_ENTITY_DESC_ID_TAG, target.getType().getDescriptionId());
-		stackTag.putFloat(CAPTURED_ENTITY_HEALTH_TAG, target.getHealth());
-		CBItemData.set(stack, stackTag);
+		storeCapture(stack, target.getType(), entityData, target.getHealth());
 		if (packEvent != null) BionicGameplayRuntime.post(packEvent.after());
 		return true;
+	}
+
+	/** Package a detached snapshot without spawning or capturing a live world entity. */
+	public static ItemStack boxSnapshot(ItemStack emptyBox, CompoundTag snapshot, float health) {
+		EntityType<?> type = EntityType.byString(snapshot.getString("id")).orElse(null);
+		if (type == null || type == EntityType.PLAYER)
+			return ItemStack.EMPTY;
+		ItemStack result = createCaptureBox(emptyBox);
+		if (!result.isEmpty()) {
+			snapshot.putFloat("Health", health);
+			storeCapture(result, type, snapshot, health);
+		}
+		return result;
+	}
+
+	private static void storeCapture(ItemStack stack, EntityType<?> type, CompoundTag entityData, float health) {
+		restoreAiInSavedEntityData(entityData);
+		CompoundTag stackTag = CBItemData.getOrEmpty(stack);
+		stackTag.put(CAPTURED_ENTITY_TAG, entityData);
+		stackTag.putString(CAPTURED_ENTITY_DESC_ID_TAG, type.getDescriptionId());
+		stackTag.putFloat(CAPTURED_ENTITY_HEALTH_TAG, health);
+		CBItemData.set(stack, stackTag);
 	}
 
 	public static ItemStack createFilledBox(Item boxItem, EntityType<?> entityType) {
@@ -401,17 +417,7 @@ public class CapturedEntityBoxHelper {
 			? clickedPos : clickedPos.relative(face);
 
 		entity.setPos(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5);
-		BionicGameplayEvent releaseEvent = entity instanceof SlimeBionicEntity bionic
-			? BionicGameplayRuntime.post(BionicGameplayRuntime.event(BionicGameplayEvent.Kind.RELEASE, bionic, CreateBiotech.asResource("release")).interaction(context.getPlayer(), context.getHand(), stack)) : null;
-		if (releaseEvent != null && releaseEvent.isCancelled()) return false;
-		if (!level.addFreshEntity(entity))
-			return false;
-
-		clearCapturedEntity(stack);
-		if (context.getPlayer() != null)
-			context.getPlayer().setItemInHand(context.getHand(), createEmptyBox(stack));
-		if (releaseEvent != null) BionicGameplayRuntime.post(releaseEvent.after());
-		return true;
+		return releasePrepared(stack, entity, context);
 	}
 
 	public static boolean releaseCapturedEntity(ItemStack stack, Level level, Vec3 spawnPos, Vec3 motion) {
@@ -428,16 +434,38 @@ public class CapturedEntityBoxHelper {
 		entity.moveTo(spawnPos.x, spawnPos.y, spawnPos.z, entity.getYRot(), entity.getXRot());
 		entity.setDeltaMovement(motion);
 		entity.fallDistance = 0;
-		if (!placement.test(entity))
-			return false;
+		return placement.test(entity) && releasePrepared(stack, entity, null);
+	}
+
+	/** Stationary and moving packagers restore AI and return the still-filled box on failure. */
+	@Nullable
+	public static Entity releaseFromPackager(ItemStack stack, Level level, Vec3 position) {
+		Entity entity = createCapturedEntity(stack, level);
+		if (entity == null)
+			return null;
+		entity.setPos(position);
+		if (entity instanceof Mob mob)
+			mob.setNoAi(false);
+		unmarkAiDisabledByMod(entity);
+		return releasePrepared(stack, entity, null) ? entity : null;
+	}
+
+	private static boolean releasePrepared(ItemStack stack, Entity entity, @Nullable UseOnContext context) {
+		Player player = context == null ? null : context.getPlayer();
 		BionicGameplayEvent releaseEvent = entity instanceof SlimeBionicEntity bionic
-			? BionicGameplayRuntime.post(BionicGameplayRuntime.event(BionicGameplayEvent.Kind.RELEASE, bionic, CreateBiotech.asResource("release")).interaction(null, null, stack)) : null;
-		if (releaseEvent != null && releaseEvent.isCancelled()) return false;
-		if (!level.addFreshEntity(entity))
+			? BionicGameplayRuntime.post(BionicGameplayRuntime.event(BionicGameplayEvent.Kind.RELEASE, bionic,
+				CreateBiotech.asResource("release")).interaction(player, context == null ? null : context.getHand(), stack))
+			: null;
+		if (releaseEvent != null && releaseEvent.isCancelled())
+			return false;
+		if (!entity.level().addFreshEntity(entity))
 			return false;
 
 		clearCapturedEntity(stack);
-		if (releaseEvent != null) BionicGameplayRuntime.post(releaseEvent.after());
+		if (context != null && player != null)
+			player.setItemInHand(context.getHand(), createEmptyBox(stack));
+		if (releaseEvent != null)
+			BionicGameplayRuntime.post(releaseEvent.after());
 		return true;
 	}
 

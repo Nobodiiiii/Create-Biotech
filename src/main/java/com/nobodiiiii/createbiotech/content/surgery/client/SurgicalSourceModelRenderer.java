@@ -14,6 +14,7 @@ import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalProfiler;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
+import com.nobodiiiii.createbiotech.foundation.render.ComponentBufferSource;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -491,7 +492,7 @@ public final class SurgicalSourceModelRenderer {
 		if ((int) (swelling * 10.0f) % 2 == 0) return buffer;
 		int whiteU = net.minecraft.client.renderer.texture.OverlayTexture.u(
 			net.minecraft.util.Mth.clamp(swelling, 0.5f, 1.0f));
-		return renderType -> new WhiteOverlayVertexConsumer(buffer.getBuffer(renderType), whiteU);
+		return ComponentBufferSource.wrap(buffer, target -> new WhiteOverlayVertexConsumer(target, whiteU));
 	}
 
 	private record WhiteOverlayVertexConsumer(VertexConsumer delegate, int whiteU) implements VertexConsumer {

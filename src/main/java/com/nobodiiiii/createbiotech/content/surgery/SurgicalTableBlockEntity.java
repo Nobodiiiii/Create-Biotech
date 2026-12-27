@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import com.nobodiiiii.createbiotech.entity.trait.BionicAnatomySnapshot;
 
 import org.jetbrains.annotations.Nullable;
@@ -997,15 +998,16 @@ public class SurgicalTableBlockEntity extends SmartBlockEntity {
 			controller.setChangedAndSync();
 	}
 
-	/** Removes every complete connectivity component whose horizontal projection has no table support. */
-	List<SurgicalTableSupportManager.ReleasedCube> releaseUnsupportedComponents() {
+	/** A supported component needs one owner for all its cubes, including any overhanging parts. */
+	List<SurgicalTableSupportManager.ReleasedCube> releaseUnsupportedComponents(Predicate<ComponentGroup> retain) {
 		if (level == null || level.isClientSide || subjects.isEmpty())
 			return List.of();
 		SurgicalConnectionGraph<UUID> graph = SurgicalTableConnections.connectionGraph(this, null);
 		if (graph == null) {
 			List<SurgicalTableSupportManager.ReleasedCube> released = new ArrayList<>();
 			for (SurgicalSubject subject : List.copyOf(subjects)) {
-				if (subjectHasProjectionSupport(subject))
+				if (subjectHasProjectionSupport(subject)
+					&& retain.test(new ComponentGroup(Map.of(subject.persistentId(), subject.presentCubes()))))
 					continue;
 				BitSet cubes = (BitSet) subject.presentCubes.clone();
 				if (cubes.isEmpty())
@@ -1021,15 +1023,11 @@ public class SurgicalTableBlockEntity extends SmartBlockEntity {
 		List<SurgicalTableSupportManager.ReleasedCube> released = new ArrayList<>();
 		for (SurgicalConnectionGraph.Component<UUID> component : graph.components()) {
 			ComponentGroup group = new ComponentGroup(component.members());
-			if (groupHasProjectionSupport(group))
+			if (groupHasProjectionSupport(group) && retain.test(group))
 				continue;
 			group.components.forEach((subjectKey, cubes) ->
 				unsupported.computeIfAbsent(subjectKey, ignored -> new BitSet()).or(cubes));
-			for (SurgicalSubject subject : subjects) {
-				BitSet cubes = group.components.get(subject.persistentId());
-				if (cubes != null && !cubes.isEmpty())
-					released.addAll(releasedCubes(subject, cubes));
-			}
+			group.components.forEach((key, cubes) -> released.addAll(releasedCubes(getSubjectByPersistentId(key), cubes)));
 		}
 		if (!unsupported.isEmpty())
 			SurgicalPlacementOperations.removeGroup(this, new ComponentGroup(unsupported));
@@ -1049,10 +1047,9 @@ public class SurgicalTableBlockEntity extends SmartBlockEntity {
 	}
 
 	private boolean groupHasProjectionSupport(ComponentGroup group) {
-		for (SurgicalSubject subject : subjects) {
-			BitSet cubes = group.components.get(subject.persistentId());
-			if (cubes == null)
-				continue;
+		for (var entry : group.components.entrySet()) {
+			SurgicalSubject subject = getSubjectByPersistentId(entry.getKey());
+			BitSet cubes = entry.getValue();
 			for (SurgicalTableLayout.Footprint footprint : subject.occupiedFootprints())
 				if (subject.containsFootprint(cubes, footprint) && footprintHasTableSupport(footprint))
 					return true;

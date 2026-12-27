@@ -14,7 +14,6 @@ import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerScratchS
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchBlockArt;
 import com.nobodiiiii.createbiotech.content.biopackager.BioPackagerVisual;
 import com.nobodiiiii.createbiotech.content.boneratchet.BoneRatchetRenderer;
-import com.nobodiiiii.createbiotech.content.creeperblastchamber.CreeperBlastChamberBlock;
 import com.nobodiiiii.createbiotech.content.creeperblastchamber.CreeperBlastChamberVisual;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityRenderManager;
@@ -58,6 +57,7 @@ import com.nobodiiiii.createbiotech.content.allay.client.gui.hud.AllayCourierHud
 import com.nobodiiiii.createbiotech.content.allay.client.render.AllayPortVisual;
 import com.nobodiiiii.createbiotech.content.allay.item.allaycourier.AllayCourierScreen;
 import com.nobodiiiii.createbiotech.foundation.ponder.CreateBiotechPonderPlugin;
+import com.nobodiiiii.createbiotech.foundation.block.ChamberCoreBlock;
 import com.nobodiiiii.createbiotech.foundation.ponder.CreatePonderCompatPlugin;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
@@ -317,12 +317,12 @@ public class CreateBiotechClient {
 				CBSpriteShifts.ASURINE_CASING);
 			CreateClient.CASING_CONNECTIVITY.makeCasing(CBBlocks.BIOTECH_CASING.get(),
 				CBSpriteShifts.BIOTECH_CASING);
+			CreateClient.CASING_CONNECTIVITY.make(CBBlocks.LARGE_CULTURE_CHAMBER.get(),
+				CBSpriteShifts.BIOTECH_CASING, (state, face) -> state.getValue(ChamberCoreBlock.FORMED));
 			CreateClient.CASING_CONNECTIVITY.makeCasing(CBBlocks.EXPLOSION_PROOF_CASING.get(),
 				CBSpriteShifts.EXPLOSION_PROOF_CASING_SIDE);
 			CreateClient.CASING_CONNECTIVITY.make(CBBlocks.CREEPER_BLAST_CHAMBER.get(),
-				CBSpriteShifts.EXPLOSION_PROOF_CASING_SIDE,
-				(state, face) -> state.hasProperty(CreeperBlastChamberBlock.FORMED)
-					&& state.getValue(CreeperBlastChamberBlock.FORMED));
+				CBSpriteShifts.EXPLOSION_PROOF_CASING_SIDE, (state, face) -> state.getValue(ChamberCoreBlock.FORMED));
 			CreateClient.CASING_CONNECTIVITY.make(CBBlocks.BLAST_PROOF_CHAIN_DRIVE.get(),
 				CBSpriteShifts.EXPLOSION_PROOF_CASING_SIDE,
 				(state, face) -> face.getAxis() != state.getValue(BlockStateProperties.AXIS));

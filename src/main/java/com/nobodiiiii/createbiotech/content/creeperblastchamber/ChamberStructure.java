@@ -10,6 +10,8 @@ import java.util.Set;
 import javax.annotation.Nullable;
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultBlock;
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultBlockEntity;
+import com.nobodiiiii.createbiotech.foundation.block.ChamberCoreBlock;
+import com.nobodiiiii.createbiotech.foundation.block.ChamberLayout;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
 import com.simibubi.create.AllBlocks;
@@ -40,6 +42,8 @@ final class ChamberStructure {
 			return;
 		BlockPos pos = operationOwner.getBlockPos();
 		if (operationOwner.structureValid && operationOwner.structureOrigin != null) {
+			if (!ChamberLayout.isLoaded(level, operationOwner.structureOrigin, operationOwner.structureSize))
+				return;
 			CreeperBlastChamberBlockEntity.StructureScanResult current = ChamberStructure.scanStructure(operationOwner, level, operationOwner.structureOrigin, operationOwner.structureSize);
 			if (current != null) {
 				ChamberStructure.applyDetectedStructure(operationOwner, level, current);
@@ -80,18 +84,8 @@ final class ChamberStructure {
 
 	static @Nullable
 	CreeperBlastChamberBlockEntity.StructureScanResult findStructure(CreeperBlastChamberBlockEntity operationOwner, Level level, BlockPos controllerPos, int size) {
-		for (int dx = 0; dx < size; dx++) {
-			for (int dz = 0; dz < size; dz++) {
-				if (dx > 0 && dx < size - 1 && dz > 0 && dz < size - 1)
-					continue;
-
-				BlockPos origin = controllerPos.offset(-dx, 0, -dz);
-				CreeperBlastChamberBlockEntity.StructureScanResult result = ChamberStructure.scanStructure(operationOwner, level, origin, size);
-				if (result != null)
-					return result;
-			}
-		}
-		return null;
+		return ChamberLayout.find(level, controllerPos, size, ChamberLayout.CorePosition.PERIMETER,
+			origin -> scanStructure(operationOwner, level, origin, size));
 	}
 
 	static @Nullable
@@ -107,7 +101,7 @@ final class ChamberStructure {
 		int controllerCount = 0;
 		int remainingSpecialSlots = 14 * size - 12;
 
-		for (int y = 0; y < 4; y++) {
+		for (int y = 0; y < ChamberLayout.HEIGHT; y++) {
 			for (int x = 0; x < size; x++) {
 				for (int z = 0; z < size; z++) {
 					BlockPos pos = origin.offset(x, y, z);
@@ -257,7 +251,7 @@ final class ChamberStructure {
 
 	static boolean isWithinStructureVolume(BlockPos pos, BlockPos origin, int size) {
 		return pos.getX() >= origin.getX() && pos.getX() < origin.getX() + size
-			&& pos.getY() >= origin.getY() && pos.getY() < origin.getY() + 4
+			&& pos.getY() >= origin.getY() && pos.getY() < origin.getY() + ChamberLayout.HEIGHT
 			&& pos.getZ() >= origin.getZ() && pos.getZ() < origin.getZ() + size;
 	}
 
@@ -290,14 +284,14 @@ final class ChamberStructure {
 		operationOwner.bottomCenter = valid && origin != null
 			? origin.offset(size / 2, 0, size / 2)
 			: null;
-		operationOwner.pausedByUnloadedChunks = valid && ChamberStructure.isStructureAreaPartiallyUnloaded(operationOwner, level, origin, size);
+		operationOwner.pausedByUnloadedChunks = valid && origin != null && !ChamberLayout.isLoaded(level, origin, size);
 		if (!valid)
 			operationOwner.pressCycleProcessed = false;
 		boolean geometryChanged = previousValid != operationOwner.structureValid || previousSize != operationOwner.structureSize
 			|| !Objects.equals(previousOrigin, operationOwner.structureOrigin);
 		if (geometryChanged)
 			ChamberStructure.rebuildStructurePositionCache(operationOwner);
-		ChamberStructure.syncFormedBlockState(operationOwner);
+		ChamberCoreBlock.syncFormed(operationOwner, valid);
 		boolean vaultBindingsChanged = previousValid != operationOwner.structureValid
 			|| !Objects.equals(previousInput, operationOwner.inputVaultController)
 			|| !Objects.equals(previousOutput, operationOwner.outputVaultController);
@@ -335,7 +329,7 @@ final class ChamberStructure {
 			&& !level.isClientSide
 			&& operationOwner.structureValid
 			&& operationOwner.structureOrigin != null
-			&& ChamberStructure.isStructureAreaPartiallyUnloaded(operationOwner, level, operationOwner.structureOrigin, operationOwner.structureSize);
+			&& !ChamberLayout.isLoaded(level, operationOwner.structureOrigin, operationOwner.structureSize);
 		if (operationOwner.pausedByUnloadedChunks == paused)
 			return paused;
 		operationOwner.pausedByUnloadedChunks = paused;
@@ -344,37 +338,8 @@ final class ChamberStructure {
 		return paused;
 	}
 
-	static boolean isStructureAreaPartiallyUnloaded(CreeperBlastChamberBlockEntity operationOwner, Level level, @Nullable BlockPos origin, int size) {
-		if (origin == null || size <= 0)
-			return false;
-
-		int minChunkX = origin.getX() >> 4;
-		int maxChunkX = (origin.getX() + size - 1) >> 4;
-		int minChunkZ = origin.getZ() >> 4;
-		int maxChunkZ = (origin.getZ() + size - 1) >> 4;
-		for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-			for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-				if (!level.hasChunk(chunkX, chunkZ))
-					return true;
-			}
-		}
-		return false;
-	}
-
 	static boolean isPausedForPartialChunkUnload(CreeperBlastChamberBlockEntity operationOwner) {
 		return operationOwner.structureValid && operationOwner.pausedByUnloadedChunks;
-	}
-
-	static void syncFormedBlockState(CreeperBlastChamberBlockEntity operationOwner) {
-		if (operationOwner.getLevel() == null || operationOwner.getLevel().isClientSide)
-			return;
-		BlockState state = operationOwner.getBlockState();
-		if (!state.hasProperty(CreeperBlastChamberBlock.FORMED))
-			return;
-		boolean formed = operationOwner.structureValid;
-		if (state.getValue(CreeperBlastChamberBlock.FORMED) == formed)
-			return;
-		operationOwner.getLevel().setBlock(operationOwner.getBlockPos(), state.setValue(CreeperBlastChamberBlock.FORMED, formed), 3);
 	}
 
 	static CreeperBlastChamberBlockEntity.VaultRoleAssignment resolveVaultRoleAssignment(CreeperBlastChamberBlockEntity operationOwner, BlockPos firstVaultController, BlockPos secondVaultController) {

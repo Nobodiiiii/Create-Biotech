@@ -1,7 +1,7 @@
 package com.nobodiiiii.createbiotech.content.creeperblastchamber;
 
 import com.mojang.serialization.MapCodec;
-import com.simibubi.create.content.equipment.wrench.IWrenchable;
+import com.nobodiiiii.createbiotech.foundation.block.ChamberCoreBlock;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 
 import net.minecraft.core.BlockPos;
@@ -10,25 +10,17 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.BaseEntityBlock;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.StateDefinition;
-import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.phys.BlockHitResult;
 
-public class CreeperBlastChamberBlock extends BaseEntityBlock implements IWrenchable {
+public class CreeperBlastChamberBlock extends ChamberCoreBlock {
 	public static final MapCodec<CreeperBlastChamberBlock> CODEC = simpleCodec(CreeperBlastChamberBlock::new);
-
-	public static final BooleanProperty FORMED = BooleanProperty.create("formed");
 
 	public CreeperBlastChamberBlock(Properties properties) {
 		super(properties);
-		registerDefaultState(defaultBlockState().setValue(FORMED, false));
 	}
 
 	@Override
@@ -37,19 +29,13 @@ public class CreeperBlastChamberBlock extends BaseEntityBlock implements IWrench
 	}
 
 	@Override
-	public RenderShape getRenderShape(BlockState state) {
-		return RenderShape.MODEL;
-	}
-
-	@Override
 	public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
 		return new CreeperBlastChamberBlockEntity(pos, state);
 	}
 
-	@SuppressWarnings("unchecked")
 	@Override
 	public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state,
-																	BlockEntityType<T> type) {
+		BlockEntityType<T> type) {
 		return createTickerHelper(type, CBBlockEntityTypes.CREEPER_BLAST_CHAMBER.get(),
 			CreeperBlastChamberBlockEntity::tick);
 	}
@@ -100,11 +86,5 @@ public class CreeperBlastChamberBlock extends BaseEntityBlock implements IWrench
 	public InteractionResult onWrenched(BlockState state, UseOnContext context) {
 		return CreeperBlastChamberBlockEntity.onStructureCasingWrenched(context.getLevel(), context.getClickedPos(),
 			context.getPlayer());
-	}
-
-	@Override
-	protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-		super.createBlockStateDefinition(builder);
-		builder.add(FORMED);
 	}
 }

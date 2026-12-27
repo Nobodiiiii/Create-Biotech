@@ -3,6 +3,7 @@ package com.nobodiiiii.createbiotech.content.slimemimic;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.FriendlyByteBuf;
@@ -23,13 +24,17 @@ public record GreenprintImportPacket(int containerId, byte[] compressed) {
 		buffer.writeByteArray(compressed);
 	}
 
+	static CompoundTag decode(byte[] data) throws IOException {
+		return NbtIo.readCompressed(new ByteArrayInputStream(data), NbtAccounter.create(MAX_NBT_BYTES));
+	}
+
 	public void handle(ServerPlayer player) {
 		if (!(player.containerMenu instanceof GreenprintTableMenu menu) || menu.containerId != containerId
 			|| !menu.canReceive(player))
 			return;
 		boolean imported;
 		try {
-			var file = NbtIo.readCompressed(new ByteArrayInputStream(compressed), NbtAccounter.create(MAX_NBT_BYTES));
+			var file = decode(compressed);
 			imported = menu.importFile(player, file);
 		} catch (IOException | RuntimeException exception) {
 			imported = false;

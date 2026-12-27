@@ -55,6 +55,10 @@ public final class CBCapabilities {
 			(be, side) -> be.getItemCapability(side));
 		event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, CBBlockEntityTypes.PETRI_DISH.get(),
 			(be, side) -> be.getFluidCapability(side));
+		event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, CBBlockEntityTypes.SLIME_CULTURE_CHAMBER.get(),
+			(be, side) -> be.items(side));
+		event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, CBBlockEntityTypes.SLIME_CULTURE_CHAMBER.get(),
+			(be, side) -> be.fluids(side));
 		event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, CBBlockEntityTypes.SQUID_PRINTER.get(),
 			(be, side) -> be.getFluidCapability(side));
 		event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, CBBlockEntityTypes.MAGMA_CUBE_BURNER.get(),

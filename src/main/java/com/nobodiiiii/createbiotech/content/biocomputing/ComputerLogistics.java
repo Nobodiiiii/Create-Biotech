@@ -1,5 +1,6 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -159,14 +160,14 @@ final class ComputerLogistics {
 			.filter(entries -> entries.stream().anyMatch(entry -> entry.count > 0)).count();
 	}
 
-	OrderResult order(int slot, String address, List<OrderEntry> items, Runnable onDispatch) {
+	OrderResult order(int slot, String address, List<OrderEntry> items, Runnable onDispatch, ComputerExecutionBudget budget) {
 		UUID network = networks[slot];
 		if (!mayUseNetwork(network))
 			return OrderResult.NETWORK_UNAVAILABLE;
 		if (address.isBlank())
 			return OrderResult.INVALID_ORDER;
 		List<OrderEntry> concreteEntries = new ArrayList<>();
-		List<TagOrder> tagEntries = new ArrayList<>();
+		Map<TagKey<Item>, Integer> tagEntries = new LinkedHashMap<>();
 		long total = 0;
 		for (OrderEntry entry : items) {
 			long amount = entry.count();
@@ -176,7 +177,7 @@ final class ComputerLogistics {
 				TagKey<Item> tag = ComputerItemReference.parseTag(entry.item(), false);
 				if (tag == null)
 					return OrderResult.INVALID_ORDER;
-				tagEntries.add(new TagOrder(tag, (int) amount));
+				tagEntries.merge(tag, (int) amount, Integer::sum);
 			} else {
 				Item item = item(entry.item());
 				if (item == null || item.getDefaultInstance().isEmpty())
@@ -189,7 +190,7 @@ final class ComputerLogistics {
 			return OrderResult.INVALID_ORDER;
 
 		List<BigItemStack> stacks = tagEntries.isEmpty() ? orderItems(concreteEntries)
-			: resolveOrderWithTags(network, concreteEntries, tagEntries);
+			: resolveOrderWithTags(network, concreteEntries, tagEntries, budget);
 		if (stacks == null)
 			return OrderResult.INSUFFICIENT_STOCK;
 		if (stacks.isEmpty())
@@ -252,7 +253,8 @@ final class ComputerLogistics {
 	}
 
 	@Nullable
-	private static List<BigItemStack> resolveOrderWithTags(UUID network, List<OrderEntry> concreteEntries, List<TagOrder> tagEntries) {
+	private static List<BigItemStack> resolveOrderWithTags(UUID network, List<OrderEntry> concreteEntries,
+		Map<TagKey<Item>, Integer> tagEntries, ComputerExecutionBudget budget) {
 		var stock = LogisticsManager.getSummaryOfNetwork(network, true).getItemMap();
 		Map<Item, Integer> available = new HashMap<>();
 		for (var entry : stock.entrySet()) {
@@ -280,28 +282,38 @@ final class ComputerLogistics {
 			counts.merge(item, amount, Integer::sum);
 		}
 
-		for (TagOrder tagOrder : tagEntries) {
-			int needed = tagOrder.count();
+		// Concrete requests are fixed. Only stock assigned to a tag may be reassigned.
+		Map<TagKey<Item>, List<Item>> options = new HashMap<>();
+		Map<Item, Map<TagKey<Item>, Integer>> assigned = new HashMap<>();
+		for (var demand : tagEntries.entrySet()) {
+			budget.check();
+			TagKey<Item> tag = demand.getKey();
 			List<Item> candidates = new ArrayList<>();
 			for (var entry : available.entrySet()) {
-				if (entry.getValue() > 0 && entry.getKey().getDefaultInstance().is(tagOrder.tag()))
+				if ((entry.getValue() > 0 || assigned.containsKey(entry.getKey()))
+					&& entry.getKey().getDefaultInstance().is(tag))
 					candidates.add(entry.getKey());
 			}
-			candidates.sort(Comparator.<Item>comparingInt(item -> available.getOrDefault(item, 0)).reversed()
+			candidates.sort(Comparator.<Item>comparingInt(available::get).reversed()
 				.thenComparing(item -> BuiltInRegistries.ITEM.getKey(item).toString()));
-			for (Item candidate : candidates) {
-				if (needed <= 0)
+			options.put(tag, candidates);
+			int needed = demand.getValue();
+			// Keep a single linear pass for the common case, including large, broad tags.
+			for (Item item : candidates) {
+				int take = Math.min(needed, available.get(item));
+				if (take == 0)
 					break;
-				int have = available.getOrDefault(candidate, 0);
-				int take = Math.min(have, needed);
-				if (take > 0) {
-					available.put(candidate, have - take);
-					counts.merge(candidate, take, Integer::sum);
-					needed -= take;
-				}
+				available.put(item, available.get(item) - take);
+				assigned.computeIfAbsent(item, ignored -> new LinkedHashMap<>()).put(tag, take);
+				counts.merge(item, take, Integer::sum);
+				needed -= take;
 			}
-			if (needed > 0)
-				return null;
+			while (needed > 0) {
+				int taken = reassignTag(tag, needed, options, assigned, available, counts, budget);
+				if (taken == 0)
+					return null;
+				needed -= taken;
+			}
 		}
 
 		List<BigItemStack> items = new ArrayList<>(counts.size());
@@ -309,7 +321,41 @@ final class ComputerLogistics {
 		return items;
 	}
 
-	private record TagOrder(TagKey<Item> tag, int count) {}
+	/** Find an augmenting path through earlier tag allocations, transferring whole quantities at once. */
+	private static int reassignTag(TagKey<Item> tag, int needed, Map<TagKey<Item>, List<Item>> options,
+		Map<Item, Map<TagKey<Item>, Integer>> assigned, Map<Item, Integer> available, Map<Item, Integer> counts,
+		ComputerExecutionBudget budget) {
+		record Path(TagKey<Item> tag, Path parent, Item via, int capacity) {}
+		ArrayDeque<Path> queue = new ArrayDeque<>();
+		Set<TagKey<Item>> visited = new HashSet<>();
+		visited.add(tag);
+		queue.add(new Path(tag, null, null, needed));
+		while (!queue.isEmpty()) {
+			budget.check();
+			Path path = queue.removeFirst();
+			for (Item item : options.get(path.tag())) {
+				int free = available.get(item);
+				if (free > 0) {
+					int amount = Math.min(path.capacity(), free);
+					available.put(item, free - amount);
+					counts.merge(item, amount, Integer::sum);
+					assigned.computeIfAbsent(item, ignored -> new LinkedHashMap<>()).merge(path.tag(), amount, Integer::sum);
+					// Only the free item changes the order totals. The others change owners.
+					for (Path step = path; step.parent() != null; step = step.parent()) {
+						Map<TagKey<Item>, Integer> owners = assigned.get(step.via());
+						owners.compute(step.tag(), (key, value) -> value == amount ? null : value - amount);
+						owners.merge(step.parent().tag(), amount, Integer::sum);
+					}
+					return amount;
+				}
+				for (var owner : assigned.get(item).entrySet()) {
+					if (visited.add(owner.getKey()))
+						queue.addLast(new Path(owner.getKey(), path, item, Math.min(path.capacity(), owner.getValue())));
+				}
+			}
+		}
+		return 0;
+	}
 
 	CompoundTag save(boolean executionHost) {
 		CompoundTag tag = new CompoundTag();

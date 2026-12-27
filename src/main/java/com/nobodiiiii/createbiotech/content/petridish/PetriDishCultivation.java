@@ -34,13 +34,20 @@ final class PetriDishCultivation {
 		if (PetriDishRecording.requiresNearbyMatchingEntity() && !PetriDishRecording.hasMatchingEntityNearby(operationOwner))
 			return;
 
-		int required = operationOwner.getRequiredFluidAmount();
-		if (required <= 0 || operationOwner.fluidTank.getFluidAmount() < required)
+		int required = operationOwner.remainingFluidCost();
+		if (operationOwner.fluidTank.getFluidAmount() < required) {
+			// Large targets can cost more than one tank. Keep the last batch until spawning succeeds.
+			int capacity = operationOwner.fluidTank.getCapacity();
+			if (operationOwner.fromGreenprint && operationOwner.fluidTank.getFluidAmount() == capacity) {
+				operationOwner.absorbedFluid += capacity;
+				operationOwner.fluidTank.drain(capacity, FluidAction.EXECUTE);
+			}
 			return;
+		}
 
 		EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getOptional(operationOwner.recordedEntityId)
 			.orElse(null);
-		if (entityType == null)
+		if (entityType == null || operationOwner.fromGreenprint && !SlimeMimicHandler.canBecomeSlimeMimic(entityType))
 			return;
 
 		if (!PetriDishCultivation.hasClearEmergenceSpace(operationOwner))
@@ -77,7 +84,7 @@ final class PetriDishCultivation {
 		}
 		EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getOptional(operationOwner.recordedEntityId)
 			.orElse(null);
-		if (entityType == null) {
+		if (entityType == null || operationOwner.fromGreenprint && !SlimeMimicHandler.canBecomeSlimeMimic(entityType)) {
 			PetriDishCultivation.cancelEmergence(operationOwner);
 			return;
 		}
@@ -91,8 +98,8 @@ final class PetriDishCultivation {
 			return;
 		}
 
-		int required = operationOwner.getRequiredFluidAmount();
-		if (required <= 0 || operationOwner.fluidTank.getFluidAmount() < required) {
+		int required = operationOwner.remainingFluidCost();
+		if (operationOwner.getRequiredFluidAmount() <= 0 || operationOwner.fluidTank.getFluidAmount() < required) {
 			PetriDishCultivation.cancelEmergence(operationOwner);
 			return;
 		}
@@ -100,7 +107,7 @@ final class PetriDishCultivation {
 		PetriDishRecording.snapshotPlayerProfileAtSpawn(operationOwner);
 		float spawnYaw = operationOwner.getSpawnYaw();
 		Mob livingEntity = PetriDishCultivation.trySpawnRecordedMob(operationOwner, serverLevel, entityType, spawnPos, spawnX, spawnY, spawnZ, spawnYaw);
-		if (livingEntity == null)
+		if (livingEntity == null && !operationOwner.fromGreenprint)
 			livingEntity = PetriDishCultivation.trySpawnFallbackSlime(operationOwner, serverLevel, entityType, spawnPos, spawnX, spawnY, spawnZ, spawnYaw);
 		if (livingEntity == null) {
 			PetriDishCultivation.cancelEmergence(operationOwner);
@@ -109,7 +116,8 @@ final class PetriDishCultivation {
 
 		operationOwner.emergenceInProgress = false;
 		operationOwner.emergenceTicksRemaining = 0;
-		operationOwner.fluidTank.drain(required, FluidAction.EXECUTE);
+		if (required > 0)
+			operationOwner.fluidTank.drain(required, FluidAction.EXECUTE);
 		operationOwner.inventory.extractItem(0, 1, false);
 		PetriDishCultivation.awardCultivationAdvancements(operationOwner, serverLevel, livingEntity);
 		PetriDishRecording.clearRecordedEntity(operationOwner);
@@ -122,13 +130,13 @@ final class PetriDishCultivation {
 		double spawnX, double spawnY, double spawnZ, float spawnYaw) {
 		Entity created = null;
 		try {
-			// EntityType.spawn() adds the entity before returning it. Keep creation and insertion separate so
-			// unsupported types and failed spawn packets can be discarded before falling back safely.
-			created = entityType.create(serverLevel, null, spawnPos, MobSpawnType.DISPENSER, true, false);
+			// Greenprints already determine the body. Spawn finalization could reroll its traits and equipment.
+			created = operationOwner.fromGreenprint ? entityType.create(serverLevel)
+				: entityType.create(serverLevel, null, spawnPos, MobSpawnType.DISPENSER, true, false);
 			if (!(created instanceof Mob mob)) {
 				if (created != null)
 					created.discard();
-				PetriDishBlockEntity.LOGGER.warn("Petri dish at {} recorded non-mob entity type {}; using slime fallback",
+				PetriDishBlockEntity.LOGGER.warn("Petri dish at {} recorded non-mob entity type {}",
 					operationOwner.getBlockPos(), operationOwner.recordedEntityId);
 				return null;
 			}
@@ -137,7 +145,7 @@ final class PetriDishCultivation {
 			PetriDishCultivation.positionSpawnedMob(mob, spawnX, spawnY, spawnZ, spawnYaw);
 			if (!serverLevel.addFreshEntity(mob)) {
 				mob.discard();
-				PetriDishBlockEntity.LOGGER.warn("Petri dish at {} could not add cultivated {}; using slime fallback",
+				PetriDishBlockEntity.LOGGER.warn("Petri dish at {} could not add cultivated {}",
 					operationOwner.getBlockPos(), operationOwner.recordedEntityId);
 				return null;
 			}
@@ -145,7 +153,7 @@ final class PetriDishCultivation {
 		} catch (RuntimeException exception) {
 			if (created != null)
 				created.discard();
-			PetriDishBlockEntity.LOGGER.error("Petri dish at {} failed to cultivate {}; using slime fallback",
+			PetriDishBlockEntity.LOGGER.error("Petri dish at {} failed to cultivate {}",
 				operationOwner.getBlockPos(), operationOwner.recordedEntityId, exception);
 			return null;
 		}

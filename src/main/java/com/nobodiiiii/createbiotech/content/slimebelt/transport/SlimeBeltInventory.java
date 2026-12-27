@@ -594,8 +594,18 @@ public class SlimeBeltInventory {
 			.addFreshEntity(entity);
 	}
 
+	public void clear() {
+		toInsert.clear();
+		toRemove.clear();
+		items.clear();
+	}
+
 	public void ejectAll() {
-		items.forEach(this::eject);
+		// Transfers can commit in the same tick as dismantling, before the next tick or save.
+		flushPendingChanges();
+		for (TransportedItemStack item : items)
+			if (!item.stack.isEmpty())
+				eject(item);
 		items.clear();
 	}
 

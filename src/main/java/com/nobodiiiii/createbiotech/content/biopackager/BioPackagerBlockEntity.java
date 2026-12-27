@@ -25,9 +25,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Containers;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.ItemHandlerHelper;
 
@@ -166,15 +166,9 @@ public class BioPackagerBlockEntity extends PackagerBlockEntity {
 	private void releaseCreature(ServerLevel server) {
 		if (!isCreaturePackage(heldBox) || isReleaseBlocked())
 			return;
-		Entity entity = CapturedEntityBoxHelper.createCapturedEntity(heldBox, server);
-		if (entity == null)
-			return;
 		BlockPos pos = worldPosition.above();
-		entity.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
-		if (entity instanceof Mob mob)
-			mob.setNoAi(false);
-		CapturedEntityBoxHelper.unmarkAiDisabledByMod(entity);
-		if (!server.addFreshEntity(entity))
+		Entity entity = CapturedEntityBoxHelper.releaseFromPackager(heldBox, server, Vec3.atBottomCenterOf(pos));
+		if (entity == null)
 			return;
 
 		heldBox = CapturedEntityBoxHelper.createEmptyBox(heldBox).copyWithCount(1);

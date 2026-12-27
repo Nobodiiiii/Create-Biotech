@@ -25,6 +25,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.BuddingAmethystBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
@@ -96,9 +97,8 @@ public class BuddingExperienceBlockEntity extends BlockEntity implements IHaveGo
 			return;
 		}
 		int targetStage = currentStage + 1;
-		if (!canPlaceStage(serverLevel, face, currentStage))
+		if (!canPlaceStage(serverLevel, face, currentStage) || !placeStageBlock(serverLevel, face, targetStage))
 			return;
-		placeStageBlock(serverLevel, face, targetStage);
 		faceFluidAmounts[idx] = stageThreshold(targetStage);
 		syncToClient();
 	}
@@ -124,11 +124,11 @@ public class BuddingExperienceBlockEntity extends BlockEntity implements IHaveGo
 		while (currentStage < newStage) {
 			int targetStage = currentStage + 1;
 			if (!(level instanceof ServerLevel serverLevel)
-				|| !canPlaceStage(serverLevel, face, currentStage)) {
+				|| !canPlaceStage(serverLevel, face, currentStage)
+				|| !placeStageBlock(serverLevel, face, targetStage)) {
 				newAmount = Math.min(newAmount, stageThreshold(currentStage + 1) - 1);
 				break;
 			}
-			placeStageBlock(serverLevel, face, targetStage);
 			currentStage = targetStage;
 		}
 
@@ -140,10 +140,8 @@ public class BuddingExperienceBlockEntity extends BlockEntity implements IHaveGo
 	private boolean canPlaceStage(ServerLevel serverLevel, Direction face, int currentStage) {
 		BlockPos adjacent = worldPosition.relative(face);
 		BlockState state = serverLevel.getBlockState(adjacent);
-		if (currentStage == 0) {
-			return state.isAir() || state.getFluidState()
-				.getType() == Fluids.WATER;
-		}
+		if (currentStage == 0)
+			return BuddingAmethystBlock.canClusterGrowAtState(state);
 		DeferredHolder<Block, ? extends Block> expected = blockForStage(currentStage);
 		return expected != null && state.is(expected.get()) && state.hasProperty(ExperienceClusterBlock.FACING)
 			&& state.getValue(ExperienceClusterBlock.FACING) == face;
@@ -180,10 +178,10 @@ public class BuddingExperienceBlockEntity extends BlockEntity implements IHaveGo
 		serverLevel.setBlock(clusterPos, replacement, Block.UPDATE_ALL);
 	}
 
-	private void placeStageBlock(ServerLevel serverLevel, Direction face, int stage) {
+	private boolean placeStageBlock(ServerLevel serverLevel, Direction face, int stage) {
 		DeferredHolder<Block, ? extends Block> blockRef = blockForStage(stage);
 		if (blockRef == null)
-			return;
+			return false;
 		BlockPos adjacent = worldPosition.relative(face);
 		boolean waterlogged = serverLevel.getFluidState(adjacent)
 			.getType() == Fluids.WATER;
@@ -191,7 +189,7 @@ public class BuddingExperienceBlockEntity extends BlockEntity implements IHaveGo
 			.defaultBlockState()
 			.setValue(ExperienceClusterBlock.FACING, face)
 			.setValue(ExperienceClusterBlock.WATERLOGGED, waterlogged);
-		serverLevel.setBlock(adjacent, state, Block.UPDATE_ALL);
+		return serverLevel.setBlock(adjacent, state, Block.UPDATE_ALL);
 	}
 
 	private List<Direction> findOpenFaces() {
@@ -201,20 +199,8 @@ public class BuddingExperienceBlockEntity extends BlockEntity implements IHaveGo
 		for (Direction dir : Direction.values()) {
 			int idx = dir.get3DDataValue();
 			int storedStage = stageOf(faceFluidAmounts[idx]);
-			if (worldMatchesStage(dir, storedStage)) {
-				if (storedStage > 0) {
-					open.add(dir);
-					continue;
-				}
-				BlockState state = level.getBlockState(worldPosition.relative(dir));
-				if (state.isAir() || state.getFluidState()
-					.getType() == Fluids.WATER)
-					open.add(dir);
-				continue;
-			}
-			BlockState state = level.getBlockState(worldPosition.relative(dir));
-			if (state.isAir() || state.getFluidState()
-				.getType() == Fluids.WATER)
+			if (storedStage > 0 && worldMatchesStage(dir, storedStage)
+				|| BuddingAmethystBlock.canClusterGrowAtState(level.getBlockState(worldPosition.relative(dir))))
 				open.add(dir);
 		}
 		return open;

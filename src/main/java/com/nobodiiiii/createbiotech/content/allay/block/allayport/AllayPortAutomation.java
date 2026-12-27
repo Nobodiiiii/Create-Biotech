@@ -1,7 +1,6 @@
 package com.nobodiiiii.createbiotech.content.allay.block.allayport;
 
 import com.simibubi.create.content.logistics.box.PackageItem;
-import com.simibubi.create.foundation.item.ItemHelper;
 import com.nobodiiiii.createbiotech.content.allay.logistics.address.AllayAddressRules;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
@@ -70,17 +69,35 @@ final class AllayPortAutomation {
 	}
 
 	private boolean tryPullingFrom(IItemHandler handler) {
-		ItemStack extracted = ItemHelper.extract(handler, stack -> {
-			if (!PackageItem.isPackage(stack)) {
-				return false;
-			}
-			String filterString = port.getFilterString();
-			return filterString == null || !AllayAddressRules.matchesPackage(stack, filterString);
-		}, false);
-		if (extracted.isEmpty()) {
+		if (port.isBackedUp()) {
 			return false;
 		}
-		return inventory.addPackage(extracted, false);
+		String filter = port.getFilterString();
+		for (int slot = 0; slot < handler.getSlots(); slot++) {
+			ItemStack preview = handler.extractItem(slot, 1, true);
+			if (!PackageItem.isPackage(preview) || filter != null && AllayAddressRules.matchesPackage(preview, filter)) {
+				continue;
+			}
+			if (!inventory.canReceivePackage(preview)) {
+				continue;
+			}
+
+			ItemStack extracted = handler.extractItem(slot, 1, false);
+			if (extracted.isEmpty()) {
+				continue;
+			}
+			if (ItemStack.matches(preview, extracted) && inventory.addPackage(extracted, false)) {
+				return true;
+			}
+
+			// Extraction may have changed either inventory since the simulation.
+			ItemStack remainder = handler.insertItem(slot, extracted, false);
+			if (!remainder.isEmpty()) {
+				port.drop(remainder);
+			}
+			return false;
+		}
+		return false;
 	}
 
 	private @Nullable IItemHandler getAdjacentInventory(Direction side) {

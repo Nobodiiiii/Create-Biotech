@@ -21,6 +21,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.entity.PartEntity;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 /** Selected creative-kit tool interactions which exchange the player's body with a haunted mimic body. */
@@ -28,6 +29,17 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 public final class EchoShardPossessionHandler {
 
 	private EchoShardPossessionHandler() {}
+
+	@SubscribeEvent
+	public static void onPlayerClone(PlayerEvent.Clone event) {
+		if (!(event.getEntity() instanceof ServerPlayer player))
+			return;
+		// ServerPlayer.restoreFrom copies the body attribute bases on both death and End return.
+		// Keep the only copy of the captured body and the matching restoration snapshot with them.
+		CompoundTag state = possessionState(event.getOriginal());
+		if (EchoShardPossession.isActive(state))
+			setPossessionState(player, state);
+	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {

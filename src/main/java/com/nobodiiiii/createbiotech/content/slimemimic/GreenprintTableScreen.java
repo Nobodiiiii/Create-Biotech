@@ -11,8 +11,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import com.nobodiiiii.createbiotech.content.cardboardbox.GreenprintPreview;
 import com.nobodiiiii.createbiotech.network.CBPackets;
-import com.nobodiiiii.createbiotech.registry.CBItems;
 
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -20,10 +20,12 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
 
 public class GreenprintTableScreen extends AbstractContainerScreen<GreenprintTableMenu> {
 
@@ -31,6 +33,7 @@ public class GreenprintTableScreen extends AbstractContainerScreen<GreenprintTab
 	private final Path directory;
 	private List<Path> files = List.of();
 	private int selected;
+	private GreenprintPreview filePreview;
 	private Button previous;
 	private Button next;
 	private Button importButton;
@@ -74,7 +77,7 @@ public class GreenprintTableScreen extends AbstractContainerScreen<GreenprintTab
 		previous.active = next.active = files.size() > 1;
 		boolean canImport = minecraft.player != null && menu.canImport(minecraft.player);
 		importButton.active = canImport && !files.isEmpty();
-		exportButton.active = menu.input().is(CBItems.GREENPRINT.get()) && !GreenprintItem.isBlank(menu.input());
+		exportButton.active = GreenprintItem.isBound(menu.input());
 	}
 
 	private void refresh() {
@@ -91,16 +94,37 @@ public class GreenprintTableScreen extends AbstractContainerScreen<GreenprintTab
 			message("file_error");
 		}
 		selected = current == null ? 0 : Math.max(0, files.indexOf(current));
+		refreshPreview();
 		updateButtons();
 	}
 
 	private void select(int direction) {
 		selected = Math.floorMod(selected + direction, files.size());
+		refreshPreview();
+	}
+
+	private byte[] readSelected() throws IOException {
+		try (InputStream input = Files.newInputStream(files.get(selected), LinkOption.NOFOLLOW_LINKS)) {
+			return input.readNBytes(GreenprintImportPacket.MAX_FILE_BYTES + 1);
+		}
+	}
+
+	private void refreshPreview() {
+		filePreview = null;
+		if (files.isEmpty())
+			return;
+		try {
+			byte[] data = readSelected();
+			if (data.length <= GreenprintImportPacket.MAX_FILE_BYTES)
+				filePreview = GreenprintPreview.fromBinding(GreenprintImportPacket.decode(data));
+		} catch (IOException | RuntimeException ignored) {
+			// A corrupt local file must not block navigation to the next design.
+		}
 	}
 
 	private void importFile() {
-		try (InputStream input = Files.newInputStream(files.get(selected), LinkOption.NOFOLLOW_LINKS)) {
-			byte[] data = input.readNBytes(GreenprintImportPacket.MAX_FILE_BYTES + 1);
+		try {
+			byte[] data = readSelected();
 			if (data.length > GreenprintImportPacket.MAX_FILE_BYTES) {
 				message("too_large");
 				return;
@@ -131,6 +155,7 @@ public class GreenprintTableScreen extends AbstractContainerScreen<GreenprintTab
 			Files.write(path, output.toByteArray(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
 			refresh();
 			selected = Math.max(0, files.indexOf(path));
+			refreshPreview();
 			message("exported", path.getFileName().toString());
 		} catch (IOException | RuntimeException exception) {
 			message("file_error");
@@ -177,10 +202,46 @@ public class GreenprintTableScreen extends AbstractContainerScreen<GreenprintTab
 		graphics.fill(leftPos, topPos, leftPos + imageWidth, topPos + imageHeight, 0xff263830);
 		graphics.fill(leftPos + 1, topPos + 1, leftPos + imageWidth - 1, topPos + imageHeight - 1, 0xffbccbb4);
 		graphics.fill(leftPos + 31, topPos + 19, leftPos + 145, topPos + 37, 0xff30493b);
+		ItemStack mounted = GreenprintItem.isBound(menu.input()) ? menu.input() : menu.getSlot(1).getItem();
+		if (filePreview != null)
+			drawPreview(graphics, filePreview, topPos, "file_preview");
+		if (GreenprintItem.isBound(mounted))
+			drawPreview(graphics, GreenprintPreview.of(mounted), topPos + 103, "item_preview");
 		for (var slot : menu.slots) {
 			int x = leftPos + slot.x, y = topPos + slot.y;
 			graphics.fill(x - 1, y - 1, x + 17, y + 17, 0xff657d68);
 			graphics.fill(x, y, x + 16, y + 16, 0xff93a896);
 		}
+	}
+
+	private int previewWidth() {
+		return Math.min(96, leftPos - 6);
+	}
+
+	public List<Rect2i> getExtraAreas() {
+		int w = previewWidth();
+		if (w < 24 || filePreview == null && !GreenprintItem.isBound(menu.input())
+			&& !GreenprintItem.isBound(menu.getSlot(1).getItem()))
+			return List.of();
+		return List.of(new Rect2i(leftPos - w - 3, topPos, w, imageHeight));
+	}
+
+	@Override
+	protected boolean hasClickedOutside(double x, double y, int left, int top, int button) {
+		for (Rect2i area : getExtraAreas())
+			if (area.contains((int) x, (int) y))
+				return false;
+		return super.hasClickedOutside(x, y, left, top, button);
+	}
+
+	private void drawPreview(GuiGraphics graphics, GreenprintPreview preview, int y, String label) {
+		int w = previewWidth();
+		if (w < 24)
+			return;
+		int x = leftPos - w - 3;
+		graphics.fill(x, y, x + w, y + 99, 0xff263830);
+		graphics.fill(x + 2, y + 16, x + w - 2, y + 97, 0xffd0e6bd);
+		graphics.drawCenteredString(font, Component.translatable(UI + label), x + w / 2, y + 4, 0xffe0f3d7);
+		preview.renderInTable(graphics, x + w / 2, y + 57, Math.min(w - 6, 77) * 3 / 2);
 	}
 }

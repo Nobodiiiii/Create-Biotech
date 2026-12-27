@@ -42,6 +42,7 @@ import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogBlock;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastHotAirBalloonAssemblyStationBlock;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastHelmBlock;
 import com.nobodiiiii.createbiotech.content.honeycombgauge.HoneycombGaugeClusterBlock;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.LargeCultureChamberBlock;
 import com.nobodiiiii.createbiotech.content.magmabelt.MagmaBeltBlock;
 import com.nobodiiiii.createbiotech.content.magmacubeburner.MagmaCubeBurnerBlock;
 import com.nobodiiiii.createbiotech.content.petridish.PetriDishBlock;
@@ -179,6 +180,12 @@ public class CBBlocks {
 			() -> new SlimeCultureChamberBlock(CBSharedProperties.createSoftMetal()
 				.mapColor(MapColor.METAL)
 				.noOcclusion()));
+
+	public static final DeferredHolder<Block, LargeCultureChamberBlock> LARGE_CULTURE_CHAMBER =
+		BLOCKS.register("large_culture_chamber",
+			() -> new LargeCultureChamberBlock(CBSharedProperties.createStone()
+				.sound(SoundType.WOOD)
+				.mapColor(MapColor.COLOR_LIGHT_BLUE)));
 
 	public static final DeferredHolder<Block, ComputerChamberBlock> EMPTY_COMPUTER = BLOCKS.register("empty_biocomputer",
 		() -> new ComputerChamberBlock(CBSharedProperties.createSoftMetal()

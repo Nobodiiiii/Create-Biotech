@@ -43,7 +43,6 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 import net.neoforged.neoforge.items.IItemHandler;
 
 public class ExperiencePumpBlockEntity extends PumpBlockEntity {
@@ -118,7 +117,7 @@ public class ExperiencePumpBlockEntity extends PumpBlockEntity {
 		if (missing == 0)
 			return;
 		long absorbed = hasExperienceItemEndpoint(input) ? drainItemInput(input, missing)
-			: hasOpenExperienceSource(input) ? drainOpenInput(input, missing, FluidAction.EXECUTE) : 0;
+			: hasOpenExperienceSource(input) ? drainOpenInput(input, missing) : 0;
 		if (absorbed > 0) {
 			cachedExperience += absorbed;
 			setChanged();
@@ -241,7 +240,7 @@ public class ExperiencePumpBlockEntity extends PumpBlockEntity {
 		}
 	}
 
-	private int drainOpenInput(Direction input, int maxAmount, IFluidHandler.FluidAction action) {
+	private int drainOpenInput(Direction input, int maxAmount) {
 		if (maxAmount <= 0 || level == null || level.isClientSide)
 			return 0;
 
@@ -251,7 +250,7 @@ public class ExperiencePumpBlockEntity extends PumpBlockEntity {
 		int absorbed = 0;
 
 		if (CBConfigs.SERVER.experiencePump.allowOrbDrain.get()) {
-			int orbXp = drainExperienceOrbs(absorbBox, remaining, action);
+			int orbXp = drainExperienceOrbs(absorbBox, remaining);
 			remaining -= orbXp;
 			absorbed += orbXp;
 		}
@@ -264,8 +263,7 @@ public class ExperiencePumpBlockEntity extends PumpBlockEntity {
 		for (Player player : players) {
 			if (remaining <= 0)
 				break;
-			int drained = action.simulate() ? Math.min(remaining, Math.max(0, player.totalExperience))
-				: ExperienceHelper.drainPlayerExperience(player, remaining);
+			int drained = ExperienceHelper.drainPlayerExperience(player, remaining);
 			remaining -= drained;
 			absorbed += drained;
 		}
@@ -273,7 +271,7 @@ public class ExperiencePumpBlockEntity extends PumpBlockEntity {
 		return absorbed;
 	}
 
-	private int drainExperienceOrbs(AABB absorbBox, int maxAmount, IFluidHandler.FluidAction action) {
+	private int drainExperienceOrbs(AABB absorbBox, int maxAmount) {
 		if (maxAmount <= 0 || level == null || level.isClientSide)
 			return 0;
 
@@ -284,14 +282,16 @@ public class ExperiencePumpBlockEntity extends PumpBlockEntity {
 			if (remaining <= 0)
 				break;
 			int value = orb.getValue();
-			if (value <= 0)
+			if (value <= 0 || orb.count <= 0)
 				continue;
-			int taken = Math.min(value, remaining);
-			if (action.execute()) {
+			// getValue() is the value of one share. Only split the last partially drained share.
+			int taken = (int) Math.min((long) value * orb.count, remaining);
+			int partial = taken % value;
+			orb.count -= taken / value + (partial == 0 ? 0 : 1);
+			if (orb.count == 0)
 				orb.discard();
-				if (value > taken)
-					ExperienceHelper.spawnExperience(level, orb.position(), value - taken);
-			}
+			if (partial > 0)
+				ExperienceHelper.spawnExperience(level, orb.position(), value - partial);
 			remaining -= taken;
 			absorbed += taken;
 		}

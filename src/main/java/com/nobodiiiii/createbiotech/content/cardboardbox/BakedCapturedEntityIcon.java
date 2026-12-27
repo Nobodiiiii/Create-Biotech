@@ -1,10 +1,13 @@
 package com.nobodiiiii.createbiotech.content.cardboardbox;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.slf4j.Logger;
@@ -12,12 +15,20 @@ import org.slf4j.Logger;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.logging.LogUtils;
+import com.nobodiiiii.createbiotech.foundation.render.ComponentBufferSource;
+import com.nobodiiiii.createbiotech.foundation.render.EntityGeometry;
+import com.nobodiiiii.createbiotech.foundation.render.EntityRenderHelper;
+import com.nobodiiiii.createbiotech.foundation.render.SlimeShellRenderType;
 
+import dev.engine_room.flywheel.lib.util.ShadersModHelper;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
 
 /**
- * Immutable pre-clipped icon geometry for one captured entity on one box face.
+ * Baked captured entity geometry, either clipped to a box face or in full 3D.
  * <p>
  * The captured entity never ticks and renders with a pinned partial tick, so
  * the clipped vertex stream the live pipeline used to emit every frame is
@@ -29,7 +40,7 @@ import net.minecraft.client.renderer.RenderType;
  * bake-time light argument and receive the frame's packed light on replay; any
  * other value (emissive layers using constant light) is kept as baked.
  */
-final class BakedCapturedEntityIcon {
+public final class BakedCapturedEntityIcon {
 	/**
 	 * Passed as packed light while baking. Real packed light only carries
 	 * multiples of 16 in its block/sky bytes, so this value cannot occur
@@ -49,20 +60,104 @@ final class BakedCapturedEntityIcon {
 	private final int[] groupVertexEnds;
 	private final float[] geometry;
 	private final int[] attributes;
+	@Nullable
+	private final EntityGeometry.Bounds bodyBounds;
+	private final int[] quadParts;
+	private final List<BodyPart> parts;
 
 	private BakedCapturedEntityIcon(RenderType[] renderTypes, int[] groupVertexEnds, float[] geometry,
-		int[] attributes) {
+		int[] attributes, int[] quadParts, int partCount, BitSet accessories) {
 		this.renderTypes = renderTypes;
 		this.groupVertexEnds = groupVertexEnds;
 		this.geometry = geometry;
 		this.attributes = attributes;
+		this.quadParts = quadParts;
+		this.bodyBounds = quadParts.length == 0 ? null : centerBody(geometry);
+		this.parts = bodyBounds == null ? List.of() : measureParts(partCount, accessories);
 	}
 
 	boolean isEmpty() {
 		return renderTypes.length == 0;
 	}
 
+	/** Keep the complete model, centered horizontally with its lowest vertex on the floor. */
+	static BakedCapturedEntityIcon bakeBody(LivingEntity entity) {
+		Builder builder = builder();
+		try (CapturedEntityRenderTime.Scope ignored = CapturedEntityRenderTime.open()) {
+			EntityRenderHelper.renderUnoriented(entity, new PoseStack(), builder, LIGHT_SENTINEL);
+		}
+		return builder.build(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString(), true);
+	}
+
+	/** Per-part bounds are measured after donor offsets, joint rotations and sitting poses. */
+	private List<BodyPart> measureParts(int count, BitSet accessories) {
+		EntityGeometry.Bounds[] bounds = new EntityGeometry.Bounds[count];
+		for (int v = 0, i = 0; i < geometry.length; v++, i += FLOATS_PER_VERTEX) {
+			int part = quadParts[v / 4];
+			if (bounds[part] == null)
+				bounds[part] = new EntityGeometry.Bounds();
+			bounds[part].include(geometry[i], geometry[i + 1], geometry[i + 2]);
+		}
+		// A hidden layer or the vertex limit can leave some requested streams empty.
+		List<BodyPart> result = new ArrayList<>();
+		int[] remap = new int[count];
+		for (int i = 0; i < count; i++) {
+			var b = bounds[i];
+			if (b == null)
+				continue;
+			remap[i] = result.size();
+			result.add(new BodyPart(new AABB(b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ()),
+				accessories.get(i)));
+		}
+		for (int i = 0; i < quadParts.length; i++)
+			quadParts[i] = remap[quadParts[i]];
+		return List.copyOf(result);
+	}
+
+	public record BodyPart(AABB bounds, boolean accessory) {}
+
+	public List<BodyPart> parts() {
+		return parts;
+	}
+
+	private static EntityGeometry.Bounds centerBody(float[] vertices) {
+		EntityGeometry.Bounds bounds = new EntityGeometry.Bounds();
+		for (int i = 0; i < vertices.length; i += FLOATS_PER_VERTEX)
+			bounds.include(vertices[i], vertices[i + 1], vertices[i + 2]);
+		if (!bounds.hasVertices() || !Float.isFinite(bounds.largestDimension()) || bounds.largestDimension() <= 0)
+			throw new IllegalStateException("Missing or invalid captured body geometry");
+		for (int i = 0; i < vertices.length; i += FLOATS_PER_VERTEX) {
+			vertices[i] -= bounds.centerX();
+			vertices[i + 1] -= bounds.minY();
+			vertices[i + 2] -= bounds.centerZ();
+		}
+		return bounds;
+	}
+
+	public float span() {
+		return bodyBounds == null ? 0 : Math.max(bodyBounds.sizeX(), bodyBounds.sizeZ());
+	}
+
+	public float height() {
+		return bodyBounds == null ? 0 : bodyBounds.sizeY();
+	}
+
 	void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+		render(poseStack, buffer, packedLight, null);
+	}
+
+	@FunctionalInterface
+	public interface Deformation {
+		default boolean visible(int part) {
+			return true;
+		}
+
+		/** The position is scratch space. Never retain it between vertices. */
+		void apply(int part, Vector3f position);
+	}
+
+	public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
+		@Nullable Deformation deformation) {
 		if (isEmpty())
 			return;
 
@@ -70,12 +165,25 @@ final class BakedCapturedEntityIcon {
 		Matrix4f matrix = pose.pose();
 		int vertex = 0;
 		for (int group = 0; group < renderTypes.length; group++) {
-			VertexConsumer consumer = buffer.getBuffer(renderTypes[group]);
+			RenderType type = renderTypes[group];
+			boolean shell = bodyBounds != null && SlimeShellRenderType.isShell(type);
+			if (shell && ShadersModHelper.isRenderingShadowPass()) {
+				vertex = groupVertexEnds[group];
+				continue;
+			}
+			VertexConsumer consumer = shell ? SlimeShellRenderType.buffer(buffer, type) : buffer.getBuffer(type);
 			for (int end = groupVertexEnds[group]; vertex < end; vertex++) {
+				// Skip whole faces, including the core and all surface layers of a dormant part.
+				if (deformation != null && (vertex & 3) == 0 && !deformation.visible(quadParts[vertex / 4])) {
+					vertex += 3;
+					continue;
+				}
 				int floatBase = vertex * FLOATS_PER_VERTEX;
 				int intBase = vertex * INTS_PER_VERTEX;
-				matrix.transformPosition(geometry[floatBase], geometry[floatBase + 1], geometry[floatBase + 2],
-					POSITION_SCRATCH);
+				POSITION_SCRATCH.set(geometry[floatBase], geometry[floatBase + 1], geometry[floatBase + 2]);
+				if (deformation != null)
+					deformation.apply(quadParts[vertex / 4], POSITION_SCRATCH);
+				matrix.transformPosition(POSITION_SCRATCH);
 				pose.transformNormal(geometry[floatBase + 5], geometry[floatBase + 6], geometry[floatBase + 7],
 					NORMAL_SCRATCH);
 				int color = attributes[intBase];
@@ -92,22 +200,53 @@ final class BakedCapturedEntityIcon {
 		return new Builder();
 	}
 
-	static final class Builder {
+	static final class Builder implements ComponentBufferSource {
 		private static final int MAX_VERTICES = 65_536;
 		private static final int INITIAL_VERTEX_CAPACITY = 256;
 
 		private final Map<RenderType, VertexStore> stores = new LinkedHashMap<>();
+		private final BitSet accessories = new BitSet();
+		private int partCount;
 		private int totalVertices;
 		private boolean truncated;
 
 		private Builder() {
 		}
 
+		@Override
+		public MultiBufferSource nextComponent() {
+			int part = partCount++;
+			return type -> partTarget(type, part);
+		}
+
+		@Override
+		public VertexConsumer getBuffer(RenderType type) {
+			// Standalone equipment and renderers without surgical geometry have no component id.
+			accessories.set(partCount);
+			return partTarget(type, partCount++);
+		}
+
+		private VertexConsumer partTarget(RenderType type, int part) {
+			VertexStore store = store(SlimeShellRenderType.baseMaterial(type));
+			store.starts.add(new PartStart(store.vertices / 4, part));
+			return store;
+		}
+
+		private record PartStart(int quad, int part) {}
+
 		VertexConsumer target(RenderType renderType) {
+			return store(renderType);
+		}
+
+		private VertexStore store(RenderType renderType) {
 			return stores.computeIfAbsent(renderType, type -> new VertexStore());
 		}
 
 		BakedCapturedEntityIcon build(String iconId) {
+			return build(iconId, false);
+		}
+
+		private BakedCapturedEntityIcon build(String iconId, boolean fullBody) {
 			List<Map.Entry<RenderType, VertexStore>> groups = new ArrayList<>();
 			int vertexTotal = 0;
 			for (Map.Entry<RenderType, VertexStore> entry : stores.entrySet()) {
@@ -119,10 +258,13 @@ final class BakedCapturedEntityIcon {
 				vertexTotal += vertices;
 			}
 
+			if (fullBody && vertexTotal == 0)
+				throw new IllegalStateException("Missing captured body geometry for " + iconId);
 			RenderType[] renderTypes = new RenderType[groups.size()];
 			int[] groupVertexEnds = new int[groups.size()];
 			float[] geometry = new float[vertexTotal * FLOATS_PER_VERTEX];
 			int[] attributes = new int[vertexTotal * INTS_PER_VERTEX];
+			int[] parts = new int[fullBody ? vertexTotal / 4 : 0];
 			int vertexOffset = 0;
 			for (int group = 0; group < groups.size(); group++) {
 				Map.Entry<RenderType, VertexStore> entry = groups.get(group);
@@ -132,6 +274,14 @@ final class BakedCapturedEntityIcon {
 					vertices * FLOATS_PER_VERTEX);
 				System.arraycopy(store.attributes, 0, attributes, vertexOffset * INTS_PER_VERTEX,
 					vertices * INTS_PER_VERTEX);
+				if (fullBody) {
+					int end = vertices / 4;
+					for (int i = store.starts.size() - 1; i >= 0; i--) {
+						PartStart start = store.starts.get(i);
+						Arrays.fill(parts, vertexOffset / 4 + start.quad(), vertexOffset / 4 + end, start.part());
+						end = start.quad();
+					}
+				}
 				vertexOffset += vertices;
 				renderTypes[group] = entry.getKey();
 				groupVertexEnds[group] = vertexOffset;
@@ -139,7 +289,8 @@ final class BakedCapturedEntityIcon {
 
 			if (truncated)
 				LOGGER.warn("Captured entity icon for {} exceeded {} vertices and was truncated", iconId, MAX_VERTICES);
-			return new BakedCapturedEntityIcon(renderTypes, groupVertexEnds, geometry, attributes);
+			return new BakedCapturedEntityIcon(renderTypes, groupVertexEnds, geometry, attributes,
+				parts, partCount, accessories);
 		}
 
 		/**
@@ -149,6 +300,7 @@ final class BakedCapturedEntityIcon {
 		 * {@link #completeQuadVertices()} to keep primitive alignment.
 		 */
 		private final class VertexStore implements VertexConsumer {
+			private final List<PartStart> starts = new ArrayList<>();
 			private float[] geometry = new float[INITIAL_VERTEX_CAPACITY * FLOATS_PER_VERTEX];
 			private int[] attributes = new int[INITIAL_VERTEX_CAPACITY * INTS_PER_VERTEX];
 			private int vertices;

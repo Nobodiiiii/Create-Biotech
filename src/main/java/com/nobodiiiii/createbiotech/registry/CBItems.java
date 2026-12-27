@@ -131,6 +131,9 @@ public class CBItems {
 	public static final DeferredHolder<Item, Item> SLIME_CULTURE_CHAMBER = ITEMS.register("slime_culture_chamber",
 		() -> new SlimeCultureChamberItem(CBBlocks.SLIME_CULTURE_CHAMBER.get(), new Item.Properties()));
 
+	public static final DeferredHolder<Item, Item> LARGE_CULTURE_CHAMBER = ITEMS.register("large_culture_chamber",
+		() -> new BlockItem(CBBlocks.LARGE_CULTURE_CHAMBER.get(), new Item.Properties()));
+
 	public static final DeferredHolder<Item, Item> EMPTY_COMPUTER = ITEMS.register("empty_biocomputer",
 		() -> new DoubleHighBlockItem(CBBlocks.EMPTY_COMPUTER.get(), new Item.Properties()));
 

@@ -156,9 +156,11 @@ public class AllayCourierItem extends BlockCenteredRenderedLivingEntityItem<Alla
 		}
 
 		ItemStack remainder = stack.copyWithCount(stack.getCount() - 1);
-		stack.setCount(1);
+		// Creative useOn restores the original stack count after the menu opens.
+		ItemStack single = stack.copyWithCount(1);
+		player.setItemInHand(hand, single);
 		storeOutsideEditedHand(player, remainder, hand);
-		return stack;
+		return single;
 	}
 
 	private static void storeOutsideEditedHand(ServerPlayer player, ItemStack remainder, InteractionHand hand) {

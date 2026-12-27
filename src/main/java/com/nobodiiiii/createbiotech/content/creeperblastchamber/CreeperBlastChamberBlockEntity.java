@@ -20,6 +20,7 @@ import javax.annotation.Nullable;
 import com.mojang.logging.LogUtils;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.biopackager.BioPackagerBlockEntity;
+import com.nobodiiiii.createbiotech.foundation.block.ChamberCoreBlock;
 import com.nobodiiiii.createbiotech.foundation.item.DeferredExtractionPreviewProvider;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
@@ -74,7 +75,7 @@ public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements
 	private static final String CONTAINED_DATA_VERSION_TAG = "ContainedCreeperDataVersion";
 	private static final String STORED_CREEPERS_TAG = "StoredCreepers";
 	static final int CONTAINED_DATA_VERSION = 2;
-	static final int STRUCTURE_RECHECK_INTERVAL_TICKS = 20;
+	static final int STRUCTURE_RECHECK_INTERVAL_TICKS = ChamberCoreBlock.RECHECK_INTERVAL_TICKS;
 	private static final String INPUT_VAULT_CONTROLLER_TAG = "InputVaultController";
 	private static final String OUTPUT_VAULT_CONTROLLER_TAG = "OutputVaultController";
 	private static final String CONFIGURED_INPUT_VAULT_CONTROLLER_TAG = "ConfiguredInputVaultController";
@@ -164,7 +165,7 @@ public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements
 		}
 
 		if (ChamberStructure.updatePausedByUnloadedChunks(be)) {
-			ChamberStructure.syncFormedBlockState(be);
+			ChamberCoreBlock.syncFormed(be, be.structureValid);
 			return;
 		}
 
@@ -176,7 +177,7 @@ public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements
 		ChamberContainment.tickReadyOutputs(be);
 		ChamberProcessing.tickPressProcessing(be);
 		ChamberProcessing.tickOverloadDecay(be, level);
-		ChamberStructure.syncFormedBlockState(be);
+		ChamberCoreBlock.syncFormed(be, be.structureValid);
 
 		if (be.recheckTimer > 0) {
 			be.recheckTimer--;

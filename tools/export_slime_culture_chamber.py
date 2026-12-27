@@ -46,9 +46,10 @@ def face_vertices(bounds, direction):
 def prepare_cube(cube):
     origin = cube["origin"]
     x, y, z = cube.get("rotation", (0, 0, 0))
+    axis = "x" if x else "z" if z else "y"
     turns = round(y / 90)
-    angle = y - turns * 90
-    if x or z or angle not in (-45, -22.5, 0, 22.5, 45):
+    angle = x or z or y - turns * 90
+    if sum(bool(a) for a in (x, y, z)) > 1 or angle not in (-45, -22.5, 0, 22.5, 45):
         raise ValueError(f"Unsupported JSON element rotation for {cube['name']}")
 
     # Apply full quarter turns to the box and its UVs so only the slant remains in JSON.
@@ -81,19 +82,22 @@ def prepare_cube(cube):
         if direction in Y_TURN_FACES:
             rotated = Y_TURN_FACES[(Y_TURN_FACES.index(direction) + turns) % 4]
         faces[rotated] = [by_position[v] for v in face_vertices(normalized, rotated)]
-    return normalized, angle, faces
+    return normalized, axis, angle, faces
 
 
-def split_cube(bounds, origin, angle, cells, name):
+def split_cube(bounds, origin, axis, angle, cells, name):
     world_bounds = bounds
     if angle:
+        # Clip along the rotation axis so the tilted card and beveled posts retain their UVs.
+        i, j = {"x": (2, 1), "y": (0, 2), "z": (1, 0)}[axis]
         sine, cosine = math.sin(math.radians(angle)), math.cos(math.radians(angle))
-        local_x = [point[0] - origin[0] for point in bounds]
-        local_z = [point[2] - origin[2] for point in bounds]
-        footprint = [(x * cosine + z * sine + origin[0], z * cosine - x * sine + origin[2])
-                     for x, z in product(local_x, local_z)]
-        xs, zs = zip(*footprint)
-        world_bounds = ((min(xs), bounds[0][1], min(zs)), (max(xs), bounds[1][1], max(zs)))
+        local_i = [point[i] - origin[i] for point in bounds]
+        local_j = [point[j] - origin[j] for point in bounds]
+        rotated = [(u * cosine + v * sine + origin[i], v * cosine - u * sine + origin[j])
+                   for u, v in product(local_i, local_j)]
+        world_bounds = [list(point) for point in bounds]
+        for dim, values in zip((i, j), zip(*rotated)):
+            world_bounds[0][dim], world_bounds[1][dim] = min(values), max(values)
     chamber_maximum = (24, 64, 24)
     if any(lo < start - EPSILON or hi > end + EPSILON
            for lo, hi, start, end in zip(*world_bounds, (-24, 0, -24), chamber_maximum)):
@@ -111,12 +115,12 @@ def split_cube(bounds, origin, angle, cells, name):
                for axis in flat_axes):
             continue
         if angle:
-            if any(abs(clipped[axis] - full[axis]) > EPSILON
-                   for clipped, full in zip((lower, upper), world_bounds) for axis in (0, 2)):
-                raise ValueError(f"Rotated cube crosses a horizontal cell boundary: {name}")
-            # A horizontal slice of a Y-rotated box keeps its original X/Z bounds and pivot.
-            lower = (bounds[0][0], lower[1], bounds[0][2])
-            upper = (bounds[1][0], upper[1], bounds[1][2])
+            if any(abs(clipped[dim] - full[dim]) > EPSILON
+                   for clipped, full in zip((lower, upper), world_bounds) for dim in (i, j)):
+                raise ValueError(f"Cannot slice {name} across its rotation plane")
+            # Only a cut along the rotation axis keeps the original rectangular faces.
+            lower = tuple(bounds[0][k] if k in (i, j) else lower[k] for k in range(3))
+            upper = tuple(bounds[1][k] if k in (i, j) else upper[k] for k in range(3))
         yield part, (lower, upper)
 
 
@@ -148,7 +152,7 @@ def make_face(uv):
     return face
 
 
-def add_piece(elements, faces, bounds, piece, origin, angle, offset, scale=1):
+def add_piece(elements, faces, bounds, piece, origin, rotation_axis, angle, offset, scale=1):
     def to_model(point):
         return [value * scale + shift for value, shift in zip(point, offset)]
 
@@ -160,7 +164,7 @@ def add_piece(elements, faces, bounds, piece, origin, angle, offset, scale=1):
     if box_faces:
         element = {"from": to_model(piece[0]), "to": to_model(piece[1]), "faces": box_faces}
         if angle:
-            element["rotation"] = {"angle": angle, "axis": "y", "origin": to_model(origin)}
+            element["rotation"] = {"angle": angle, "axis": rotation_axis, "origin": to_model(origin)}
         elements.append(element)
 
 
@@ -178,6 +182,34 @@ def write_json(path, model):
     path.write_text(json.dumps(model, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
+def split_hatch(anchor):
+    """Split only the controller cell's zinc deck. Keep the original closed deck on the item."""
+    base, deck = anchor
+    if deck["from"] != [0, 6, 0] or deck["to"] != [16, 16, 16] or base["to"] != [16, 6, 16]:
+        raise ValueError("Unexpected geometry under the chamber hatch")
+    anchor.remove(deck)
+
+    # Line the recess with the same dark iron as the item port. Its four faces point inwards.
+    def metal(u, v, height):
+        return make_face([(u, v), (u, v + height), (u + 16, v + height), (u + 16, v)])
+
+    base["faces"]["up"] = metal(171, 72, 16)
+    for direction in Y_TURN_FACES:
+        axis, side = FACE_PLANES[direction]
+        low, high = [0, 6, 0], [16, 16, 16]
+        low[axis] = high[axis] = 0 if side else 16
+        anchor.append({"from": low, "to": high, "faces": {direction: metal(171, 72, 10)}})
+
+    top = deck["faces"]["up"]
+    u0, v0, u1, v1 = top["uv"]
+    mid = (u0 + u1) / 2
+    for name, x, edge, left, right in (("left", 0, "east", u0, mid), ("right", 8, "west", mid, u1)):
+        # The copper leading edges are only visible while the two panels slide apart.
+        faces = {"up": dict(top, uv=[left, v0, right, v1]), edge: metal(236, 52, 2)}
+        panel = {"from": [x, 14, 0], "to": [x + 8, 16, 16], "faces": faces}
+        write_json(MODEL_DIR / f"hatch_{name}.json", make_model([panel]))
+
+
 def main():
     source = json.loads(SOURCE.read_text(encoding="utf-8"))
     atlas, = source["textures"]
@@ -191,32 +223,48 @@ def main():
     cells = [(x, y, z) for y, z, x in product(range(0, 64, 16), range(-24, 24, 16), range(-24, 24, 16))]
     block_elements = [[] for _ in cells]
     item_elements = []
+    paper = []
 
     for cube in source["elements"]:
         if not cube.get("export", True):
             continue
         if cube["type"] != "cube" or cube.get("inflate", 0) or cube.get("stretch", [1, 1, 1]) != [1, 1, 1]:
             raise ValueError(f"Expected an uninflated cube for {cube['name']}")
-        bounds, angle, faces = prepare_cube(cube)
+        bounds, axis, angle, faces = prepare_cube(cube)
         origin = cube["origin"]
-        add_piece(item_elements, faces, bounds, bounds, origin, angle, (8, 0, 8), scale=0.25)
-        for part, piece in split_cube(bounds, origin, angle, cells, cube["name"]):
+        if cube["name"] == "绿图 · 拟态图样":
+            # The sheet and its projected entity are drawn together by the controller renderer.
+            add_piece(paper, faces, bounds, bounds, origin, axis, angle, (8, 0, -8))
+            continue
+        add_piece(item_elements, faces, bounds, bounds, origin, axis, angle, (8, 0, 8), scale=0.25)
+        for part, piece in split_cube(bounds, origin, axis, angle, cells, cube["name"]):
             offset = tuple(-start for start in cells[part])
-            add_piece(block_elements[part], faces, bounds, piece, origin, angle, offset)
+            add_piece(block_elements[part], faces, bounds, piece, origin, axis, angle, offset)
 
+    if len(paper) != 1:
+        raise ValueError("Expected one removable greenprint on the front stand")
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     TEXTURE_DIR.mkdir(parents=True, exist_ok=True)
+    split_hatch(block_elements[4])
+    write_json(MODEL_DIR / "greenprint.json", make_model(paper))
     (TEXTURE_DIR / ATLAS).write_bytes(base64.b64decode(atlas["source"].split(",", 1)[1]))
 
+    # Reuse the back, left and right midsections as three interchangeable skins.
+    ports = {"closed": 1, "item": 3, "fluid": 5}
+    side_yaw = {1: 0, 3: 270, 5: 90}
     variants = []
     for part, elements in enumerate(block_elements):
         model_name = f"part_{part}" if elements else "empty"
         write_json(MODEL_DIR / f"{model_name}.json", make_model(elements))
         for facing, rotation in (("south", 0), ("west", 90), ("north", 180), ("east", 270)):
-            model = {"model": f"{NAMESPACE}:block/{NAME}/{model_name}"}
-            if rotation:
-                model["y"] = rotation
-            variants.append(f'    "facing={facing},part={part}": {json.dumps(model)}')
+            for port, sample in (ports.items() if part in side_yaw else [(None, part)]):
+                target = f"part_{sample}" if port else model_name
+                yaw = (rotation + side_yaw.get(part, 0) - side_yaw.get(sample, 0)) % 360
+                model = {"model": f"{NAMESPACE}:block/{NAME}/{target}"}
+                if yaw:
+                    model["y"] = yaw
+                key = f"facing={facing},part={part}" + (f",port={port}" if port else "")
+                variants.append(f'    "{key}": {json.dumps(model)}')
     (ASSETS / "blockstates" / f"{NAME}.json").write_text(
         '{\n  "variants": {\n' + ",\n".join(variants) + "\n  }\n}\n", encoding="utf-8", newline="\n")
 

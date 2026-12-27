@@ -6,6 +6,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalogLoader;
 import net.minecraft.core.registries.Registries;
 
 import com.nobodiiiii.createbiotech.content.shulkerpackager.ShulkerPackagerArmInteractions;
+import com.nobodiiiii.createbiotech.content.spiderassemblytable.SpiderAssemblyTableBlockEntity;
 import com.nobodiiiii.createbiotech.content.bufferpad.BufferPadMovementBehaviour;
 import com.nobodiiiii.createbiotech.content.experience.ExperienceOpenPipeEffectHandler;
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultCompat;
@@ -49,6 +50,7 @@ import com.simibubi.create.AllBlocks;
 import com.simibubi.create.api.behaviour.movement.MovementBehaviour;
 import com.simibubi.create.api.behaviour.interaction.MovingInteractionBehaviour;
 import com.simibubi.create.api.boiler.BoilerHeater;
+import com.simibubi.create.api.packager.unpacking.UnpackingHandler;
 import com.simibubi.create.api.stress.BlockStressValues;
 import com.simibubi.create.content.contraptions.behaviour.DoorMovingInteraction;
 import com.simibubi.create.content.decoration.slidingDoor.SlidingDoorMovementBehaviour;
@@ -130,6 +132,9 @@ public class CreateBiotech {
 			CBDisplayTargets.register();
 			ExperienceOpenPipeEffectHandler.register();
 			ExplosionProofItemVaultCompat.register();
+			UnpackingHandler.REGISTRY.register(CBBlocks.SPIDER_ASSEMBLY_TABLE.get(),
+				(level, pos, state, side, items, context, simulate) ->
+					level.getBlockEntity(pos) instanceof SpiderAssemblyTableBlockEntity table && table.unpack(items, simulate));
 			FrogStemDuctBehaviour.registerPropulsion();
 			BlockStressValues.IMPACTS.register(CBBlocks.EXPERIENCE_PUMP.get(), () -> 4.0d);
 			BlockStressValues.IMPACTS.register(CBBlocks.POWERED_CAPTURE_NET.get(),

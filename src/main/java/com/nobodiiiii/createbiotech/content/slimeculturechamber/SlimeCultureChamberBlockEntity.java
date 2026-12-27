@@ -1,0 +1,384 @@
+package com.nobodiiiii.createbiotech.content.slimeculturechamber;
+
+import java.util.List;
+
+import javax.annotation.Nullable;
+
+import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
+import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
+import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
+import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation;
+import com.simibubi.create.foundation.blockEntity.SyncedBlockEntity;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.world.Containers;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.items.IItemHandler;
+
+public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity implements IHaveGoggleInformation {
+	static final int OPEN_TICKS = 8;
+	static final int DROP_TICKS = 12;
+	static final int RELEASE_TICKS = OPEN_TICKS * 2 + DROP_TICKS;
+	private static final int SYNC_INTERVAL = 4;
+	private static final int INTERPOLATION_MARGIN = 3;
+
+	@Nullable
+	private final ChamberInventory inventory;
+	@Nullable
+	private final ChamberFeed feed;
+	private ItemStack greenprint = ItemStack.EMPTY;
+	private int releaseTicks;
+	private int syncDelay;
+	private boolean syncGreenprint;
+
+	private int clientBoxes;
+	private boolean clientPackage;
+	private int animationTicks;
+	private float olderGrowth;
+	private float previousGrowth;
+	private float growth;
+	private int interpolationTicks;
+	private long lastGrowthSample;
+
+	public SlimeCultureChamberBlockEntity(BlockPos pos, BlockState state) {
+		super(CBBlockEntityTypes.SLIME_CULTURE_CHAMBER.get(), pos, state);
+		boolean anchor = state.getValue(SlimeCultureChamberBlock.PART) == SlimeCultureChamberBlock.ANCHOR_PART;
+		inventory = anchor ? new ChamberInventory(this) : null;
+		feed = anchor ? new ChamberFeed(this) : null;
+	}
+
+	// Port blocks have no inventory or tank of their own. Both capabilities must be discoverable
+	// before a pipe or funnel is placed, so the visual state never gates access.
+	@Nullable
+	private SlimeCultureChamberBlockEntity connectedController(@Nullable Direction side) {
+		if (level == null || isRemoved())
+			return null;
+		Direction outward = ChamberPort.outward(getBlockState());
+		if (outward == null || side != null && side != outward)
+			return null;
+		return SlimeCultureChamberBlock.controller(level, worldPosition, getBlockState());
+	}
+
+	@Nullable
+	public IItemHandler items(@Nullable Direction side) {
+		if (side == Direction.DOWN && inventory != null && !isRemoved())
+			return inventory;
+		var connected = connectedController(side);
+		return connected == null ? null : connected.inventory;
+	}
+
+	@Nullable
+	public IFluidHandler fluids(@Nullable Direction side) {
+		var connected = connectedController(side);
+		return connected == null ? null : connected.feed;
+	}
+
+	@Override
+	public void onLoad() {
+		super.onLoad();
+		if (level == null)
+			return;
+		if (feed == null)
+			CBMultiBlockLifecycle.scheduleValidation(level, worldPosition, getBlockState().getBlock());
+		else {
+			if (level instanceof ServerLevel server && !greenprint.isEmpty() && feed.required() == 0) {
+				feed.bind(server);
+				sendData();
+			}
+			invalidatePorts();
+		}
+	}
+
+	@Override
+	public void setRemoved() {
+		super.setRemoved();
+		if (inventory != null)
+			invalidatePorts();
+	}
+
+	private void invalidatePorts() {
+		if (level == null)
+			return;
+		Direction front = getBlockState().getValue(SlimeCultureChamberBlock.FACING);
+		for (Direction side : Direction.Plane.HORIZONTAL) {
+			if (side == front)
+				continue;
+			BlockPos port = worldPosition.relative(side);
+			if (level.isLoaded(port)) {
+				level.invalidateCapabilities(port);
+				if (!isRemoved() && level.getBlockState(port).is(getBlockState().getBlock()))
+					CBMultiBlockLifecycle.scheduleValidation(level, port, getBlockState().getBlock());
+			}
+		}
+	}
+
+	public ItemStack greenprint() {
+		return greenprint;
+	}
+
+	void exchangeGreenprint(Player player, InteractionHand hand) {
+		if (inventory == null || !(level instanceof ServerLevel server) || releasing())
+			return;
+		ItemStack held = player.getItemInHand(hand);
+		ItemStack previous = greenprint;
+		greenprint = held.copyWithCount(1);
+		if (!player.isCreative() && !held.isEmpty())
+			held.shrink(1);
+		if (held.isEmpty())
+			player.setItemInHand(hand, previous);
+		else if (!previous.isEmpty() && !player.getInventory().add(previous))
+			player.drop(previous, false);
+
+		inventory.resetPreview();
+		feed.reset();
+		feed.bind(server);
+		syncDelay = 0;
+		syncGreenprint = true;
+		notifyUpdate();
+		level.playSound(null, worldPosition, SoundEvents.BOOK_PAGE_TURN, SoundSource.BLOCKS, 0.7f, 1f);
+	}
+
+	void insertBoxes(Player player, ItemStack stack) {
+		if (inventory == null || !(level instanceof ServerLevel))
+			return;
+		int inserted = stack.getCount() - inventory.insertItem(ChamberInventory.INPUT, stack, false).getCount();
+		if (inserted <= 0)
+			return;
+		if (!player.isCreative())
+			stack.shrink(inserted);
+		level.playSound(null, worldPosition, SoundEvents.ITEM_FRAME_ADD_ITEM, SoundSource.BLOCKS, .6f, 1f);
+	}
+
+	boolean takeBoxes(Player player) {
+		if (inventory == null || level == null)
+			return false;
+		if (level.isClientSide)
+			return clientBoxes > 0;
+		ItemStack boxes = inventory.takeBoxes();
+		if (boxes.isEmpty())
+			return false;
+		player.setItemInHand(InteractionHand.MAIN_HAND, boxes);
+		notifyUpdate();
+		level.playSound(null, worldPosition, SoundEvents.ITEM_FRAME_REMOVE_ITEM, SoundSource.BLOCKS, .6f, 1f);
+		return true;
+	}
+
+	boolean hasPackage() {
+		return inventory != null && inventory.hasPackage();
+	}
+
+	boolean mature() {
+		return feed != null && feed.mature();
+	}
+
+	ItemStack boxMimic(ItemStack input) {
+		CompoundTag body = GreenprintItem.cultivationEntity(greenprint);
+		return body == null ? ItemStack.EMPTY : CapturedEntityBoxHelper.boxSnapshot(input, body, feed.maxHealth());
+	}
+
+	void grew() {
+		setChanged();
+		if (mature()) {
+			syncDelay = 0;
+			sendData();
+			level.playSound(null, worldPosition.above(), SoundEvents.SLIME_BLOCK_PLACE, SoundSource.BLOCKS, .6f, 1.15f);
+		} else if (syncDelay == 0) {
+			syncDelay = SYNC_INTERVAL;
+		}
+	}
+
+	boolean releasing() {
+		return releaseTicks > 0;
+	}
+
+	void tick() {
+		if (inventory == null || level == null)
+			return;
+		if (level.isClientSide) {
+			animationTicks++;
+			olderGrowth = previousGrowth;
+			previousGrowth = growth;
+			if (interpolationTicks > 0)
+				growth += (targetGrowth() - growth) / interpolationTicks--;
+			// The final server packet may arrive after the local animation has already closed.
+			if (releasing() && --releaseTicks == 0)
+				setClientGrowth(0);
+			return;
+		}
+		if (syncDelay > 0 && --syncDelay == 0)
+			sendData();
+		if (releasing()) {
+			releaseTicks--;
+			setChanged();
+			if (releaseTicks == OPEN_TICKS)
+				level.playSound(null, worldPosition, SoundEvents.SLIME_BLOCK_FALL, SoundSource.BLOCKS, .65f, .8f);
+			if (!releasing()) {
+				level.playSound(null, worldPosition, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, .55f, .85f);
+				sendData();
+			}
+		} else if (inventory.beginRequestedRelease()) {
+			feed.reset();
+			releaseTicks = RELEASE_TICKS;
+			level.playSound(null, worldPosition, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, .55f, .8f);
+			notifyUpdate();
+		}
+	}
+
+	private float targetGrowth() {
+		if (releasing())
+			return 1;
+		return feed.required() == 0 ? 0 : (float) ((double) feed.consumed() / feed.required());
+	}
+
+	private void setClientGrowth(float value) {
+		olderGrowth = previousGrowth = growth = value;
+		interpolationTicks = 0;
+	}
+
+	float animationTime(float partialTick) {
+		return (animationTicks & 63) + partialTick;
+	}
+
+	float growth(float partialTick) {
+		// Interpolate three confirmed steps with a continuous slope across client ticks.
+		// At constant flow this is linear. At a stop it settles without predicting more feed.
+		float remaining = 1 - partialTick;
+		return previousGrowth + .5f * (partialTick * partialTick * (growth - previousGrowth)
+			- remaining * remaining * (previousGrowth - olderGrowth));
+	}
+
+	float releaseTime(float partialTick) {
+		return releasing() ? RELEASE_TICKS - releaseTicks + partialTick : 0;
+	}
+
+	void dropContents() {
+		if (inventory == null || level == null)
+			return;
+		drop(greenprint);
+		greenprint = ItemStack.EMPTY;
+		inventory.dropContents();
+	}
+
+	void drop(ItemStack stack) {
+		Containers.dropItemStack(level, worldPosition.getX(), worldPosition.getY(), worldPosition.getZ(), stack);
+	}
+
+	@Override
+	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+		super.saveAdditional(tag, registries);
+		if (inventory == null)
+			return;
+		inventory.save(tag, registries);
+		feed.save(tag);
+		tag.putInt("ReleaseTicks", releaseTicks);
+		if (!greenprint.isEmpty())
+			tag.put("Greenprint", greenprint.saveOptional(registries));
+	}
+
+	@Override
+	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+		super.loadAdditional(tag, registries);
+		if (inventory == null)
+			return;
+		greenprint = ItemStack.parseOptional(registries, tag.getCompound("Greenprint"));
+		inventory.load(tag, registries);
+		feed.load(tag);
+		releaseTicks = hasPackage() ? Mth.clamp(tag.getInt("ReleaseTicks"), 0, RELEASE_TICKS) : 0;
+		// Contraptions may restore NBT onto an already placed controller in a watched chunk.
+		syncGreenprint = true;
+		if (level instanceof ServerLevel server)
+			feed.bind(server);
+	}
+
+	private CompoundTag writeProgress(CompoundTag tag) {
+		if (inventory == null)
+			return tag;
+		feed.save(tag);
+		tag.putLong("Required", feed.required());
+		if (level != null)
+			tag.putLong("GrowthSample", level.getGameTime());
+		tag.putInt("ReleaseTicks", releaseTicks);
+		tag.putInt("BoxCount", inventory.getStackInSlot(ChamberInventory.INPUT).getCount());
+		tag.putBoolean("Packaged", hasPackage());
+		return tag;
+	}
+
+	@Override
+	public CompoundTag writeClient(CompoundTag tag, HolderLookup.Provider registries) {
+		if (inventory != null)
+			tag.put("Greenprint", greenprint.saveOptional(registries));
+		return writeProgress(tag);
+	}
+
+	@Override
+	public ClientboundBlockEntityDataPacket getUpdatePacket() {
+		// Chunk loads always get writeClient. Routine progress must not resend an entire surgical assembly.
+		if (syncGreenprint) {
+			syncGreenprint = false;
+			return super.getUpdatePacket();
+		}
+		return ClientboundBlockEntityDataPacket.create(this, (be, registries) -> writeProgress(new CompoundTag()));
+	}
+
+	@Override
+	public void readClient(CompoundTag tag, HolderLookup.Provider registries) {
+		if (feed == null)
+			return;
+		float previousTarget = targetGrowth();
+		if (tag.contains("Greenprint"))
+			greenprint = ItemStack.parseOptional(registries, tag.getCompound("Greenprint"));
+		feed.readClient(tag);
+		boolean wasReleasing = releasing();
+		releaseTicks = tag.getInt("ReleaseTicks");
+		clientBoxes = tag.getInt("BoxCount");
+		clientPackage = tag.getBoolean("Packaged");
+		float target = targetGrowth();
+		if (tag.contains("Greenprint") || target < previousTarget || wasReleasing && !releasing()) {
+			setClientGrowth(target);
+		} else if (target > previousTarget) {
+			// Space samples by server ticks, not arrival time. Keep a little confirmed growth
+			// in hand for late packets. Box updates with no growth leave the line untouched.
+			long sample = tag.getLong("GrowthSample");
+			interpolationTicks = interpolationTicks == 0 ? SYNC_INTERVAL + INTERPOLATION_MARGIN
+				: Math.clamp(interpolationTicks + sample - lastGrowthSample, SYNC_INTERVAL, OPEN_TICKS + 1);
+			lastGrowthSample = sample;
+		}
+		if (releasing())
+			interpolationTicks = Math.min(interpolationTicks, Math.max(1, releaseTicks - DROP_TICKS - OPEN_TICKS - 1));
+	}
+
+	@Override
+	public boolean addToGoggleTooltip(List<Component> tooltip, boolean sneaking) {
+		if (feed == null)
+			return false;
+		String key = "create_biotech.slime_culture_chamber.goggles.";
+		tooltip.add(getBlockState().getBlock().getName().withStyle(ChatFormatting.GRAY));
+		tooltip.add(Component.translatable(key + "boxes", clientBoxes).withStyle(ChatFormatting.GOLD));
+		if (clientPackage) {
+			tooltip.add(Component.translatable(key + (releasing() ? "packing" : "packed")).withStyle(ChatFormatting.GREEN));
+		} else if (feed.required() <= 0) {
+			tooltip.add(Component.translatable(key + "greenprint").withStyle(ChatFormatting.YELLOW));
+		} else if (mature()) {
+			tooltip.add(Component.translatable(key + (clientBoxes > 0 ? "ready" : "missing_box"))
+				.withStyle(clientBoxes > 0 ? ChatFormatting.GREEN : ChatFormatting.YELLOW));
+		} else {
+			tooltip.add(Component.translatable(key + "growth", feed.consumed(), feed.required()).withStyle(ChatFormatting.AQUA));
+		}
+		return true;
+	}
+}

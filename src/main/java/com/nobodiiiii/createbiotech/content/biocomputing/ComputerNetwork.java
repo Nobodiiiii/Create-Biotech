@@ -562,7 +562,7 @@ final class ComputerNetwork implements ComputerIO {
 	public OrderResult orderStock(int slot, String address, List<OrderEntry> items) {
 		ComputerBlockEntity member = owner(stocks, slot);
 		return libraries.includesLogistics()
-			? member.logistics.order(stocks.local(slot), address.strip(), items, member::pulseStockRequest)
+			? member.logistics.order(stocks.local(slot), address.strip(), items, member::pulseStockRequest, executionBudget)
 			: OrderResult.NETWORK_UNAVAILABLE;
 	}
 

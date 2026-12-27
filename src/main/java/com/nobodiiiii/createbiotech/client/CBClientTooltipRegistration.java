@@ -30,6 +30,9 @@ final class CBClientTooltipRegistration {
 		registerCreateStyleTooltip(CBFluids.TELEPORTATION_BUCKET.get());
 		registerCreateStyleTooltip(CBItems.BUDDING_EXPERIENCE.get());
 		registerCreateStyleTooltip(CBItems.AUTOMATIC_FISH_RELEASE_MACHINE.get());
+		registerCreateStyleTooltip(CBItems.SLIME_CULTURE_CHAMBER.get());
+		registerCreateStyleTooltip(CBItems.LARGE_CULTURE_CHAMBER.get());
+		registerCreateStyleTooltip(CBItems.GREENPRINT.get());
 		registerCreateStyleTooltip(CBItems.SMALL_EXPERIENCE_BUD.get());
 		registerCreateStyleTooltip(CBItems.MEDIUM_EXPERIENCE_BUD.get());
 		registerCreateStyleTooltip(CBItems.LARGE_EXPERIENCE_BUD.get());

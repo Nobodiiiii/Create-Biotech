@@ -1,0 +1,43 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "create:block/zinc_block",
+    "atlas": "create_biotech:block/slime_culture_chamber/atlas"
+  },
+  "render_type": "minecraft:cutout",
+  "elements": [
+    {
+      "from": [
+        8,
+        14,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "faces": {
+        "up": {
+          "texture": "#atlas",
+          "uv": [
+            1.5,
+            9.25,
+            2.0,
+            11.25
+          ]
+        },
+        "west": {
+          "texture": "#atlas",
+          "uv": [
+            14.75,
+            6.5,
+            15.75,
+            6.75
+          ]
+        }
+      }
+    }
+  ]
+}

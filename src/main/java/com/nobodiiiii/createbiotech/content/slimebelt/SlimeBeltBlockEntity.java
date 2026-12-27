@@ -191,8 +191,7 @@ public class SlimeBeltBlockEntity extends KineticBlockEntity
 	@Override
 	public void clearContent() {
 		if (inventory != null)
-			inventory.getTransportedItems()
-				.clear();
+			inventory.clear();
 	}
 
 	@Override

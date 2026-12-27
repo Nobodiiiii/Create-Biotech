@@ -1,7 +1,5 @@
 package com.nobodiiiii.createbiotech.content.experience;
 
-import net.minecraft.core.registries.Registries;
-
 import com.nobodiiiii.createbiotech.content.squidprinter.EnchantmentBookCopyItem;
 
 import net.minecraft.server.level.ServerLevel;
@@ -31,11 +29,23 @@ public final class ExperienceHelper {
 	public static int drainPlayerExperience(Player player, int maxAmount) {
 		if (maxAmount <= 0 || player.isCreative() || player.isSpectator())
 			return 0;
-		int drained = Math.min(maxAmount, Math.max(0, player.totalExperience));
-		if (drained <= 0)
+		long before = currentExperience(player);
+		int requested = Math.clamp(before, 0, maxAmount);
+		if (requested == 0)
 			return 0;
-		player.giveExperiencePoints(-drained);
-		return drained;
+		player.giveExperiencePoints(-requested);
+		// NeoForge listeners may reduce or cancel the withdrawal.
+		return Math.clamp(before - currentExperience(player), 0, requested);
+	}
+
+	private static long currentExperience(Player player) {
+		// Anvils and enchanting spend levels without updating totalExperience. Sum the
+		// three linear ranges of Player.getXpNeededForNextLevel, then add the partial level.
+		double level = player.experienceLevel;
+		double base = level >= 30 ? 1395 + (level - 30) * (112 + 4.5 * (level - 31))
+			: level >= 15 ? 315 + (level - 15) * (37 + 2.5 * (level - 16))
+			: level * (level + 6);
+		return Math.round(base + player.experienceProgress * player.getXpNeededForNextLevel());
 	}
 
 	public static void spawnExperience(Level level, Vec3 pos, int amount) {

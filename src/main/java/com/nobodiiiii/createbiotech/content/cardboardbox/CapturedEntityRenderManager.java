@@ -1,5 +1,7 @@
 package com.nobodiiiii.createbiotech.content.cardboardbox;
 
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -11,7 +13,6 @@ import com.mojang.logging.LogUtils;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicRenderer;
-import com.nobodiiiii.createbiotech.registry.CBConfigs;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
@@ -76,9 +77,19 @@ public final class CapturedEntityRenderManager {
 	@Nullable
 	static BakedCapturedEntityIcon getOrSchedule(CapturedEntityBoxHelper.CapturedEntityRenderData renderData,
 		boolean largeFace, RequestPriority priority) {
-		if (!CBConfigs.CLIENT.shouldRenderCapturedEntitiesOnBoxes())
-			return null;
+		return getOrSchedule(renderData, largeFace ? Target.LARGE : Target.SMALL, priority);
+	}
 
+	/** Full models share the box renderer's entity cache, preparation budget and reload lifetime. */
+	@Nullable
+	static BakedCapturedEntityIcon getOrScheduleBody(CapturedEntityBoxHelper.CapturedEntityRenderData data) {
+		return getOrSchedule(data, Target.BODY, RequestPriority.WORLD);
+	}
+
+	@Nullable
+	private static BakedCapturedEntityIcon getOrSchedule(CapturedEntityBoxHelper.CapturedEntityRenderData renderData,
+		Target target, RequestPriority priority) {
+		// Box callers apply their display setting. Greenprints share this cache independently.
 		Minecraft minecraft = Minecraft.getInstance();
 		Level level = minecraft.level;
 		if (level == null)
@@ -96,12 +107,12 @@ public final class CapturedEntityRenderManager {
 
 		IconAssets assets = getCached(ICON_CACHE, key, now);
 		if (assets != null) {
-			BakedCapturedEntityIcon icon = assets.forFace(largeFace);
+			BakedCapturedEntityIcon icon = assets.models.get(target);
 			if (icon != null)
 				return icon;
 		}
 
-		enqueue(key, renderData, largeFace, priority, now);
+		enqueue(key, renderData, target, priority, now);
 		return null;
 	}
 
@@ -111,13 +122,6 @@ public final class CapturedEntityRenderManager {
 
 	@SubscribeEvent
 	public static void onRenderFrame(RenderFrameEvent.Post event) {
-		if (!CBConfigs.CLIENT.shouldRenderCapturedEntitiesOnBoxes()) {
-			if (activeLevel != null || !ENTITY_CACHE.isEmpty() || !ICON_CACHE.isEmpty() || !FAILURE_CACHE.isEmpty()
-				|| !PENDING.isEmpty())
-				clearAll();
-			return;
-		}
-
 		Minecraft minecraft = Minecraft.getInstance();
 		Level level = minecraft.level;
 		if (level == null || minecraft.player == null) {
@@ -157,15 +161,15 @@ public final class CapturedEntityRenderManager {
 	}
 
 	private static void enqueue(RenderKey key, CapturedEntityBoxHelper.CapturedEntityRenderData renderData,
-		boolean largeFace, RequestPriority priority, long now) {
+		Target target, RequestPriority priority, long now) {
 		PendingRequest current = PENDING.get(key);
 		if (current == null) {
-			PENDING.put(key, new PendingRequest(renderData, largeFace, priority, now));
+			PENDING.put(key, new PendingRequest(renderData, target, priority, now));
 			return;
 		}
 
 		current.lastRequestedNanos = now;
-		current.requestFace(largeFace);
+		current.targets.add(target);
 		if (priority.weight > current.priority.weight)
 			current.priority = priority;
 	}
@@ -243,16 +247,21 @@ public final class CapturedEntityRenderManager {
 			if (assets == null) {
 				if (entity instanceof SlimeBionicEntity bionic && !SlimeBionicRenderer.prepareBodyGeometry(bionic))
 					return false;
-				assets = new IconAssets(CapturedEntityBoxIconRenderer.prepareGeometry(entity));
+				assets = new IconAssets();
 				ICON_CACHE.put(key, new CacheEntry<>(assets, now));
-				return false;
 			}
-			if (request.smallFaceRequested && assets.small == null) {
-				assets.small = CapturedEntityBoxIconRenderer.bakeIcon(entity, assets.profile, false);
-				return !request.largeFaceRequested || assets.large != null;
+			Target target = request.targets.iterator().next();
+			if (target == Target.BODY) {
+				assets.models.put(target, BakedCapturedEntityIcon.bakeBody(entity));
+			} else {
+				if (assets.profile == null) {
+					assets.profile = CapturedEntityBoxIconRenderer.prepareGeometry(entity);
+					return false;
+				}
+				assets.models.put(target, CapturedEntityBoxIconRenderer.bakeIcon(entity, assets.profile, target == Target.LARGE));
 			}
-			if (request.largeFaceRequested && assets.large == null)
-				assets.large = CapturedEntityBoxIconRenderer.bakeIcon(entity, assets.profile, true);
+			request.targets.remove(target);
+			return request.targets.isEmpty();
 		} catch (RuntimeException exception) {
 			FAILURE_CACHE.put(key, System.nanoTime() + FAILURE_RETRY_NANOS);
 			LOGGER.warn("Unable to prepare captured entity icon for {}", request.renderData.entityId(), exception);
@@ -327,21 +336,14 @@ public final class CapturedEntityRenderManager {
 		ICON_CACHE.clear();
 	}
 
+	private enum Target {
+		SMALL, LARGE, BODY
+	}
+
 	private static final class IconAssets {
-		private final CapturedEntityBoxIconRenderer.GeometryProfile profile;
+		private final Map<Target, BakedCapturedEntityIcon> models = new EnumMap<>(Target.class);
 		@Nullable
-		private BakedCapturedEntityIcon small;
-		@Nullable
-		private BakedCapturedEntityIcon large;
-
-		private IconAssets(CapturedEntityBoxIconRenderer.GeometryProfile profile) {
-			this.profile = profile;
-		}
-
-		@Nullable
-		private BakedCapturedEntityIcon forFace(boolean largeFace) {
-			return largeFace ? large : small;
-		}
+		private CapturedEntityBoxIconRenderer.GeometryProfile profile;
 	}
 
 	enum RequestPriority {
@@ -381,22 +383,14 @@ public final class CapturedEntityRenderManager {
 		private final CapturedEntityBoxHelper.CapturedEntityRenderData renderData;
 		private RequestPriority priority;
 		private long lastRequestedNanos;
-		private boolean smallFaceRequested;
-		private boolean largeFaceRequested;
+		private final EnumSet<Target> targets;
 
-		private PendingRequest(CapturedEntityBoxHelper.CapturedEntityRenderData renderData, boolean largeFace,
+		private PendingRequest(CapturedEntityBoxHelper.CapturedEntityRenderData renderData, Target target,
 			RequestPriority priority, long now) {
 			this.renderData = renderData;
 			this.priority = priority;
 			lastRequestedNanos = now;
-			requestFace(largeFace);
-		}
-
-		private void requestFace(boolean largeFace) {
-			if (largeFace)
-				largeFaceRequested = true;
-			else
-				smallFaceRequested = true;
+			targets = EnumSet.of(target);
 		}
 	}
 

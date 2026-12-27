@@ -11,6 +11,7 @@ import java.util.function.Predicate;
 import com.google.common.collect.Multimap;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.logistics.BigItemStack;
+import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.factoryBoard.FactoryPanelBehaviour;
 import com.simibubi.create.content.logistics.factoryBoard.FactoryPanelConnection;
 import com.simibubi.create.content.logistics.factoryBoard.FactoryPanelPosition;
@@ -49,6 +50,9 @@ public final class GaugeCraftJobs extends SavedData {
 	public static final int MAX_ACTIVE_JOBS = 16;
 	public static final int MAX_PARALLEL_STEPS = 8;
 	private static final int TICK_INTERVAL = 10;
+	private static final int MIN_RECONCILE_TICKS = 20 * 30;
+	// Create 6.0.10 LogisticsManager.performPackageRequests stops after 100 packages per packager.
+	private static final int MAX_PACKAGES_PER_ORDER = 100;
 	private static final String NAME = "create_biotech_gauge_craft_jobs";
 	private final List<Job> jobs = new ArrayList<>();
 	// Keep a bounded final snapshot so an open tree can show completion after the active job is removed.
@@ -144,6 +148,7 @@ public final class GaugeCraftJobs extends SavedData {
 			return job.address.isBlank() ? "waiting_storage" : "delivering";
 		String paused = "";
 		boolean waiting = false;
+		boolean stalled = false;
 		for (int index = 0; index < job.executions.size(); index++) {
 			Execution state = job.executions.get(index);
 			if (state.remaining == 0 || !job.dependenciesReady(index))
@@ -154,10 +159,14 @@ public final class GaugeCraftJobs extends SavedData {
 					paused = reason;
 			} else if (state.remaining > state.inFlight) {
 				return "processing";
+			} else if (state.stalled()) {
+				stalled = true;
 			} else {
 				waiting = true;
 			}
 		}
+		if (stalled)
+			return "stalled_output";
 		return waiting ? "waiting_output" : paused.isEmpty() ? "processing" : paused;
 	}
 
@@ -260,6 +269,8 @@ public final class GaugeCraftJobs extends SavedData {
 					setDirty();
 				state.baseline = current;
 				state.received += allocated;
+				if (allocated > 0)
+					state.idleTicks = 0;
 				arrived -= allocated;
 				reserve(output.job, step.network(), step.output(), allocated);
 			}
@@ -267,6 +278,45 @@ public final class GaugeCraftJobs extends SavedData {
 	}
 
 	private record PendingOutput(Job job, Execution state) {}
+
+	/**
+	 * Both network summaries and Create's native promises count net growth. Replacing an old
+	 * stack in the same slot can therefore hide part or all of a receipt. Only reconcile once
+	 * all materials are dispatched and the loaded factory has had time to produce the goods.
+	 * Never send another batch or clear a shared promise to recover a stalled branch.
+	 */
+	private boolean reconcileOutput(ServerLevel level, Job job, Execution state) {
+		if (state.inFlight == 0 || state.inFlight != state.remaining || state.outstandingOutput() == 0
+			|| state.migratePromise || !pauseReason(level, state.step).isEmpty())
+			return false;
+		GaugeCraftPlan.Step step = state.step;
+		FactoryPanelBehaviour gauge = FactoryPanelBehaviour.at(level, step.gauge());
+		if (gauge == null || Create.LOGISTICS.getQueuedPromises(step.network()) == null)
+			return false;
+		// Create uses 0 for 30 seconds and positive values for minutes. A non-expiring
+		// promise still needs a finite local check; the native promise is left untouched.
+		boolean wasStalled = state.stalled();
+		if (!wasStalled) {
+			state.idleTicks += TICK_INTERVAL;
+			int delay = Math.max(MIN_RECONCILE_TICKS, gauge.promiseClearingInterval * 20 * 60);
+			if (state.idleTicks < delay)
+				return true;
+		}
+		int stock = LogisticsManager.getSummaryOfNetwork(step.network(), true).getCountOf(step.output());
+		int free = stock - reservedAmount(step.network(), step.output(), null);
+		int missing = state.outstandingOutput();
+		// A rounded final recipe can exceed the capacity of the receiving inventory.
+		// Its surplus is not owed to the player and must not block an otherwise covered order.
+		int surplus = state == job.executions.getLast() ? step.crafts() * step.outputPerCraft() - job.count : 0;
+		if (free < missing - surplus) {
+			state.idleTicks = -1;
+			return !wasStalled;
+		}
+		reserve(job, step.network(), step.output(), missing - surplus);
+		state.received += missing;
+		state.idleTicks = 0;
+		return true;
+	}
 
 	/** Internal withdrawals must not hide the next arrival from another order on the same network. */
 	private void rebaseOutputs(UUID network, ItemStack stack) {
@@ -292,10 +342,19 @@ public final class GaugeCraftJobs extends SavedData {
 			return true;
 		}
 		if (job.complete()) {
-			if (available(job.network, job.output, job) < job.count)
-				return false;
-			if (!job.address.isBlank() && !deliver(job))
-				return false;
+			if (job.address.isBlank()) {
+				if (available(job.network, job.output, job) < job.count)
+					return false;
+			} else {
+				int packed = deliverBatch(job);
+				if (packed == 0)
+					return false;
+				job.delivered += packed;
+				reserve(job, job.network, job.output, -packed);
+				rebaseOutputs(job.network, job.output);
+				if (job.delivered < job.count)
+					return true;
+			}
 			finish(job, "complete");
 			jobs.remove(job);
 			ServerPlayer owner = server.getPlayerList().getPlayer(job.owner);
@@ -317,6 +376,7 @@ public final class GaugeCraftJobs extends SavedData {
 					changed = true;
 				}
 			}
+			changed |= reconcileOutput(level, job, state);
 			if (state.received >= state.step.outputPerCraft()) {
 				int completed = state.received / state.step.outputPerCraft();
 				state.received %= state.step.outputPerCraft();
@@ -345,6 +405,7 @@ public final class GaugeCraftJobs extends SavedData {
 		if (state.inFlight == 0)
 			state.baseline = LogisticsManager.getSummaryOfNetwork(state.step.network(), true).getCountOf(state.step.output());
 		state.inFlight++;
+		state.idleTicks = 0;
 		promises.add(new RequestPromise(new BigItemStack(state.step.output(), state.step.outputPerCraft())));
 		return true;
 	}
@@ -371,16 +432,25 @@ public final class GaugeCraftJobs extends SavedData {
 		return true;
 	}
 
-	private boolean deliver(Job job) {
+	private int deliverBatch(Job job) {
+		// Split before assigning Create order IDs so every batch gets its own final fragment.
+		// Balance the batches rather than filling an entire packager queue before the next request.
+		int remaining = job.count - job.delivered;
+		int perPackage = job.output.canFitInsideContainerItems()
+			? PackageItem.SLOTS * Math.min(64, job.output.getMaxStackSize()) : 1;
+		int batches = Math.ceilDiv(remaining, MAX_PACKAGES_PER_ORDER * perPackage);
+		int batch = remaining / batches;
+		if (available(job.network, job.output, job) < batch)
+			return 0;
 		Multimap<PackagerBlockEntity, PackagingRequest> requests = LogisticsManager.findPackagersForRequest(
-			job.network, PackageOrderWithCrafts.simple(List.of(new BigItemStack(job.output, job.count))),
+			job.network, PackageOrderWithCrafts.simple(List.of(new BigItemStack(job.output, batch))),
 			null, job.address);
-		if (requests.values().stream().mapToInt(PackagingRequest::getCount).sum() < job.count
+		if (requests.values().stream().mapToInt(PackagingRequest::getCount).sum() != batch
 			|| requests.keySet().stream().anyMatch(packager -> packager.isTooBusyFor(RequestType.PLAYER)))
-			return false;
+			return 0;
 		LogisticsManager.performPackageRequests(requests);
-		rebaseOutputs(job.network, job.output);
-		return true;
+		// Each PackagingRequest retains its mutable unfulfilled count after the call.
+		return batch - requests.values().stream().mapToInt(PackagingRequest::getCount).sum();
 	}
 
 	private boolean dispatch(Job job, GaugeCraftPlan.Step step) {
@@ -462,6 +532,7 @@ public final class GaugeCraftJobs extends SavedData {
 		final GaugeCraftPlan.Step step;
 		// remaining includes inFlight; received has not yet been settled into full rounds.
 		int remaining, baseline, received, inFlight, requestCooldown;
+		int idleTicks;
 		boolean migratePromise;
 
 		Execution(GaugeCraftPlan.Step step) {
@@ -477,12 +548,17 @@ public final class GaugeCraftJobs extends SavedData {
 			return inFlight * step.outputPerCraft() - received;
 		}
 
+		boolean stalled() {
+			return idleTicks == -1;
+		}
+
 		void save(CompoundTag tag) {
 			tag.putInt("Remaining", remaining);
 			tag.putInt("Baseline", baseline);
 			tag.putInt("Received", received);
 			tag.putInt("InFlight", inFlight);
 			tag.putInt("RequestCooldown", requestCooldown);
+			tag.putInt("OutputIdleTicks", idleTicks);
 			tag.putBoolean("MigratePromise", migratePromise);
 		}
 
@@ -494,6 +570,7 @@ public final class GaugeCraftJobs extends SavedData {
 			received = tag.getInt("Received");
 			inFlight = tag.getInt("InFlight");
 			requestCooldown = tag.getInt("RequestCooldown");
+			idleTicks = tag.getInt("OutputIdleTicks");
 			migratePromise = tag.getBoolean("MigratePromise");
 			validateProgress();
 		}
@@ -508,7 +585,7 @@ public final class GaugeCraftJobs extends SavedData {
 
 		private void validateProgress() {
 			if (remaining < 0 || remaining > step.crafts() || inFlight < 0 || inFlight > remaining
-				|| received < 0 || received > inFlight * step.outputPerCraft() || requestCooldown < 0)
+				|| received < 0 || received > inFlight * step.outputPerCraft() || requestCooldown < 0 || idleTicks < -1)
 				throw new IllegalArgumentException("Invalid gauge crafting step progress");
 		}
 	}
@@ -519,6 +596,7 @@ public final class GaugeCraftJobs extends SavedData {
 		final BlockPos tickerPos;
 		final ItemStack output;
 		final int count;
+		int delivered;
 		final String address;
 		final List<GaugeCraftPlan.Step> steps;
 		final List<Execution> executions;
@@ -579,6 +657,7 @@ public final class GaugeCraftJobs extends SavedData {
 			tag.putLong("Ticker", tickerPos.asLong());
 			tag.put("Output", output.saveOptional(registries));
 			tag.putInt("Count", count);
+			tag.putInt("Delivered", delivered);
 			tag.putString("Address", address);
 			tag.putInt("ProgressVersion", 1);
 			ListTag reservations = new ListTag();
@@ -642,6 +721,11 @@ public final class GaugeCraftJobs extends SavedData {
 				BlockPos.of(tag.getLong("Ticker")), tag.getUUID("Network"),
 				ItemStack.parseOptional(registries, tag.getCompound("Output")), tag.getInt("Count"),
 				tag.getString("Address"), steps);
+			// Earlier saves had no partial deliveries. Absent Delivered is zero.
+			job.delivered = tag.getInt("Delivered");
+			if (job.count <= 0 || job.count > GaugeCraftPlan.MAX_REQUEST
+				|| job.delivered < 0 || job.delivered >= job.count)
+				throw new IllegalArgumentException("Invalid gauge crafting delivery progress");
 			if (tag.getInt("ProgressVersion") >= 1) {
 				ListTag savedSteps = tag.getList("Steps", Tag.TAG_COMPOUND);
 				for (int index = 0; index < job.executions.size(); index++)

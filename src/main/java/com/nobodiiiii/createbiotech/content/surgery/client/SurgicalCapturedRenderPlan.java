@@ -32,6 +32,7 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.entity.trait.BionicAnatomySnapshot;
 import com.nobodiiiii.createbiotech.entity.trait.BionicModelNode;
+import com.nobodiiiii.createbiotech.foundation.render.ComponentBufferSource;
 import com.nobodiiiii.createbiotech.foundation.render.SlimeShellRenderType;
 
 import dev.engine_room.flywheel.lib.util.ShadersModHelper;
@@ -503,20 +504,30 @@ public final class SurgicalCapturedRenderPlan {
 	private void draw(PoseStack poseStack, MultiBufferSource buffer, int packedLight, int expectedCubeCount,
 		BitSet presentCubes, Map<Integer, Vec3> cubeOffsets, Map<Integer, SurgicalCubeRotation> cubeRotations,
 		boolean renderSourceGeometry, boolean shadowPass, @Nullable Boolean hurtOverlay, List<SourceBatch> extraBatches) {
+		// Only a full-body bake requests separate streams. Appearance cubes can share a surgical
+		// id, and two donors can reuse the same cached plan, so scope the mapping to this draw.
+		Map<Component, MultiBufferSource> parts = null;
+		if (buffer instanceof ComponentBufferSource capture) {
+			parts = new IdentityHashMap<>();
+			for (Component component : appearanceComponents)
+				if (isPresent(component.id, expectedCubeCount, presentCubes))
+					parts.put(component, capture.nextComponent());
+		}
 		if (renderSourceGeometry) {
 			for (Component component : appearanceComponents)
 				if (isPresent(component.id, expectedCubeCount, presentCubes))
-					component.renderSource(poseStack, buffer, packedLight, cubeOffsets.get(component.id),
-						cubeRotations.get(component.id), true, hurtOverlay);
+					component.renderSource(poseStack, parts == null ? buffer : parts.get(component), packedLight,
+						cubeOffsets.get(component.id), cubeRotations.get(component.id), true, hurtOverlay);
 		} else {
 			for (Component component : appearanceComponents) {
 				if (!isPresent(component.id, expectedCubeCount, presentCubes))
 					continue;
+				MultiBufferSource target = parts == null ? buffer : parts.get(component);
 				if (component.preserveSource)
-					component.renderSource(poseStack, buffer, packedLight, cubeOffsets.get(component.id),
+					component.renderSource(poseStack, target, packedLight, cubeOffsets.get(component.id),
 						cubeRotations.get(component.id), false, hurtOverlay);
 				else
-					component.renderSlime(poseStack, buffer, packedLight, cubeOffsets.get(component.id),
+					component.renderSlime(poseStack, target, packedLight, cubeOffsets.get(component.id),
 						cubeRotations.get(component.id), false, hurtOverlay);
 			}
 			// Villager professions, emissive eyes and similar layers intentionally redraw the
@@ -524,7 +535,7 @@ public final class SurgicalCapturedRenderPlan {
 			// surgical component instead of admitting duplicate topology or discarding them.
 			for (Component component : appearanceComponents)
 				if (!component.preserveSource && isPresent(component.id, expectedCubeCount, presentCubes))
-					component.renderSurfaceOverlays(poseStack, buffer, packedLight,
+					component.renderSurfaceOverlays(poseStack, parts == null ? buffer : parts.get(component), packedLight,
 						cubeOffsets.get(component.id), cubeRotations.get(component.id), hurtOverlay);
 		}
 
@@ -537,8 +548,8 @@ public final class SurgicalCapturedRenderPlan {
 		if (!renderSourceGeometry && !shadowPass)
 			for (Component component : appearanceComponents)
 				if (!component.preserveSource && isPresent(component.id, expectedCubeCount, presentCubes))
-					component.renderSlime(poseStack, buffer, packedLight, cubeOffsets.get(component.id),
-						cubeRotations.get(component.id), true, hurtOverlay);
+					component.renderSlime(poseStack, parts == null ? buffer : parts.get(component), packedLight,
+						cubeOffsets.get(component.id), cubeRotations.get(component.id), true, hurtOverlay);
 	}
 
 	SurgicalModelRenderContext.Snapshot renderSingleCube(PoseStack poseStack, MultiBufferSource buffer,

@@ -227,8 +227,12 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			quantity, addressBox.getValue()));
 	}
 
+	private boolean canConfirmPreview() {
+		return "ready".equals(previewStatus) || "refreshed".equals(previewStatus);
+	}
+
 	private void confirmOrder() {
-		if (phase != Phase.PREVIEW || !"ready".equals(previewStatus))
+		if (phase != Phase.PREVIEW || !canConfirmPreview())
 			return;
 		phase = Phase.WAITING;
 		updateOverlayWidgets();
@@ -273,7 +277,7 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		quantityBox.visible = phase == Phase.SELECT;
 		nextButton.visible = phase == Phase.SELECT;
 		confirmButton.visible = phase == Phase.PREVIEW;
-		confirmButton.active = "ready".equals(previewStatus);
+		confirmButton.active = canConfirmPreview();
 		cancelJobButton.visible = phase == Phase.JOBS;
 		cancelJobButton.active = jobs.stream().anyMatch(job -> job.id().equals(selectedJob) && job.canCancel());
 		backButton.visible = phase != Phase.NONE;
@@ -351,11 +355,11 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			graphics.drawString(font, Component.translatable("create_biotech.gauge_craft.planning"),
 				left + 16, top + 92, 0xFFFFFF, false);
 		} else {
-			boolean knownStatus = previewStatus.equals("ready") || previewStatus.equals("missing")
-				|| previewStatus.equals("busy");
+			boolean knownStatus = canConfirmPreview() || previewStatus.equals("missing")
+				|| previewStatus.equals("busy") || previewStatus.equals("expired") || previewStatus.equals("unavailable");
 			graphics.drawString(font, Component.translatable("create_biotech.gauge_craft.status." +
 				(knownStatus ? previewStatus : "invalid")), left + 16, top + 70,
-				"ready".equals(previewStatus) ? 0x9FE99F : 0xFF9999, false);
+				canConfirmPreview() ? 0x9FE99F : 0xFF9999, false);
 			if (!knownStatus)
 				graphics.drawString(font, font.plainSubstrByWidth(previewStatus, 220), left + 16,
 					top + 82, 0xFF9999, false);

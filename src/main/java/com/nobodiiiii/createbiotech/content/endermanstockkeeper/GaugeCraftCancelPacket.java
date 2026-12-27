@@ -19,7 +19,7 @@ public record GaugeCraftCancelPacket(int menuId, UUID jobId) {
 			|| !menu.stillValid(player)
 			|| !menu.contentHolder.behaviour.mayInteract(player))
 			return;
-		GaugeCraftRequestPacket.clearSession(player.getUUID());
+		menu.pendingPreview = null;
 		UUID network = menu.contentHolder.behaviour.freqId;
 		if (network != null)
 			GaugeCraftJobs.get(player.server).cancel(network, player.getUUID(), jobId);

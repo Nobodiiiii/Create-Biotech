@@ -1,27 +1,19 @@
 package com.nobodiiiii.createbiotech.content.endermanstockkeeper;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 
 import com.nobodiiiii.createbiotech.network.CBPackets;
 import com.simibubi.create.content.logistics.stockTicker.StockTickerBlockEntity;
 
-import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
 
 /** Preview and final confirmation are separate server-validated actions. */
 public record GaugeCraftRequestPacket(boolean confirm, UUID token, ItemStack stack, int count, String address) {
-	private static final Map<UUID, Session> SESSIONS = new HashMap<>();
-
-	public static void clearSession(UUID player) {
-		SESSIONS.remove(player);
-	}
+	private static final int PREVIEW_LIFETIME = 20 * 60;
+	record Preview(UUID token, int createdTick, UUID network, ItemStack stack, int count, String address, String signature) {}
 
 	public GaugeCraftRequestPacket(RegistryFriendlyByteBuf buffer) {
 		this(buffer.readBoolean(), buffer.readUUID(), ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer),
@@ -37,33 +29,37 @@ public record GaugeCraftRequestPacket(boolean confirm, UUID token, ItemStack sta
 	}
 
 	public void handle(ServerPlayer player) {
-		if (!(player.containerMenu instanceof EndermanStockKeeperRequestMenu menu) || !menu.stillValid(player)
-			|| !menu.supportsGaugeCrafting()
+		if (!(player.containerMenu instanceof EndermanStockKeeperRequestMenu menu))
+			return;
+		if (!menu.stillValid(player) || !menu.supportsGaugeCrafting()
 			|| !(menu.contentHolder instanceof StockTickerBlockEntity ticker)
-			|| !ticker.behaviour.mayInteract(player))
+			|| !ticker.behaviour.mayInteract(player) || ticker.behaviour.freqId == null) {
+			menu.pendingPreview = null;
+			CBPackets.sendToPlayer(new GaugeCraftPreviewPacket(token, "unavailable", List.of()), player);
 			return;
+		}
 		UUID network = ticker.behaviour.freqId;
-		if (network == null)
-			return;
 		if (GaugeCraftJobs.get(player.server).isFull(network)) {
-			clearSession(player.getUUID());
-			CBPackets.sendToPlayer(new GaugeCraftPreviewPacket(token, "busy", java.util.List.of()), player);
+			menu.pendingPreview = null;
+			CBPackets.sendToPlayer(new GaugeCraftPreviewPacket(token, "busy", List.of()), player);
 			return;
 		}
 		if (confirm) {
-			Session session = SESSIONS.remove(player.getUUID());
-			if (session == null || !session.token.equals(token)
-				|| session.server != player.server || player.server.getTickCount() - session.createdTick > 1200
-				|| !session.dimension.equals(ticker.getLevel().dimension())
-				|| !session.network.equals(network) || !session.tickerPos.equals(ticker.getBlockPos()))
-				return;
-			GaugeCraftPlan fresh = GaugeCraftPlan.build(ticker.getLevel(), network, session.stack, session.count);
-			String signature = signature(fresh);
-			if (!signature.equals(session.signature)) {
-				preview(player, ticker, session.stack, session.count, session.address, fresh);
+			Preview session = menu.pendingPreview;
+			if (session == null || !session.token.equals(token) || !session.network.equals(network)) {
+				CBPackets.sendToPlayer(new GaugeCraftPreviewPacket(token, "expired", List.of()), player);
 				return;
 			}
-			boolean accepted = fresh.ready() && GaugeCraftJobs.get(player.server)
+			menu.pendingPreview = null;
+			GaugeCraftPlan fresh = GaugeCraftPlan.build(ticker.getLevel(), network, session.stack, session.count);
+			// Refresh an expired preview even if the plan happens to be unchanged.
+			// Only a second, explicit confirmation can submit the fresh order.
+			if (player.server.getTickCount() - session.createdTick > PREVIEW_LIFETIME
+				|| !fresh.ready() || !signature(fresh).equals(session.signature)) {
+				preview(player, menu, network, session.stack, session.count, session.address, fresh, true);
+				return;
+			}
+			boolean accepted = GaugeCraftJobs.get(player.server)
 				.submit(player, ticker, network, session.stack, session.count, session.address, fresh);
 			if (accepted)
 				player.displayClientMessage(
@@ -75,20 +71,21 @@ public record GaugeCraftRequestPacket(boolean confirm, UUID token, ItemStack sta
 		if (count <= 0 || count > GaugeCraftPlan.MAX_REQUEST || stack.isEmpty()
 			|| address.length() > 25
 			|| menu.getGaugeOutputs().stream()
-				.noneMatch(output -> ItemStack.isSameItemSameComponents(output, stack)))
+				.noneMatch(output -> ItemStack.isSameItemSameComponents(output, stack))) {
+			CBPackets.sendToPlayer(new GaugeCraftPreviewPacket(token, "unavailable", List.of()), player);
 			return;
+		}
 		GaugeCraftPlan plan = GaugeCraftPlan.build(ticker.getLevel(), network, stack, count);
-		preview(player, ticker, stack.copyWithCount(1), count, address, plan);
+		preview(player, menu, network, stack.copyWithCount(1), count, address, plan, false);
 	}
 
-	private static void preview(ServerPlayer player, StockTickerBlockEntity ticker, ItemStack stack,
-		int count, String address, GaugeCraftPlan plan) {
+	private static void preview(ServerPlayer player, EndermanStockKeeperRequestMenu menu, UUID network, ItemStack stack,
+		int count, String address, GaugeCraftPlan plan, boolean refreshed) {
 		UUID token = UUID.randomUUID();
-		SESSIONS.put(player.getUUID(), new Session(token, player.server, player.server.getTickCount(),
-			ticker.getLevel().dimension(), ticker.getBlockPos(), ticker.behaviour.freqId, stack, count, address, signature(plan)));
-		GaugeCraftJobs jobs = GaugeCraftJobs.get(player.server);
-		String status = jobs.isFull(ticker.behaviour.freqId) ? "busy"
-			: !plan.error().isEmpty() ? plan.error() : plan.missing() > 0 ? "missing" : "ready";
+		menu.pendingPreview = plan.ready()
+			? new Preview(token, player.server.getTickCount(), network, stack, count, address, signature(plan)) : null;
+		String status = !plan.error().isEmpty() ? plan.error() : plan.missing() > 0 ? "missing"
+			: refreshed ? "refreshed" : "ready";
 		CBPackets.sendToPlayer(new GaugeCraftPreviewPacket(token, status,
 			plan.lines()), player);
 	}
@@ -96,7 +93,4 @@ public record GaugeCraftRequestPacket(boolean confirm, UUID token, ItemStack sta
 	private static String signature(GaugeCraftPlan plan) {
 		return plan.error() + ":" + plan.missing() + ":" + plan.lines() + ":" + plan.steps() + ":" + plan.stock();
 	}
-
-	private record Session(UUID token, MinecraftServer server, int createdTick, ResourceKey<Level> dimension, BlockPos tickerPos,
-		UUID network, ItemStack stack, int count, String address, String signature) {}
 }
