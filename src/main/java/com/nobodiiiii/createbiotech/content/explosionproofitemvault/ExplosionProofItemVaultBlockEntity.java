@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.content.creeperblastchamber.CreeperBlastChamberBlockEntity;
 import com.nobodiiiii.createbiotech.content.creeperblastchamber.CreeperBlastChamberVaultRole;
+import com.nobodiiiii.createbiotech.foundation.block.ChamberWatch;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.simibubi.create.api.connectivity.ConnectivityHandler;
 import com.simibubi.create.api.packager.InventoryIdentifier;
@@ -88,6 +89,10 @@ public class ExplosionProofItemVaultBlockEntity extends ItemVaultBlockEntity {
 		controller = null;
 		radius = 1;
 		length = 1;
+		// The former controller may itself be the block that was removed. A split must
+		// detach every surviving member even when the chamber can no longer reach it.
+		blastChamberController = null;
+		blastChamberRole = null;
 
 		BlockState state = getBlockState();
 		if (ExplosionProofItemVaultBlock.isVault(state)) {
@@ -99,6 +104,7 @@ public class ExplosionProofItemVaultBlockEntity extends ItemVaultBlockEntity {
 		invalidateCapabilities();
 		setChanged();
 		sendData();
+		ChamberWatch.connectivityChanged(level, worldPosition);
 	}
 
 	@Override
@@ -110,6 +116,7 @@ public class ExplosionProofItemVaultBlockEntity extends ItemVaultBlockEntity {
 		itemCapability = null;
 		invalidateCapabilities();
 		setChanged();
+		ChamberWatch.connectivityChanged(level, worldPosition);
 	}
 
 	public void bindToBlastChamber(BlockPos chamberControllerPos, CreeperBlastChamberVaultRole role) {
@@ -240,12 +247,11 @@ public class ExplosionProofItemVaultBlockEntity extends ItemVaultBlockEntity {
 
 	private void setBlastChamberBinding(@Nullable BlockPos chamberControllerPos,
 		@Nullable CreeperBlastChamberVaultRole role) {
-		boolean changed = !Objects.equals(blastChamberController, chamberControllerPos) || blastChamberRole != role;
+		if (Objects.equals(blastChamberController, chamberControllerPos) && blastChamberRole == role)
+			return;
 		blastChamberController = chamberControllerPos;
 		blastChamberRole = role;
 		syncRoleSelectionToBinding();
-		if (!changed)
-			return;
 		setChanged();
 		sendData();
 	}

@@ -50,7 +50,7 @@ final class ComputerPlacementValidation {
 		Function(Block definition) { this.definition = definition; }
 	}
 
-	private static String name(Block block) {
+	static String name(Block block) {
 		return block.inputs().getFirst() instanceof Literal literal ? literal.text().strip() : "";
 	}
 
@@ -60,7 +60,7 @@ final class ComputerPlacementValidation {
 		List<PlacementIssue> result = new ArrayList<>();
 		for (Block command : commands) {
 			if (command.op() != Op.DEFINE_FUNCTION) {
-				collect(command, command.op(), false, null, functions, result);
+				collect(command, command.op(), false, false, null, functions, result);
 				continue;
 			}
 			// Even an unnamed or duplicate definition needs immediate body validation.
@@ -74,7 +74,7 @@ final class ComputerPlacementValidation {
 			return result;
 		for (Function function : definitions)
 			for (Block command : function.definition.bodies().getFirst())
-				collect(command, Op.DEFINE_FUNCTION, false, function, functions, function.forbidden);
+				collect(command, Op.DEFINE_FUNCTION, false, false, function, functions, function.forbidden);
 
 		assignComponents(definitions);
 		for (Function function : definitions) {
@@ -85,7 +85,7 @@ final class ComputerPlacementValidation {
 				if (call.target.component == function.component)
 					result.add(new PlacementIssue(call.site, Problem.FUNCTION_RECURSION));
 			if (result.size() > start)
-				result.add(new PlacementIssue(function.definition, result.get(start).problem()));
+				result.add(PlacementIssue.highlight(function.definition, result.get(start).problem()));
 		}
 		return result;
 	}
@@ -131,13 +131,12 @@ final class ComputerPlacementValidation {
 		}
 	}
 
-	private static void collect(Block block, Op root, boolean inLoop, @Nullable Function owner,
+	private static void collect(Block block, Op root, boolean inLoop, boolean inIteration, @Nullable Function owner,
 		Map<String, Function> functions, List<PlacementIssue> issues) {
-		Problem scope = block.op().scopeProblem(root, inLoop);
+		Problem scope = block.op().scopeProblem(root, inLoop, inIteration);
 		if (scope != null)
 			issues.add(new PlacementIssue(block, scope));
-		else if (owner != null && ((block.definition().shape() == Shape.COMMAND && step(block.op()) == Step.FORBIDDEN)
-			|| block.op() == Op.ITERATION_KEY || block.op() == Op.ITERATION_VALUE))
+		else if (owner != null && block.definition().shape() == Shape.COMMAND && step(block.op()) == Step.FORBIDDEN)
 			issues.add(new PlacementIssue(block, Problem.FUNCTION_COMMAND));
 		if (owner != null && block.op() == Op.CALL_FUNCTION) {
 			Function target = functions.get(name(block));
@@ -149,11 +148,12 @@ final class ComputerPlacementValidation {
 		// Arguments run in the caller, so f(f(x)) outside f is not a self-call.
 		for (Input input : block.inputs())
 			if (input instanceof Block child)
-				collect(child, root, inLoop, owner, functions, issues);
+				collect(child, root, inLoop, inIteration, owner, functions, issues);
 		// A loop covers its body, not its inputs or a separate procedure it calls.
 		boolean bodyInLoop = inLoop || block.op().isLoop();
+		boolean bodyInIteration = inIteration || block.op() == Op.FOR_EACH;
 		for (List<Block> body : block.bodies())
 			for (Block command : body)
-				collect(command, root, bodyInLoop, owner, functions, issues);
+				collect(command, root, bodyInLoop, bodyInIteration, owner, functions, issues);
 	}
 }

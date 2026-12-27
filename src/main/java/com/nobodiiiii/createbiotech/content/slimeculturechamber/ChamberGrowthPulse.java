@@ -1,16 +1,16 @@
 package com.nobodiiiii.createbiotech.content.slimeculturechamber;
 
-import com.nobodiiiii.createbiotech.content.petridish.PetriDishBlockEntity;
-
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.Mth;
 
 /** One server-timed growth beat. Both endpoints are amounts already consumed by the body. */
 final class ChamberGrowthPulse {
-	private static final int PERIOD = PetriDishBlockEntity.GROWTH_ANIMATION_DURATION;
-	private static final int SQUASH_END = PERIOD / 4;
-	private static final int EXPAND_END = PERIOD * 5 / 8;
-	private static final int READY_AT = PERIOD + 10;
+	private static final int INTERVAL = 20;
+	private static final int ANIMATION_TICKS = 15;
+	private static final int SQUASH_END = ANIMATION_TICKS / 4;
+	private static final int EXPAND_END = ANIMATION_TICKS * 5 / 8;
+	private static final int READY_AT = ANIMATION_TICKS + 10;
+	private static final int MAX_AGE = Math.max(INTERVAL - 1, READY_AT);
 
 	private long from;
 	private long to;
@@ -34,11 +34,11 @@ final class ChamberGrowthPulse {
 		if (age == SQUASH_END && to > from)
 			return Event.EXPANDING;
 		if (to >= required) {
-			if (age == PERIOD)
+			if (age == ANIMATION_TICKS)
 				return Event.SETTLED;
 			return age == READY_AT ? Event.READY : Event.ADVANCED;
 		}
-		if (age < PERIOD)
+		if (age < INTERVAL)
 			return to > from || consumed > to ? Event.ADVANCED : Event.NONE;
 		// A missed beat stays silent. Neither extra pipe calls nor a pause move the beat grid.
 		age = 0;
@@ -48,7 +48,7 @@ final class ChamberGrowthPulse {
 	}
 
 	void clientTick() {
-		if (age < READY_AT)
+		if (age < MAX_AGE)
 			age++;
 	}
 
@@ -68,10 +68,10 @@ final class ChamberGrowthPulse {
 	}
 
 	float swell(float partialTick) {
-		if (from == to || age >= PERIOD)
+		if (from == to || age >= ANIMATION_TICKS)
 			return 0;
 		float t = age + partialTick;
-		return smooth(SQUASH_END, EXPAND_END, t) - smooth(EXPAND_END, PERIOD, t);
+		return smooth(SQUASH_END, EXPAND_END, t) - smooth(EXPAND_END, ANIMATION_TICKS, t);
 	}
 
 	private static float smooth(int start, int end, float tick) {
@@ -93,7 +93,7 @@ final class ChamberGrowthPulse {
 			return;
 		}
 		long next = Math.clamp(tag.getLong("PulseTo"), 0L, consumed);
-		int elapsed = Mth.clamp(tag.getInt("PulseAge"), 0, READY_AT);
+		int elapsed = Mth.clamp(tag.getInt("PulseAge"), 0, MAX_AGE);
 		// Inventory updates can repeat a snapshot during the same beat.
 		age = incremental && next == to ? Math.max(age, elapsed) : elapsed;
 		to = next;

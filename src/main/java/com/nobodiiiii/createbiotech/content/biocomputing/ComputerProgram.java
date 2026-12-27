@@ -166,11 +166,28 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		return commands.stream().anyMatch(Block::hasEmptyInputs);
 	}
 
-	public record PlacementIssue(Block block, Problem problem) {}
+	/** A related definition may be outlined without adding a second stop to the error navigator. */
+	public record PlacementIssue(Block block, Problem problem, int input, boolean highlightOnly) {
+		PlacementIssue(Block block, Problem problem) { this(block, problem, -1, false); }
+		PlacementIssue(Block block, Problem problem, int input) { this(block, problem, input, false); }
+
+		static PlacementIssue highlight(Block block, Problem problem) {
+			return new PlacementIssue(block, problem, -1, true);
+		}
+	}
 
 	/** Only attached scripts affect execution. Detached blocks are checked by the editor. */
 	public List<PlacementIssue> placementIssues() {
 		return ComputerPlacementValidation.find(commands);
+	}
+
+	/** A run checks all attached scripts against the current machine or group's quotas. */
+	public List<PlacementIssue> runIssues(ComputerCapacity capacity) {
+		return runIssues(capacity, ComputerLibrary.LibrarySet.ALL);
+	}
+
+	public List<PlacementIssue> runIssues(ComputerCapacity capacity, ComputerLibrary.LibrarySet libraries) {
+		return ComputerRunValidation.find(commands, capacity, libraries);
 	}
 
 	@Nullable
@@ -292,13 +309,16 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 				body.forEach(ComputerProgram::requireCommand);
 		}
 
+		boolean unfilled(int i) {
+			Input input = inputs.get(i);
+			return input == EmptyInput.INSTANCE || input instanceof Literal literal && literal.text().isBlank()
+				&& (definition.slot(i).socket() == Socket.CHANNEL_LABEL || literal.type() == DataType.CHANNEL_NAME);
+		}
+
 		private boolean hasEmptyInputs() {
 			for (int i = 0; i < inputs.size(); i++) {
 				Input input = inputs.get(i);
-				if (input == EmptyInput.INSTANCE || (input instanceof Block reporter && reporter.hasEmptyInputs()))
-					return true;
-				if (input instanceof Literal literal && (definition.slot(i).socket() == Socket.CHANNEL_LABEL || literal.type() == DataType.CHANNEL_NAME)
-					&& literal.text().isBlank())
+				if (unfilled(i) || input instanceof Block reporter && reporter.hasEmptyInputs())
 					return true;
 			}
 			return bodies.stream().flatMap(List::stream).anyMatch(Block::hasEmptyInputs);
@@ -613,11 +633,12 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		}
 
 		@Nullable
-		public Problem scopeProblem(@Nullable Op root, boolean inLoop) {
+		public Problem scopeProblem(@Nullable Op root, boolean inLoop, boolean inIteration) {
 			return switch (this) {
 				case RETURN -> root == DEFINE_FUNCTION ? null : Problem.RETURN_SCOPE;
 				case FUNCTION_PARAMETER -> root != null && root.isRoutineDefinition() ? null : Problem.PARAMETER_SCOPE;
 				case BREAK_LOOP -> inLoop ? null : Problem.LOOP_SCOPE;
+				case ITERATION_KEY, ITERATION_VALUE -> inIteration ? null : Problem.ITERATION_SCOPE;
 				default -> null;
 			};
 		}

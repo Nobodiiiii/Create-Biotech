@@ -27,14 +27,31 @@ public final class GaugeCraftPlan {
 	public record Input(FactoryPanelPosition source, UUID network, ItemStack stack, int amount) {}
 	public record Step(FactoryPanelPosition gauge, UUID network, ItemStack output, int outputPerCraft,
 		int crafts, String address, List<ItemStack> arrangement, List<Input> inputs) {}
-	public record Line(int depth, ItemStack stack, int count, boolean missing, boolean stocked) {}
+	public record Line(int depth, ItemStack stack, int count, boolean missing, boolean stocked, int surplusStock) {
+		Line(int depth, ItemStack stack, int count, boolean missing, boolean stocked) {
+			this(depth, stack, count, missing, stocked, 0);
+		}
+	}
 	public record Stock(UUID network, ItemStack stack, int count) {}
+	record Material(ItemStack stack) {
+		@Override
+		public boolean equals(Object other) {
+			return other instanceof Material material && ItemStack.isSameItemSameComponents(stack, material.stack());
+		}
+
+		@Override
+		public int hashCode() {
+			return ItemStack.hashItemAndComponents(stack);
+		}
+	}
+	private record StockSource(UUID network, Material material) {}
 
 	private final List<Step> steps = new ArrayList<>();
 	private final List<Line> lines = new ArrayList<>();
 	private final Map<UUID, InventorySummary> simulated = new HashMap<>();
 	private final Map<UUID, InventorySummary> existing = new HashMap<>();
 	private final List<Stock> stock = new ArrayList<>();
+	private final Map<StockSource, Integer> lastStockRow = new HashMap<>();
 	private final GaugeCraftJobs jobs;
 	private final Set<FactoryPanelPosition> path = new HashSet<>();
 	private int missing;
@@ -78,10 +95,8 @@ public final class GaugeCraftPlan {
 			return;
 		}
 		// A new order always produces its root output; only ingredients may use existing stock.
-		int stock = depth == 0 ? 0 : take(gauge.network, output, count);
-		if (stock > 0)
-			lines.add(new Line(depth, output.copyWithCount(1), stock, false, true));
-		int needed = count - stock;
+		int supplied = depth == 0 ? 0 : take(gauge.network, output, count, depth);
+		int needed = count - supplied;
 		if (needed == 0)
 			return;
 		FactoryPanelPosition id = gauge.getPanelPosition();
@@ -131,7 +146,7 @@ public final class GaugeCraftPlan {
 		}
 	}
 
-	private int take(UUID network, ItemStack stack, int count) {
+	private int take(UUID network, ItemStack stack, int count, int depth) {
 		InventorySummary summary = inventory(network);
 		int taken = Math.min(Math.max(0, summary.getCountOf(stack)), count);
 		if (taken > 0) {
@@ -141,7 +156,13 @@ public final class GaugeCraftPlan {
 			if (reserved > 0) {
 				original.add(stack, -reserved);
 				stock.add(new Stock(network, stack.copyWithCount(1), reserved));
+				lastStockRow.put(new StockSource(network, new Material(stack)), lines.size());
+				lines.add(new Line(depth, stack.copyWithCount(1), reserved, false, true));
 			}
+			// A previous branch's whole-batch surplus is available to the plan,
+			// but is not a material taken from the original warehouse stock.
+			if (taken > reserved)
+				lines.add(new Line(depth, stack.copyWithCount(1), taken - reserved, false, false));
 		}
 		return taken;
 	}
@@ -163,6 +184,20 @@ public final class GaugeCraftPlan {
 
 	public List<Step> steps() { return List.copyOf(steps); }
 	public List<Line> lines() { return List.copyOf(lines); }
+
+	// Attach unallocated stock just once per network and material. Keep this
+	// display-only quantity out of the plan signature and execution reservations.
+	List<Line> previewLines() {
+		List<Line> result = new ArrayList<>(lines);
+		lastStockRow.forEach((source, index) -> {
+			Line line = lines.get(index);
+			int surplus = existing.get(source.network()).getCountOf(line.stack());
+			if (surplus > 0)
+				result.set(index, new Line(line.depth(), line.stack(), line.count(), false, true, surplus));
+		});
+		return List.copyOf(result);
+	}
+
 	public List<Stock> stock() { return List.copyOf(stock); }
 	public int missing() { return missing; }
 	public String error() { return error; }

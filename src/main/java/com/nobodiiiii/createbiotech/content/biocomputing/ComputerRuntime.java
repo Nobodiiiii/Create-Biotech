@@ -131,7 +131,7 @@ public final class ComputerRuntime {
 	private void loadScripts(ComputerProgram program, ComputerIO io) {
 		evalBudget = Math.max(MIN_EVALS_PER_TICK, blockLimit * 8);
 		// Saved auto-starts can bypass both the editor and the manual run checks.
-		var invalid = program.placementIssues();
+		var invalid = program.runIssues(io.capacity());
 		if (!invalid.isEmpty()) {
 			currentBlock = invalid.getFirst().block();
 			report(invalid.getFirst().problem(), io);
@@ -204,7 +204,8 @@ public final class ComputerRuntime {
 				continue;
 			ComputerChannelNames names = stock ? stockNames : wirelessNames;
 			Input input = op.hasStockNetworkInput() ? block.inputs().getLast() : block.inputs().getFirst();
-			names.reference(literalName(input));
+			if (input instanceof Literal)
+				names.reference(literalName(input));
 		}
 	}
 
@@ -1236,10 +1237,15 @@ public final class ComputerRuntime {
 		String item = reference.strip();
 		if (item.isEmpty() || !isItemOrTag(item, io))
 			throw new InvalidInput(Problem.ITEM);
-		long count = Math.round(requireNumber(quantity, Problem.QUANTITY));
+		long count = orderQuantity(quantity);
 		if (count < 1)
 			throw new InvalidInput(Problem.QUANTITY);
 		return new OrderEntry(item, count);
+	}
+
+	static long orderQuantity(ComputerValue quantity) {
+		double count = quantity.tryNumber(true);
+		return Double.isFinite(count) ? Math.round(count) : 0;
 	}
 
 	private static boolean isItemOrTag(String reference, ComputerIO io) {
@@ -1282,9 +1288,13 @@ public final class ComputerRuntime {
 
 	private static int index(ComputerValue value, int range, Problem problem) {
 		double number = value.tryNumber(false);
-		if (!Double.isFinite(number) || number < 1 || number > range || number != Math.rint(number))
+		if (!validIndex(number, range))
 			throw new InvalidInput(problem);
 		return (int) number - 1;
+	}
+
+	static boolean validIndex(double number, int range) {
+		return number >= 1 && number <= range && number == Math.rint(number);
 	}
 
 	private int power(Block block, ComputerIO io) {
@@ -1577,23 +1587,28 @@ public final class ComputerRuntime {
 		EXPRESSION_LIMIT, EXTENSION,
 		FUNCTION_NAME, FUNCTION_PARAMETERS, UNKNOWN_FUNCTION, FUNCTION_ARITY, FUNCTION_DEPTH,
 		PARAMETER_SCOPE, RETURN_SCOPE, FUNCTION_COMMAND, FUNCTION_LOCAL, MISSING_RETURN,
-		PROCEDURE_NAME, UNKNOWN_PROCEDURE, PROCEDURE_ARITY, FUNCTION_RECURSION;
+		PROCEDURE_NAME, UNKNOWN_PROCEDURE, PROCEDURE_ARITY, FUNCTION_RECURSION,
+		EMPTY_INPUT, EMPTY_VARIABLE, UNAVAILABLE_BLOCK;
 
 		public String messageKey() {
 			return "scratch.problem." + name().toLowerCase(Locale.ROOT);
 		}
-	}
 
-	public record Diagnostic(Problem problem, int blockIndex) {
 		public Component message(ComputerCapacity capacity) {
-			String key = "create_biotech.biocomputing." + problem.messageKey();
-			return switch (problem) {
+			String key = "create_biotech.biocomputing." + messageKey();
+			return switch (this) {
 				case INPUT_PORT -> Component.translatable(key, capacity.inputPorts());
 				case OUTPUT_LINE -> Component.translatable(key, capacity.outputLines());
 				case WIRELESS_NAME_LIMIT -> Component.translatable(key, capacity.wirelessChannels());
 				case STOCK_NAME_LIMIT -> Component.translatable(key, capacity.stockNetworkSlots());
 				default -> Component.translatable(key);
 			};
+		}
+	}
+
+	public record Diagnostic(Problem problem, int blockIndex) {
+		public Component message(ComputerCapacity capacity) {
+			return problem.message(capacity);
 		}
 	}
 

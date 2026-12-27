@@ -1,8 +1,8 @@
 {
-  "category": "create_biotech:operators",
+  "category": "create_biotech:text",
   "library": "create_biotech:randomness",
-  "order": 210,
-  "section": "random",
+  "order": 80,
+  "section": "lists",
   "name": {
     "translate": "create_biotech.biocomputing.scratch.palette.pick_list"
   },

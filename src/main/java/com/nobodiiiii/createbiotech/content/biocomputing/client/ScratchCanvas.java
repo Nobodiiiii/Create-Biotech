@@ -503,8 +503,10 @@ final class ScratchCanvas {
 		}
 
 		@Nullable
-		Rect problemBounds() {
-			Sprite sprite = problemBlock == null ? null : blockSprites.get(problemBlock);
+		Rect problemBounds(@Nullable Field field) {
+			Sprite sprite = field == null ? null : inputSprites.get(field);
+			if (sprite == null && problemBlock != null)
+				sprite = blockSprites.get(problemBlock);
 			return sprite == null ? null : sprite.bounds;
 		}
 
@@ -597,9 +599,28 @@ final class ScratchCanvas {
 			outlineBlock(element, SELECTION_EDGE);
 		}
 
-		void highlightPlacementIssues(Set<Tile> tiles) {
-			for (Tile tile : tiles)
+		void highlightPlacementIssues(ScratchDraft.PlacementIssues issues) {
+			for (Tile tile : issues.problems().keySet())
 				outlineBlock(tile, Outline.PROBLEM.tint());
+			for (Field field : issues.fields().keySet()) {
+				Sprite sprite = inputSprites.get(field);
+				if (sprite != null)
+					sprite.outline = Outline.PROBLEM.tint();
+			}
+		}
+
+		@Nullable
+		Field fieldAt(@Nullable Placed placed, double x, double y) {
+			if (placed == null)
+				return null;
+			if (placed.element instanceof Tile tile) {
+				for (Field field : tile.fields) {
+					Sprite sprite = inputSprites.get(field);
+					if (sprite != null && sprite.bounds.contains(x, y))
+						return field.usesVariableChoice() && field.value instanceof Tile variable ? variable.fields.getFirst() : field;
+				}
+			}
+			return placed.location instanceof InputPoint point ? point.field() : null;
 		}
 
 		private void outlineBlock(Element element, int tint) {
@@ -979,6 +1000,8 @@ final class ScratchCanvas {
 					layer.drops.add(new Drop(socket, point, expected, coloredItems, allowsItemTag));
 				Sprite face = dropdown(socket, choiceCaption(tile, field), isSourceField(field) ? GUIDE : 0);
 				inputSprites.put(field, face);
+				if (field.usesVariableChoice() && field.value instanceof Tile variable)
+					inputSprites.put(variable.fields.getFirst(), face);
 				if (field.value != null)
 					blockSprites.put(field.value, face);
 				return;

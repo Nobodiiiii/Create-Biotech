@@ -1,68 +1,103 @@
 package com.nobodiiiii.createbiotech.content.endermanstockkeeper;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import com.nobodiiiii.createbiotech.content.endermanstockkeeper.GaugeCraftPlan.Line;
-import com.nobodiiiii.createbiotech.content.endermanstockkeeper.GaugeCraftTreeCompaction.Material;
+import com.nobodiiiii.createbiotech.content.endermanstockkeeper.GaugeCraftPlan.Material;
 
-/** Converts a preview into a display tree without consulting live gauges or creating a job. */
+import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemStack;
+
+/** Two views of a single server preview, each with its own scroll position. */
 final class GaugeCraftPreviewTree {
-	private GaugeCraftPreviewTree() {}
+	private static final int MAX_INDENT = 8;
+	private final List<Row> branches;
+	private final List<Row> materials;
+	private final int[] continuations;
+	private boolean showingTree;
+	private int treeScroll;
+	private int listScroll;
 
-	static List<Line> materials(List<Line> lines, int requested) {
-		record Source(Material item, boolean stocked, boolean missing) {}
-		Map<Source, Line> totals = new LinkedHashMap<>();
-		for (Line line : lines) {
-			// The header already shows the requested output. Preserve a shortage
-			// or a larger, whole-batch output instead of silently dropping it.
-			if (line.depth() == 0 && !line.missing() && line.count() == requested && lines.size() > 1)
-				continue;
-			Source key = new Source(new Material(line.stack()), line.stocked(), line.missing());
-			totals.merge(key, line, (a, b) -> new Line(0, a.stack(), a.count() + b.count(), a.missing(), a.stocked()));
+	record Row(ItemStack stack, int depth, int count, boolean stocked, int shortage, long surplus) {
+		Row(Line line) {
+			this(line.stack(), line.depth(), line.count(), line.stocked(), line.missing() ? line.count() : 0,
+				line.surplusStock());
 		}
-		return List.copyOf(totals.values());
+
+		boolean missing() {
+			return shortage > 0;
+		}
+
+		long available() {
+			// Leftovers on another network cannot cover an unsatisfied branch.
+			return missing() ? count - shortage : count + surplus;
+		}
+
+		Row merge(Row other) {
+			return new Row(stack, 0, count + other.count, stocked || other.stocked,
+				shortage + other.shortage, surplus + other.surplus);
+		}
 	}
 
-	static GaugeCraftTree build(List<Line> lines, String status) {
-		int size = lines.size();
-		if (size > GaugeCraftTree.MAX_NODES)
-			return GaugeCraftTree.unavailable();
-
-		// The plan lists parents first. Close each branch on the next sibling or
-		// ancestor, giving every input a lower node index than its consumer.
-		int[] path = new int[size];
-		int[] nodeIndex = new int[size];
-		int open = 0;
-		int next = 0;
-		for (int i = 0; i <= size; i++) {
-			int depth = i == size ? 0 : lines.get(i).depth();
-			if (depth < 0 || depth > open)
-				return GaugeCraftTree.unavailable();
-			while (open > depth)
-				nodeIndex[path[--open]] = next++;
-			if (i < size)
-				path[open++] = i;
+	GaugeCraftPreviewTree(List<Line> lines) {
+		branches = lines.stream().map(Row::new).toList();
+		Map<Material, Row> totals = new LinkedHashMap<>();
+		for (Row row : branches) {
+			// Only real warehouse inputs and unmet needs belong in the checklist.
+			// Planned outputs (including reused batch surplus) stay in the tree.
+			if (row.depth() <= 0 || !row.stocked() && !row.missing())
+				continue;
+			totals.merge(new Material(row.stack()), row, Row::merge);
 		}
+		materials = List.copyOf(totals.values());
 
-		// Keep siblings in list order, including separate stock and shortage
-		// lines for the same item. Counts already include whole-batch rounding.
-		GaugeCraftTree.Node[] nodes = new GaugeCraftTree.Node[size];
-		List<GaugeCraftTree.Edge> edges = new ArrayList<>(size);
-		for (int i = 0; i < size; i++) {
-			Line line = lines.get(i);
-			if (line.stack().isEmpty() || line.count() <= 0 || line.count() > GaugeCraftPlan.MAX_REQUEST)
-				return GaugeCraftTree.unavailable();
-			GaugeCraftTree.State state = line.missing() ? GaugeCraftTree.State.MISSING
-				: line.stocked() ? GaugeCraftTree.State.STOCKED : GaugeCraftTree.State.WAITING;
-			int node = nodeIndex[i];
-			nodes[node] = new GaugeCraftTree.Node(line.stack(), line.count(), 0, 0, state);
-			path[line.depth()] = node;
-			if (line.depth() > 0)
-				edges.add(new GaugeCraftTree.Edge(node, path[line.depth() - 1], line.count(), 0));
+		// A set bit keeps the corresponding branch open for a later sibling.
+		// Compute before clipping to the six rows displayed on screen.
+		continuations = new int[lines.size()];
+		int pending = 0;
+		for (int i = lines.size() - 1; i >= 0; i--) {
+			int depth = Mth.clamp(lines.get(i).depth(), 0, MAX_INDENT);
+			pending &= (1 << depth) - 1;
+			continuations[i] = pending;
+			if (depth > 0)
+				pending |= 1 << (depth - 1);
 		}
-		return new GaugeCraftTree(status, true, List.of(nodes), List.copyOf(edges));
+	}
+
+	boolean hasTree() {
+		return !branches.isEmpty();
+	}
+
+	boolean showingTree() {
+		return showingTree;
+	}
+
+	void toggle() {
+		showingTree = !showingTree;
+	}
+
+	List<Row> rows() {
+		return showingTree ? branches : materials;
+	}
+
+	int scroll() {
+		return showingTree ? treeScroll : listScroll;
+	}
+
+	void setScroll(int offset) {
+		if (showingTree)
+			treeScroll = offset;
+		else
+			listScroll = offset;
+	}
+
+	int indent(int index) {
+		return showingTree ? Mth.clamp(branches.get(index).depth(), 0, MAX_INDENT) : 0;
+	}
+
+	boolean continues(int index, int column) {
+		return (continuations[index] & (1 << (column - 1))) != 0;
 	}
 }

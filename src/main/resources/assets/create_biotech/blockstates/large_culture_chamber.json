@@ -1,6 +1,5 @@
 {
   "variants": {
-    "formed=false": { "model": "create_biotech:block/large_culture_chamber" },
-    "formed=true": { "model": "create_biotech:block/biotech_casing" }
+    "": { "model": "create_biotech:block/large_culture_chamber" }
   }
 }

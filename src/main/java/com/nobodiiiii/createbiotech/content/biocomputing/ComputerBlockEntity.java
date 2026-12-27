@@ -422,9 +422,9 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 			group.stop();
 			return;
 		}
-		String error = savedProgramError(group);
+		Component error = savedProgramError(group);
 		if (error != null) {
-			showInteractionMessage(player, error);
+			player.displayClientMessage(error, true);
 			sendData();
 			return;
 		}
@@ -432,18 +432,17 @@ public final class ComputerBlockEntity extends SyncedBlockEntity implements Part
 	}
 
 	@Nullable
-	private String savedProgramError(ComputerNetwork group) {
+	private Component savedProgramError(ComputerNetwork group) {
 		if (!program.hasCommands())
-			return "no_program";
+			return Component.translatable("create_biotech.biocomputing.no_program");
 		if (!program.fits(group.blockLimit()))
-			return "scratch.block_limit";
+			return Component.translatable("create_biotech.biocomputing.scratch.block_limit");
 		var unavailable = program.firstUnavailableBlock(group.libraries());
 		if (unavailable != null)
-			return unavailable.definition().missing() ? "scratch.status.missing_block" : "scratch.status.library_locked";
-		var issues = program.placementIssues();
-		if (!issues.isEmpty())
-			return issues.getFirst().problem().messageKey();
-		return program.hasEmptyInputs() ? "scratch.fill_inputs" : null;
+			return Component.translatable("create_biotech.biocomputing.scratch.status."
+				+ (unavailable.definition().missing() ? "missing_block" : "library_locked"));
+		var issues = program.runIssues(group.capacity());
+		return issues.isEmpty() ? null : issues.getFirst().problem().message(group.capacity());
 	}
 
 	boolean redstonePowered() { return redstonePowered; }

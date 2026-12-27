@@ -85,7 +85,7 @@ final class StockKeeperCraftGui {
 		graphics.pose().popPose();
 	}
 
-	static void source(GuiGraphics graphics, int x, int y, GaugeCraftPlan.Line line) {
+	static void source(GuiGraphics graphics, int x, int y, GaugeCraftPreviewTree.Row line) {
 		graphics.blit(DETAIL, x, y, line.missing() ? 40 : line.stocked() ? 32 : 24, 64, 8, 8, 64, 84);
 	}
 

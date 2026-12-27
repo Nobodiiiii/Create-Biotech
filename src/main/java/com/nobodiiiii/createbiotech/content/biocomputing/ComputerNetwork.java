@@ -210,10 +210,8 @@ final class ComputerNetwork implements ComputerIO {
 			return EditResult.BLOCK_LIMIT;
 		if (submitted.firstUnavailableBlock(libraries, action == Action.SAVE) != null)
 			return EditResult.LIBRARY_LOCKED;
-		if (action == Action.RUN && !submitted.placementIssues().isEmpty())
+		if (action == Action.RUN && !submitted.runIssues(capacity).isEmpty())
 			return EditResult.INVALID_PLACEMENT;
-		if (action == Action.RUN && submitted.hasEmptyInputs())
-			return EditResult.INCOMPLETE;
 		if (!hasStockLinks(player.getInventory(), source.program(), submitted))
 			return EditResult.STOCK_LINK_REQUIRED;
 		if (action == Action.RUN)

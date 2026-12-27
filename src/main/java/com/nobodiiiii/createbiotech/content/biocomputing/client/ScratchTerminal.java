@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
+import java.util.function.IntConsumer;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -102,7 +103,11 @@ final class ScratchTerminal {
 		}
 	}
 
-	record Banner(Component message, boolean error, boolean locatable) {}
+	record Banner(Component message, boolean error, boolean locatable, int index, int count) {
+		Banner(Component message, boolean error, boolean locatable) {
+			this(message, error, locatable, 0, 1);
+		}
+	}
 
 	record State(
 		Snapshot snapshot,
@@ -130,7 +135,7 @@ final class ScratchTerminal {
 	private boolean showClusterUnits;
 	private boolean showLockedLibraries;
 	private final List<ClickZone> clickZones = new ArrayList<>();
-	private Runnable locateHandler = () -> {};
+	private IntConsumer locateHandler = direction -> {};
 
 	Mode mode() { return mode; }
 
@@ -192,11 +197,11 @@ final class ScratchTerminal {
 	}
 
 	void renderBody(GuiGraphics graphics, Font font, Rect body, State state, int mouseX, int mouseY,
-		Consumer<Rect> enableScissor, Runnable disableScissor, Consumer<Component> setTooltip, Runnable onLocateProblem) {
+		Consumer<Rect> enableScissor, Runnable disableScissor, Consumer<Component> setTooltip, IntConsumer onLocateProblem) {
 		clickZones.clear();
 		locateHandler = onLocateProblem;
 		switch (mode) {
-			case OUTPUT -> renderOutput(graphics, font, body, state, mouseX, mouseY, enableScissor, disableScissor, setTooltip, onLocateProblem);
+			case OUTPUT -> renderOutput(graphics, font, body, state, mouseX, mouseY, enableScissor, disableScissor, setTooltip);
 			case VARIABLES -> renderVariables(graphics, font, body, state, mouseX, mouseY, enableScissor, disableScissor, setTooltip);
 			case LINKS -> renderLinks(graphics, font, body, state, mouseX, mouseY, enableScissor, disableScissor, setTooltip);
 			case INFO -> renderInfo(graphics, font, body, state, mouseX, mouseY, enableScissor, disableScissor, setTooltip);
@@ -205,7 +210,7 @@ final class ScratchTerminal {
 
 	boolean mouseClicked(double mouseX, double mouseY, State state) {
 		if (state.canLocateProblem() && statusBadge.contains(mouseX, mouseY)) {
-			locateHandler.run();
+			locateHandler.accept(0);
 			return true;
 		}
 		for (ClickZone zone : clickZones) {
@@ -248,12 +253,12 @@ final class ScratchTerminal {
 	// =========================================================================
 
 	private void renderOutput(GuiGraphics graphics, Font font, Rect body, State state, int mouseX, int mouseY,
-		Consumer<Rect> enableScissor, Runnable disableScissor, Consumer<Component> setTooltip, Runnable onLocateProblem) {
+		Consumer<Rect> enableScissor, Runnable disableScissor, Consumer<Component> setTooltip) {
 		int top = body.y() + 2;
 		Banner banner = state.banner();
 		if (banner != null && body.height() > BANNER_HEIGHT + SECTION_HEIGHT + 12) {
 			Rect bar = new Rect(body.x() + 3, top, body.width() - 6, BANNER_HEIGHT);
-			drawBanner(graphics, font, bar, banner, state.allowTooltips(), mouseX, mouseY, setTooltip, onLocateProblem);
+			drawBanner(graphics, font, bar, banner, state.allowTooltips(), mouseX, mouseY, setTooltip);
 			top = bar.bottom() + 2;
 		}
 
@@ -334,7 +339,7 @@ final class ScratchTerminal {
 	}
 
 	private void drawBanner(GuiGraphics graphics, Font font, Rect bar, Banner banner, boolean allowTooltips,
-		int mouseX, int mouseY, Consumer<Component> setTooltip, Runnable onLocateProblem) {
+		int mouseX, int mouseY, Consumer<Component> setTooltip) {
 		int bg = banner.error() ? 0x458c2424 : 0x3d7d5c18;
 		int border = banner.error() ? 0xbbe86560 : 0xbbd6a947;
 		int textColor = banner.error() ? 0xffffc0bc : 0xffffe5a8;
@@ -342,20 +347,36 @@ final class ScratchTerminal {
 		graphics.renderOutline(bar.x(), bar.y(), bar.width(), bar.height(), border);
 
 		int rightEdge = bar.right() - 3;
+		boolean hovered = allowTooltips && bar.contains(mouseX, mouseY);
 		if (banner.locatable()) {
-			String locateText = text("terminal.locate").getString();
-			int btnW = font.width(locateText) + 6;
-			if (btnW + 24 < bar.width()) {
-				Rect btn = new Rect(bar.right() - btnW - 2, bar.y() + 2, btnW, bar.height() - 4);
-				boolean btnHover = allowTooltips && btn.contains(mouseX, mouseY);
-				ScratchPanelArt.fill(graphics, btn, btnHover ? 0x88ffffff : 0x33ffffff);
-				graphics.drawString(font, locateText, btn.x() + 3, btn.centeredTextY(font),
-					btnHover ? 0xffffffff : textColor, false);
-				clickZones.add(new ClickZone(btn, onLocateProblem));
-				rightEdge = btn.x() - 3;
+			if (banner.count() > 1) {
+				String position = (banner.index() + 1) + "/" + banner.count();
+				// Keep both arrows stationary when the current position changes digit count.
+				int width = font.width(banner.count() + "/" + banner.count());
+				Rect next = new Rect(rightEdge - 13, bar.y() + 1, 13, bar.height() - 2);
+				Rect previous = new Rect(next.x() - width - 19, next.y(), 13, next.height());
+				graphics.drawString(font, position, next.x() - 3 - font.width(position), bar.centeredTextY(font), textColor, false);
+				for (int direction = -1; direction <= 1; direction += 2) {
+					Rect button = direction < 0 ? previous : next;
+					boolean over = hovered && button.contains(mouseX, mouseY);
+					locateButton(graphics, font, button, direction < 0 ? "<" : ">", over, textColor, direction);
+					if (over) {
+						setTooltip.accept(text(direction < 0 ? "terminal.previous_error" : "terminal.next_error"));
+						hovered = false;
+					}
+				}
+				rightEdge = previous.x() - 3;
 			} else {
-				clickZones.add(new ClickZone(bar, onLocateProblem));
+				String label = text("terminal.locate").getString();
+				int width = font.width(label) + 6;
+				if (width + 24 < bar.width()) {
+					Rect button = new Rect(rightEdge - width, bar.y() + 1, width, bar.height() - 2);
+					locateButton(graphics, font, button, label, hovered && button.contains(mouseX, mouseY), textColor, 0);
+					rightEdge = button.x() - 3;
+				}
 			}
+			// The arrows take precedence, and the message or counter re-centers the current target.
+			clickZones.add(new ClickZone(bar, () -> locateHandler.accept(0)));
 		}
 
 		int textY = bar.centeredTextY(font);
@@ -364,12 +385,19 @@ final class ScratchTerminal {
 		String raw = banner.message().getString();
 		String shown = ScratchCanvas.shorten(font, raw, Math.max(0, rightEdge - msgX));
 		graphics.drawString(font, shown, msgX, textY, textColor, false);
-		if (allowTooltips && bar.contains(mouseX, mouseY)) {
+		if (hovered) {
 			MutableComponent tip = banner.message().copy();
 			if (banner.locatable())
 				tip.append("\n").append(text("terminal.locate_hint").withStyle(ChatFormatting.GRAY));
 			setTooltip.accept(tip);
 		}
+	}
+
+	private void locateButton(GuiGraphics graphics, Font font, Rect button, String label, boolean hovered, int color, int direction) {
+		ScratchPanelArt.fill(graphics, button, hovered ? 0x88ffffff : 0x33ffffff);
+		graphics.drawString(font, label, button.x() + (button.width() - font.width(label)) / 2, button.centeredTextY(font),
+			hovered ? 0xffffffff : color, false);
+		clickZones.add(new ClickZone(button, () -> locateHandler.accept(direction)));
 	}
 
 	// =========================================================================

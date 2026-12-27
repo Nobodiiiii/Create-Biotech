@@ -6,6 +6,7 @@ import java.util.Optional;
 import javax.annotation.Nullable;
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultBlockEntity;
 import com.nobodiiiii.createbiotech.foundation.advancement.CBAdvancements;
+import com.nobodiiiii.createbiotech.foundation.block.ChamberLayout;
 import com.nobodiiiii.createbiotech.registry.CBRecipeTypes;
 import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.kinetics.press.MechanicalPressBlockEntity;
@@ -136,31 +137,30 @@ final class ChamberProcessing {
 		if (effectiveExplosionCount <= 0)
 			return;
 
-		ChamberProcessing.destroyChamberStructureForOverload(operationOwner, level);
-		if (creeperCounts.chargedCount() > 0) {
-			ChamberProcessing.triggerHighPressureOverload(operationOwner, level, effectiveExplosionCount);
-			return;
-		}
+		// Removing the core invalidates its geometry. Keep the explosion independent of removal order.
+		BlockPos origin = operationOwner.structureOrigin;
+		int size = operationOwner.structureSize;
+		Vec3 center = getOverloadExplosionCenter(operationOwner);
+		ChamberStructure.disassemble(operationOwner, true);
+		destroyChamberStructureForOverload(level, origin, size);
 
 		float explosionPower = effectiveExplosionCount * CreeperBlastChamberBlockEntity.getTntExplosionPower();
-		ChamberProcessing.explodeOverloadAt(operationOwner, level, ChamberProcessing.getOverloadExplosionCenter(operationOwner), explosionPower);
+		if (creeperCounts.chargedCount() > 0) {
+			explosionPower *= CreeperBlastChamberBlockEntity.getOverloadTntEquivalentPerCreeper();
+			triggerHighPressureOverload(level, origin, size, explosionPower);
+		}
+		explodeOverloadAt(level, center, explosionPower);
 	}
 
-	static void triggerHighPressureOverload(CreeperBlastChamberBlockEntity operationOwner, Level level, int effectiveExplosionCount) {
-		if (operationOwner.structureOrigin == null)
-			return;
-
-		float explosionPower = effectiveExplosionCount * CreeperBlastChamberBlockEntity.getOverloadTntEquivalentPerCreeper() * CreeperBlastChamberBlockEntity.getTntExplosionPower();
-		double[] xCoords = {operationOwner.structureOrigin.getX() + 0.5d, operationOwner.structureOrigin.getX() + operationOwner.structureSize - 0.5d};
-		double[] yCoords = {operationOwner.structureOrigin.getY() + 0.5d, operationOwner.structureOrigin.getY() + 3.5d};
-		double[] zCoords = {operationOwner.structureOrigin.getZ() + 0.5d, operationOwner.structureOrigin.getZ() + operationOwner.structureSize - 0.5d};
+	private static void triggerHighPressureOverload(Level level, BlockPos origin, int size, float explosionPower) {
+		double[] xCoords = {origin.getX() + 0.5d, origin.getX() + size - 0.5d};
+		double[] yCoords = {origin.getY() + 0.5d, origin.getY() + ChamberLayout.HEIGHT - 0.5d};
+		double[] zCoords = {origin.getZ() + 0.5d, origin.getZ() + size - 0.5d};
 
 		for (double x : xCoords)
 			for (double y : yCoords)
 				for (double z : zCoords)
 					level.explode(null, x, y, z, explosionPower, Level.ExplosionInteraction.TNT);
-
-		ChamberProcessing.explodeOverloadAt(operationOwner, level, ChamberProcessing.getOverloadExplosionCenter(operationOwner), explosionPower);
 	}
 
 	static Vec3 getOverloadExplosionCenter(CreeperBlastChamberBlockEntity operationOwner) {
@@ -173,26 +173,16 @@ final class ChamberProcessing {
 		CBAdvancements.awardNearby(operationOwner.getLevel(), ChamberProcessing.getOverloadExplosionCenter(operationOwner), 32, CBAdvancements.CREEPER_BLAST_CHAMBER);
 	}
 
-	static void explodeOverloadAt(CreeperBlastChamberBlockEntity operationOwner, Level level, Vec3 position, float explosionPower) {
+	private static void explodeOverloadAt(Level level, Vec3 position, float explosionPower) {
 		CBAdvancements.awardNearby(level, position, 32, CBAdvancements.CREEPER_BLAST_CHAMBER_OVERLOAD);
 		level.explode(null, position.x, position.y, position.z, explosionPower, Level.ExplosionInteraction.TNT);
 	}
 
-	static void destroyChamberStructureForOverload(CreeperBlastChamberBlockEntity operationOwner, Level level) {
-		if (!operationOwner.structureValid || operationOwner.structureOrigin == null)
-			return;
-
-		List<BlockPos> positionsToClear = new ArrayList<>(operationOwner.structureSize * operationOwner.structureSize * 4);
-		for (int x = 0; x < operationOwner.structureSize; x++) {
-			for (int y = 0; y <= 3; y++) {
-				for (int z = 0; z < operationOwner.structureSize; z++)
-					positionsToClear.add(operationOwner.structureOrigin.offset(x, y, z));
-			}
-		}
-
-		for (BlockPos pos : positionsToClear) {
+	private static void destroyChamberStructureForOverload(Level level, BlockPos origin, int size) {
+		BlockPos last = origin.offset(size - 1, ChamberLayout.HEIGHT - 1, size - 1);
+		for (BlockPos pos : BlockPos.betweenClosed(origin, last)) {
 			if (!level.getBlockState(pos).isAir())
-				level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+				level.setBlock(pos.immutable(), Blocks.AIR.defaultBlockState(), 3);
 		}
 	}
 

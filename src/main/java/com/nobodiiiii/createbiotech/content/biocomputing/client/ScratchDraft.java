@@ -22,6 +22,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockDefinition
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCapacity;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalog;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerLibrary.LibrarySet;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
@@ -43,7 +44,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Pl
 final class ScratchDraft {
 	private static final int MAX_HISTORY = 24;
 
-	private int blockLimit = ComputerCapacity.DEFAULT.stepBlocks();
+	private ComputerCapacity capacity = ComputerCapacity.DEFAULT;
 	private long countRevision = -1;
 	private int cachedCount;
 	private int cachedNodes;
@@ -66,7 +67,8 @@ final class ScratchDraft {
 	private final List<Tile> indexedBlocks = new ArrayList<>();
 	private long indexedRevision = -1;
 	private long placementRevision = -1;
-	private PlacementIssues placementIssues = new PlacementIssues(-1, Map.of());
+	private PlacementIssues placementIssues;
+	private int problemIndex;
 
 	ScratchDraft(ComputerProgram program) {
 		load(program);
@@ -87,10 +89,14 @@ final class ScratchDraft {
 		return cachedSnapshot;
 	}
 
-	void setBlockLimit(int limit) { blockLimit = limit; }
-	int blockLimit() { return blockLimit; }
+	ComputerCapacity capacity() { return capacity; }
+	void setCapacity(ComputerCapacity capacity) {
+		this.capacity = capacity;
+		clearRunIssues();
+	}
+	int blockLimit() { return capacity.stepBlocks(); }
 	boolean overLimit() {
-		return blockCount() > blockLimit || totalNodeCount() > ComputerProgram.MAX_TREE_NODES
+		return blockCount() > blockLimit() || totalNodeCount() > ComputerProgram.MAX_TREE_NODES
 			|| looseData.size() > ComputerProgram.MAX_DETACHED_VALUES;
 	}
 
@@ -177,46 +183,87 @@ final class ScratchDraft {
 		return revision;
 	}
 
-	record PlacementIssues(int firstBlock, Map<Tile, Problem> problems) {}
+	record ProblemTarget(int block, Problem problem, @Nullable Field field) {}
+	record PlacementIssues(List<ProblemTarget> targets, Map<Tile, Problem> problems, Map<Field, Problem> fields) {}
 
-	// Recompute on the first validation after a drop, rename, paste, undo or reload.
-	// Use the same snapshot and pre-order as server diagnostics, not structural equality.
-	PlacementIssues placementIssues() {
-		if (placementRevision == revision)
-			return placementIssues;
+	boolean checkBeforeRun(LibrarySet libraries) {
 		ComputerProgram program = snapshot();
-		List<PlacementIssue> issues = program.placementIssues();
+		showIssues(program, program.runIssues(capacity, libraries));
+		return placementIssues.targets().isEmpty();
+	}
+
+	// Run diagnostics belong to one snapshot. Editing discards the whole batch;
+	// only the lightweight placement checks are live between run attempts.
+	PlacementIssues placementIssues() {
+		if (placementRevision != revision) {
+			ComputerProgram program = snapshot();
+			showIssues(program, program.placementIssues());
+		}
+		return placementIssues;
+	}
+
+	void clearRunIssues() {
+		placementRevision = -1;
+	}
+
+	@Nullable
+	ProblemTarget currentProblem() {
+		List<ProblemTarget> targets = placementIssues().targets();
+		return targets.isEmpty() ? null : targets.get(problemIndex);
+	}
+
+	int problemIndex() { return problemIndex; }
+
+	void stepProblem(int direction) {
+		int count = placementIssues().targets().size();
+		if (count > 0)
+			problemIndex = Math.floorMod(problemIndex + direction, count);
+	}
+
+	private void showIssues(ComputerProgram program, List<PlacementIssue> issues) {
+		List<ProblemTarget> targets = new ArrayList<>();
 		Map<Tile, Problem> problems = new IdentityHashMap<>();
-		int first = -1;
+		Map<Field, Problem> fields = new IdentityHashMap<>();
 		if (!issues.isEmpty()) {
 			Map<Block, Integer> indices = program.indexBlocks();
-			for (PlacementIssue issue : issues)
-				problems.put(blockAt(indices.get(issue.block())), issue.problem());
-			first = indices.get(issues.getFirst().block());
+			for (PlacementIssue issue : issues) {
+				int index = indices.get(issue.block());
+				Tile tile = blockAt(index);
+				problems.putIfAbsent(tile, issue.problem());
+				if (issue.highlightOnly())
+					continue;
+				Field field = issue.input() < 0 ? null : tile.fields.get(issue.input());
+				if (field != null)
+					fields.put(field, issue.problem());
+				targets.add(new ProblemTarget(index, issue.problem(), field));
+			}
+			targets.sort(Comparator.comparingInt(ProblemTarget::block));
 		}
 		// Loose pieces have no execution index. Mark them without blocking unrelated scripts.
 		for (CanvasStack stack : detachedStacks)
 			for (Tile tile : stack.tiles)
-				checkDetached(tile, false, problems);
+				checkDetached(tile, false, false, problems);
 		for (LooseData data : looseData)
 			if (data.element instanceof Tile tile)
-				checkDetached(tile, false, problems);
-		placementIssues = new PlacementIssues(first, Collections.unmodifiableMap(problems));
+				checkDetached(tile, false, false, problems);
+		placementIssues = new PlacementIssues(List.copyOf(targets), Collections.unmodifiableMap(problems),
+			Collections.unmodifiableMap(fields));
+		problemIndex = 0;
 		placementRevision = revision;
-		return placementIssues;
 	}
 
-	private static void checkDetached(Tile tile, boolean inLoop, Map<Tile, Problem> problems) {
-		Problem problem = tile.op().scopeProblem(null, inLoop);
+	private static void checkDetached(Tile tile, boolean inLoop, boolean inIteration, Map<Tile, Problem> problems) {
+		Problem problem = tile.op().scopeProblem(null, inLoop, inIteration);
 		if (problem != null)
 			problems.put(tile, problem);
 		for (Field field : tile.fields)
 			if (field.value instanceof Tile child)
-				checkDetached(child, inLoop, problems);
+				checkDetached(child, inLoop, inIteration, problems);
 		boolean bodyInLoop = inLoop || tile.op().isLoop();
+		boolean bodyInIteration = inIteration || tile.op() == Op.FOR_EACH;
 		for (List<Tile> body : tile.bodies)
 			for (Tile child : body)
-				checkDetached(child, bodyInLoop, problems);
+				checkDetached(child, bodyInLoop, bodyInIteration, problems);
 	}
 
 	@Nullable
@@ -467,7 +514,7 @@ final class ScratchDraft {
 			&& selection.commands.stream().allMatch(tile -> tile.position != null)
 			&& looseData.size() + selection.looseData.size() <= ComputerProgram.MAX_DETACHED_VALUES
 			&& cachedNodes + selection.cachedNodes <= ComputerProgram.MAX_TREE_NODES
-			&& (addedSteps == 0 || cachedCount + addedSteps <= blockLimit);
+			&& (addedSteps == 0 || cachedCount + addedSteps <= blockLimit());
 	}
 
 	List<Element> pasteSelection(ComputerProgram selection, int x, int y, Map<Tile, CanvasPosition> currentDeclarationPositions) {
@@ -710,7 +757,7 @@ final class ScratchDraft {
 		if (tile.op() != Op.IF_ELSE)
 			return false;
 		if (row < 0) {
-			if (blockCount() >= blockLimit)
+			if (blockCount() >= blockLimit())
 				return false;
 			recordUndo();
 			tile.fields.add(Field.withDefault(tile.definition.slot(0)));
@@ -816,7 +863,7 @@ final class ScratchDraft {
 		int addedSteps = element.count();
 		if (!hasStartup && element instanceof Tile tile && tile.definition.isStartupHat())
 			addedSteps--;
-		return addedSteps == 0 || cachedCount - removedBlocks + addedSteps <= blockLimit;
+		return addedSteps == 0 || cachedCount - removedBlocks + addedSteps <= blockLimit();
 	}
 
 	private static boolean fitsAt(Element element, Location to) {

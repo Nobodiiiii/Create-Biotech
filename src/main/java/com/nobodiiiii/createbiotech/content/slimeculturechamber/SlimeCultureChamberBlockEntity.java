@@ -88,9 +88,9 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		super.onLoad();
 		if (level == null)
 			return;
-		if (feed == null)
+		if (feed == null || ChamberAssembly.built(getBlockState()))
 			CBMultiBlockLifecycle.scheduleValidation(level, worldPosition, getBlockState().getBlock());
-		else {
+		if (feed != null) {
 			if (level instanceof ServerLevel server && !greenprint.isEmpty() && feed.required() == 0) {
 				feed.bind(server);
 				sendData();

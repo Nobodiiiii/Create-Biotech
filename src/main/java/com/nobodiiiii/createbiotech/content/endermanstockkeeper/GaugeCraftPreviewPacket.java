@@ -24,6 +24,8 @@ public record GaugeCraftPreviewPacket(UUID token, String status, List<GaugeCraft
 			buffer.writeVarInt(line.count());
 			buffer.writeBoolean(line.missing());
 			buffer.writeBoolean(line.stocked());
+			if (line.stocked())
+				buffer.writeVarInt(line.surplusStock());
 		}
 	}
 
@@ -32,10 +34,15 @@ public record GaugeCraftPreviewPacket(UUID token, String status, List<GaugeCraft
 		if (size < 0 || size > 1024)
 			throw new IllegalArgumentException("Invalid gauge craft preview");
 		List<GaugeCraftPlan.Line> lines = new ArrayList<>(size);
-		for (int i = 0; i < size; i++)
-			lines.add(new GaugeCraftPlan.Line(buffer.readVarInt(),
-				ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer), buffer.readVarInt(),
-				buffer.readBoolean(), buffer.readBoolean()));
+		for (int i = 0; i < size; i++) {
+			int depth = buffer.readVarInt();
+			ItemStack stack = ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer);
+			int count = buffer.readVarInt();
+			boolean missing = buffer.readBoolean();
+			boolean stocked = buffer.readBoolean();
+			int surplus = stocked ? buffer.readVarInt() : 0;
+			lines.add(new GaugeCraftPlan.Line(depth, stack, count, missing, stocked, surplus));
+		}
 		return List.copyOf(lines);
 	}
 

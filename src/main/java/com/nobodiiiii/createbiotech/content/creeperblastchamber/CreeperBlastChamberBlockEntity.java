@@ -20,16 +20,15 @@ import javax.annotation.Nullable;
 import com.mojang.logging.LogUtils;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.biopackager.BioPackagerBlockEntity;
-import com.nobodiiiii.createbiotech.foundation.block.ChamberCoreBlock;
+import com.nobodiiiii.createbiotech.foundation.block.ChamberCoreBlockEntity;
+import com.nobodiiiii.createbiotech.foundation.block.ChamberLayout;
 import com.nobodiiiii.createbiotech.foundation.item.DeferredExtractionPreviewProvider;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
-import com.simibubi.create.AllBlocks;
 import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation;
 import com.simibubi.create.content.kinetics.press.MechanicalPressBlockEntity;
 import com.simibubi.create.content.kinetics.press.PressingBehaviour;
-import com.simibubi.create.foundation.blockEntity.SyncedBlockEntity;
 import com.simibubi.create.foundation.utility.CreateLang;
 
 import net.createmod.catnip.animation.LerpedFloat;
@@ -42,6 +41,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.Creeper;
@@ -51,6 +51,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.ItemStackHandler;
@@ -58,7 +59,7 @@ import net.neoforged.neoforge.items.wrapper.RecipeWrapper;
 import org.slf4j.Logger;
 
 
-public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements IHaveGoggleInformation {
+public class CreeperBlastChamberBlockEntity extends ChamberCoreBlockEntity implements IHaveGoggleInformation {
 	static final Logger LOGGER = LogUtils.getLogger();
 
 	static final String DATA_ROOT = CreateBiotech.MOD_ID;
@@ -75,7 +76,6 @@ public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements
 	private static final String CONTAINED_DATA_VERSION_TAG = "ContainedCreeperDataVersion";
 	private static final String STORED_CREEPERS_TAG = "StoredCreepers";
 	static final int CONTAINED_DATA_VERSION = 2;
-	static final int STRUCTURE_RECHECK_INTERVAL_TICKS = ChamberCoreBlock.RECHECK_INTERVAL_TICKS;
 	private static final String INPUT_VAULT_CONTROLLER_TAG = "InputVaultController";
 	private static final String OUTPUT_VAULT_CONTROLLER_TAG = "OutputVaultController";
 	private static final String CONFIGURED_INPUT_VAULT_CONTROLLER_TAG = "ConfiguredInputVaultController";
@@ -121,7 +121,9 @@ public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements
 	int overloadPoints;
 	boolean pressCycleProcessed;
 	boolean pausedByUnloadedChunks;
-	int recheckTimer;
+	@Nullable
+	BlockState[] verifiedStates;
+	boolean changingStructure;
 	final List<PendingUnpack> pendingUnpacks = new ArrayList<>();
 	final List<PendingAppearance> pendingAppearances = new ArrayList<>();
 	final List<PendingPackaging> pendingPackagings = new ArrayList<>();
@@ -164,11 +166,12 @@ public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements
 			return;
 		}
 
-		if (ChamberStructure.updatePausedByUnloadedChunks(be)) {
-			ChamberCoreBlock.syncFormed(be, be.structureValid);
+		if (ChamberStructure.updatePausedByUnloadedChunks(be))
 			return;
-		}
 
+		// Processing must not commit against a shell awaiting this tick's final validation.
+		if (be.isRemoved() || !be.structureValid || be.structureCheckPending())
+			return;
 		ChamberContainment.migrateLegacyContainedCreepers(be);
 		ChamberContainment.tickPendingUnpacks(be);
 		ChamberContainment.tickPendingAppearances(be);
@@ -177,15 +180,6 @@ public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements
 		ChamberContainment.tickReadyOutputs(be);
 		ChamberProcessing.tickPressProcessing(be);
 		ChamberProcessing.tickOverloadDecay(be, level);
-		ChamberCoreBlock.syncFormed(be, be.structureValid);
-
-		if (be.recheckTimer > 0) {
-			be.recheckTimer--;
-			return;
-		}
-		be.recheckTimer = STRUCTURE_RECHECK_INTERVAL_TICKS;
-
-		ChamberStructure.tryDetectStructure(be);
 	}
 
 	public AABB getRenderBoundingBox() {
@@ -211,12 +205,9 @@ public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements
 		super.setRemoved();
 	}
 
-	public void clearCurrentVaultRoleBindings() {
-		ChamberStructure.clearCurrentVaultRoleBindings(this);
-	}
-
 	public void onControllerRemoved() {
-		ChamberStructure.onControllerRemoved(this);
+		ChamberStructure.disassemble(this);
+		ChamberContainment.dropReadyOutputs(this);
 	}
 
 	public void configureVaultRole(BlockPos vaultControllerPos, CreeperBlastChamberVaultRole role) {
@@ -228,6 +219,8 @@ public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements
 		super.saveAdditional(tag, registries);
 		tag.putBoolean("StructureValid", structureValid);
 		tag.putInt("StructureSize", structureSize);
+		if (structurePressAxis != null)
+			tag.putBoolean("PressAxisX", structurePressAxis == Axis.X);
 		ListTag pendingList = new ListTag();
 		for (PendingUnpack pending : pendingUnpacks)
 			pendingList.add(pending.write(registries));
@@ -333,7 +326,8 @@ public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements
 			? BlockPos.of(tag.getLong(CONFIGURED_INPUT_VAULT_CONTROLLER_TAG))
 			: inputVaultController;
 		overloadPoints = Mth.clamp(tag.getInt(OVERLOAD_POINTS_TAG), 0, getOverloadPointsCap());
-		structurePressAxis = structureValid ? getStoredPressAxis() : null;
+		structurePressAxis = structureValid && tag.contains("PressAxisX")
+			? (tag.getBoolean("PressAxisX") ? Axis.X : Axis.Z) : null;
 		pressCycleProcessed = false;
 		if (previousStructureValid != structureValid || previousStructureSize != structureSize
 			|| !Objects.equals(previousStructureOrigin, structureOrigin))
@@ -341,13 +335,45 @@ public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements
 		ChamberClientEffects.invalidatePressRenderStates(this);
 	}
 
-	public void forceStructureCheck() {
-		ChamberStructure.tryDetectStructure(this);
-		recheckTimer = STRUCTURE_RECHECK_INTERVAL_TICKS;
+	@Override
+	protected BoundingBox watchBounds() {
+		return structureValid && structureOrigin != null
+			? ChamberLayout.formedBounds(structureOrigin, structureSize)
+			: ChamberLayout.candidateBounds(worldPosition, getMaxSize());
+	}
+
+	@Override
+	protected boolean shouldCheckChange(BlockPos pos, BlockState state) {
+		// Redstone can notify an unchanged wall every tick. Only a real change should pause the press.
+		if (verifiedStates == null || structureOrigin == null
+			|| !ChamberStructure.isWithinStructureVolume(pos, structureOrigin, structureSize))
+			return true;
+		int x = pos.getX() - structureOrigin.getX();
+		int y = pos.getY() - structureOrigin.getY();
+		int z = pos.getZ() - structureOrigin.getZ();
+		return verifiedStates[(y * structureSize + x) * structureSize + z] != state;
+	}
+
+	@Override
+	protected boolean checkStructure(ServerLevel level) {
+		if (changingStructure || !level.getBlockState(worldPosition).is(CBBlocks.CREEPER_BLAST_CHAMBER.get()))
+			return false;
+		changingStructure = true;
+		try {
+			ChamberStructure.tryDetectStructure(this);
+			return structureValid;
+		} finally {
+			changingStructure = false;
+		}
 	}
 
 	public boolean isStructureValid() {
 		return structureValid;
+	}
+
+	boolean canTransfer() {
+		return structureValid && structureOrigin != null && level != null && !isRemoved() && !changingStructure
+			&& !structureCheckPending() && !pausedByUnloadedChunks && ChamberLayout.isLoaded(level, structureOrigin, structureSize);
 	}
 
 	public int getStructureSize() {
@@ -518,15 +544,6 @@ public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements
 			.add(Component.translatable("create_biotech.creeper_blast_chamber.tooltip.overload", overloadPercent))
 			.forGoggles(tooltip);
 		return true;
-	}
-
-	@Nullable
-	private Axis getStoredPressAxis() {
-		if (!structureValid || structureOrigin == null || level == null)
-			return null;
-
-		BlockState pressState = level.getBlockState(structureOrigin.offset(structureSize / 2, 3, structureSize / 2));
-		return AllBlocks.MECHANICAL_PRESS.has(pressState) ? ChamberStructure.getPressShaftAxis(pressState) : null;
 	}
 
 	boolean isPackagerReserved(BlockPos packagerPos) {
@@ -802,7 +819,7 @@ public class CreeperBlastChamberBlockEntity extends SyncedBlockEntity implements
 		@Override
 		public ItemStack extractItem(int slot, int amount, boolean simulate) {
 			validateSlot(slot);
-			if (amount <= 0)
+			if (amount <= 0 || isRemoved() || changingStructure)
 				return ItemStack.EMPTY;
 
 			ChamberContainment.requestControllerOutput(CreeperBlastChamberBlockEntity.this);

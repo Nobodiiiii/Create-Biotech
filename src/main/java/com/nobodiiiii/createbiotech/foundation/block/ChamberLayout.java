@@ -6,12 +6,24 @@ import javax.annotation.Nullable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 
 /** Square chambers have a floor, two wall layers and a roof. Origins are the floor's northwest corner. */
 public final class ChamberLayout {
 	public static final int HEIGHT = 4;
+	public static final int RECHECK_INTERVAL_TICKS = 200;
 
 	private ChamberLayout() {}
+
+	/** Union bounds of the possible shells when the core can face any horizontal direction. */
+	public static BoundingBox candidateBounds(BlockPos core, int maxWidth) {
+		int radius = maxWidth - 1;
+		return BoundingBox.fromCorners(core.offset(-radius, 0, -radius), core.offset(radius, HEIGHT - 1, radius));
+	}
+
+	public static BoundingBox formedBounds(BlockPos origin, int size) {
+		return BoundingBox.fromCorners(origin, origin.offset(size - 1, HEIGHT - 1, size - 1));
+	}
 
 	public enum CorePosition {
 		PERIMETER, EDGE_CENTER;

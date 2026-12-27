@@ -9,22 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 
-import net.minecraft.world.item.ItemStack;
+import com.nobodiiiii.createbiotech.content.endermanstockkeeper.GaugeCraftPlan.Material;
 
 /** Groups material occurrences for display without changing the execution graph. */
 final class GaugeCraftTreeCompaction {
 
-	record Material(ItemStack stack) {
-		@Override
-		public boolean equals(Object other) {
-			return other instanceof Material material && ItemStack.isSameItemSameComponents(stack, material.stack());
-		}
-
-		@Override
-		public int hashCode() {
-			return ItemStack.hashItemAndComponents(stack);
-		}
-	}
 	private record Connection(int from, int to) {}
 	private final int[] targets;
 	private final int size;

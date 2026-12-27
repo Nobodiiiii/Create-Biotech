@@ -1,5 +1,6 @@
 {
   "category": "create_biotech:text",
+  "section": "text",
   "library": "create_biotech:core",
   "order": 50,
   "name": {

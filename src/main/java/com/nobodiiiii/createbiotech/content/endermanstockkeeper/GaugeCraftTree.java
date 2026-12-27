@@ -13,8 +13,7 @@ public record GaugeCraftTree(String status, boolean terminal, List<Node> nodes, 
 	public static final int MAX_NODES = 2048;
 	public static final int MAX_EDGES = 4096;
 
-	// MISSING is local to order previews. Keep existing job packet ordinals stable.
-	public enum State { WAITING, CRAFTING, COMPLETE, STOCKED, PAUSED, MISSING }
+	public enum State { WAITING, CRAFTING, COMPLETE, STOCKED, PAUSED }
 	public record Node(ItemStack stack, int count, int sent, int completed, State state) {}
 	public record Edge(int from, int to, int count, int sent) {
 		boolean sameConnection(Edge other) {

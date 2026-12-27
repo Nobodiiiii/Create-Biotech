@@ -65,7 +65,7 @@ public record GaugeCraftRequestPacket(boolean confirm, UUID token, ItemStack sta
 				player.displayClientMessage(
 					net.minecraft.network.chat.Component.translatable("create_biotech.gauge_craft.queued"), false);
 			CBPackets.sendToPlayer(new GaugeCraftPreviewPacket(token, accepted ? "accepted" : "busy",
-				fresh.lines()), player);
+				accepted ? List.of() : fresh.previewLines()), player);
 			return;
 		}
 		if (count <= 0 || count > GaugeCraftPlan.MAX_REQUEST || stack.isEmpty()
@@ -87,7 +87,7 @@ public record GaugeCraftRequestPacket(boolean confirm, UUID token, ItemStack sta
 		String status = !plan.error().isEmpty() ? plan.error() : plan.missing() > 0 ? "missing"
 			: refreshed ? "refreshed" : "ready";
 		CBPackets.sendToPlayer(new GaugeCraftPreviewPacket(token, status,
-			plan.lines()), player);
+			plan.previewLines()), player);
 	}
 
 	private static String signature(GaugeCraftPlan plan) {

@@ -8,8 +8,30 @@
   "icon": "minecraft:writable_book",
   "color": "#5E7D6D",
   "order": 400,
-  "literals": [
-    "text",
-    "item"
+  "sections": [
+    {
+      "id": "text",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.text"
+      },
+      "order": 10,
+      "literals": [
+        "text"
+      ]
+    },
+    {
+      "id": "lists",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.lists"
+      },
+      "order": 20
+    },
+    {
+      "id": "maps",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.maps"
+      },
+      "order": 30
+    }
   ]
 }

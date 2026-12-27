@@ -86,18 +86,6 @@ final class GaugeCraftTreeView {
 		this.font = font;
 	}
 
-	static GaugeCraftTreeView preview(Font font, GaugeCraftTree plan, Rect2i viewport) {
-		// The plan already contains independent branches. Compacting it would
-		// combine stock and missing quantities of the same item.
-		GaugeCraftTreeView view = new GaugeCraftTreeView(font);
-		view.tree = plan;
-		view.fullView = true;
-		view.viewport = viewport;
-		view.layout();
-		view.fit();
-		return view;
-	}
-
 	void resize(int width, int height) {
 		screenWidth = width;
 		screenHeight = height;
@@ -365,60 +353,6 @@ final class GaugeCraftTreeView {
 		StockKeeperCraftGui.frame(graphics, x, y, w, h, Component.translatable(fullView
 			? "create_biotech.gauge_craft.tree.full_title" : "create_biotech.gauge_craft.tree.title"));
 		renderHeader(graphics, output, requested);
-		int hovered = renderGraph(graphics, mouseX, mouseY);
-		renderLegend(graphics, viewport.getX(), y + h - 43, viewport.getX() + viewport.getWidth());
-		if (hovered >= 0) {
-			GaugeCraftTree.Node node = tree.nodes().get(hovered);
-			List<Component> tooltip = new ArrayList<>();
-			tooltip.add(node.stack().getHoverName());
-			tooltip.add(Component.translatable("create_biotech.gauge_craft.tree.state."
-				+ node.state().name().toLowerCase(Locale.ROOT)));
-			if (nodeHasOutputs[hovered])
-				tooltip.add(Component.translatable("create_biotech.gauge_craft.tree.sent", node.sent(), node.count()));
-			if (nodeHasInputs[hovered])
-				tooltip.add(Component.translatable("create_biotech.gauge_craft.tree.crafted", node.completed(),
-					fullView ? node.count() : compaction.productionCount(hovered)));
-			graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
-		} else if (mouseX >= viewport.getX() && mouseX < viewport.getX() + viewport.getWidth()
-			&& mouseY >= y + 19 && mouseY < y + 40) {
-			List<Component> tooltip = new ArrayList<>();
-			tooltip.add(output.getHoverName().copy().append(" ×" + requested));
-			tooltip.add(status());
-			if (activeStep != null) {
-				tooltip.add(Component.translatable("create_biotech.gauge_craft.current_step", activeStep.stack().getHoverName()));
-				tooltip.add(Component.translatable("create_biotech.gauge_craft.tree.crafted", activeStep.completed(), activeStep.count()));
-			}
-			graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
-		}
-	}
-
-	void renderPreview(GuiGraphics graphics, int mouseX, int mouseY) {
-		int hovered = renderGraph(graphics, mouseX, mouseY);
-		int x = viewport.getX(), y = viewport.getY() + viewport.getHeight() + 5;
-		x = previewKey(graphics, x, y, GaugeCraftTree.State.STOCKED, "stock");
-		x = previewKey(graphics, x, y, GaugeCraftTree.State.WAITING, "craft");
-		previewKey(graphics, x, y, GaugeCraftTree.State.MISSING, "missing");
-		if (hovered >= 0) {
-			GaugeCraftTree.Node node = tree.nodes().get(hovered);
-			String source = switch (node.state()) {
-				case STOCKED -> "stock";
-				case MISSING -> "missing";
-				default -> "craft";
-			};
-			graphics.renderComponentTooltip(font, List.of(node.stack().getHoverName(),
-				Component.translatable("create_biotech.gauge_craft.tree.required", node.count()),
-				Component.translatable("create_biotech.gauge_craft." + source)), mouseX, mouseY);
-		}
-	}
-
-	private int previewKey(GuiGraphics graphics, int x, int y, GaugeCraftTree.State state, String key) {
-		bulb(graphics, x, y, state);
-		Component label = Component.translatable("create_biotech.gauge_craft." + key);
-		graphics.drawString(font, label, x + 11, y, LABEL);
-		return x + 24 + font.width(label);
-	}
-
-	private int renderGraph(GuiGraphics graphics, int mouseX, int mouseY) {
 		renderBoard(graphics);
 		graphics.enableScissor(viewport.getX(), viewport.getY(), viewport.getX() + viewport.getWidth(),
 			viewport.getY() + viewport.getHeight());
@@ -448,10 +382,33 @@ final class GaugeCraftTreeView {
 		} else {
 			graphics.drawCenteredString(font, Component.translatable(tree == null
 				? "create_biotech.gauge_craft.tree.loading" : "create_biotech.gauge_craft.status.unavailable"),
-				viewport.getX() + viewport.getWidth() / 2, viewport.getY() + viewport.getHeight() / 2 - 4, LABEL);
+				x + w / 2, viewport.getY() + viewport.getHeight() / 2 - 4, LABEL);
 		}
 		graphics.disableScissor();
-		return hovered;
+		renderLegend(graphics, viewport.getX(), y + h - 43, viewport.getX() + viewport.getWidth());
+		if (hovered >= 0) {
+			GaugeCraftTree.Node node = tree.nodes().get(hovered);
+			List<Component> tooltip = new ArrayList<>();
+			tooltip.add(node.stack().getHoverName());
+			tooltip.add(Component.translatable("create_biotech.gauge_craft.tree.state."
+				+ node.state().name().toLowerCase(Locale.ROOT)));
+			if (nodeHasOutputs[hovered])
+				tooltip.add(Component.translatable("create_biotech.gauge_craft.tree.sent", node.sent(), node.count()));
+			if (nodeHasInputs[hovered])
+				tooltip.add(Component.translatable("create_biotech.gauge_craft.tree.crafted", node.completed(),
+					fullView ? node.count() : compaction.productionCount(hovered)));
+			graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
+		} else if (mouseX >= viewport.getX() && mouseX < viewport.getX() + viewport.getWidth()
+			&& mouseY >= y + 19 && mouseY < y + 40) {
+			List<Component> tooltip = new ArrayList<>();
+			tooltip.add(output.getHoverName().copy().append(" ×" + requested));
+			tooltip.add(status());
+			if (activeStep != null) {
+				tooltip.add(Component.translatable("create_biotech.gauge_craft.current_step", activeStep.stack().getHoverName()));
+				tooltip.add(Component.translatable("create_biotech.gauge_craft.tree.crafted", activeStep.completed(), activeStep.count()));
+			}
+			graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
+		}
 	}
 
 	private Component status() {
@@ -512,11 +469,10 @@ final class GaugeCraftTreeView {
 		graphics.pose().mulPose(Axis.ZP.rotationDegrees(180));
 		renderModel(graphics, AllPartialModels.FACTORY_PANEL_WITH_BULB, 0, 0, 0xFFFFFF, false, RenderType.cutoutMipped());
 		boolean lit = node.state() == GaugeCraftTree.State.COMPLETE || node.state() == GaugeCraftTree.State.STOCKED;
-		boolean red = node.state() == GaugeCraftTree.State.PAUSED || node.state() == GaugeCraftTree.State.MISSING;
-		PartialModel light = red
+		PartialModel light = node.state() == GaugeCraftTree.State.PAUSED
 			? AllPartialModels.FACTORY_PANEL_RED_LIGHT : AllPartialModels.FACTORY_PANEL_LIGHT;
 		// The bulb texture is opaque; keep its base in the main GUI target even in Fabulous mode.
-		renderModel(graphics, light, 0, 0, lit || red ? 0xFFFFFF : 0x484848,
+		renderModel(graphics, light, 0, 0, lit || node.state() == GaugeCraftTree.State.PAUSED ? 0xFFFFFF : 0x484848,
 			false, RenderType.cutoutMipped());
 		if (lit)
 			renderModel(graphics, light, 0, 0, 0xC8C8C8, false, RenderTypes.additive());
@@ -608,10 +564,9 @@ final class GaugeCraftTreeView {
 		boolean lit = state == GaugeCraftTree.State.COMPLETE || state == GaugeCraftTree.State.STOCKED;
 		if (lit)
 			graphics.fill(x - 1, y - 1, x + 9, y + 9, 0x486CDF73);
-		boolean red = state == GaugeCraftTree.State.PAUSED || state == GaugeCraftTree.State.MISSING;
-		float shade = lit || red ? 1 : .35f;
+		float shade = lit || state == GaugeCraftTree.State.PAUSED ? 1 : .35f;
 		graphics.setColor(shade, shade, shade, 1);
-		graphics.blit(PANEL, x, y, 8, 8, red ? 11 : 9, 8, 2, 2, 16, 16);
+		graphics.blit(PANEL, x, y, 8, 8, state == GaugeCraftTree.State.PAUSED ? 11 : 9, 8, 2, 2, 16, 16);
 		graphics.setColor(1, 1, 1, 1);
 	}
 

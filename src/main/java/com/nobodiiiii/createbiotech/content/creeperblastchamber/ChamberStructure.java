@@ -7,10 +7,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import javax.annotation.Nullable;
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultBlock;
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultBlockEntity;
-import com.nobodiiiii.createbiotech.foundation.block.ChamberCoreBlock;
 import com.nobodiiiii.createbiotech.foundation.block.ChamberLayout;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
@@ -27,6 +27,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -45,10 +46,11 @@ final class ChamberStructure {
 			if (!ChamberLayout.isLoaded(level, operationOwner.structureOrigin, operationOwner.structureSize))
 				return;
 			CreeperBlastChamberBlockEntity.StructureScanResult current = ChamberStructure.scanStructure(operationOwner, level, operationOwner.structureOrigin, operationOwner.structureSize);
-			if (current != null) {
-				ChamberStructure.applyDetectedStructure(operationOwner, level, current);
-				return;
-			}
+			if (current != null)
+				applyDetectedStructure(operationOwner, level, current);
+			else
+				disassemble(operationOwner);
+			return;
 		}
 
 		for (int s = CreeperBlastChamberBlockEntity.getMinSize(); s <= CreeperBlastChamberBlockEntity.getMaxSize(); s++) {
@@ -58,13 +60,18 @@ final class ChamberStructure {
 				return;
 			}
 		}
-		boolean wasValid = operationOwner.structureValid;
-		int oldSize = operationOwner.structureSize;
-		BlockPos oldOrigin = operationOwner.structureOrigin;
-		Axis oldPressAxis = operationOwner.structurePressAxis;
-		ChamberStructure.setStructure(operationOwner, level, false, 0, null, null, null);
-		if (wasValid)
-			ChamberStructure.onStructureBroken(operationOwner, level, oldSize, oldOrigin, oldPressAxis);
+		syncFormed(operationOwner, level);
+	}
+
+	private static boolean syncFormed(CreeperBlastChamberBlockEntity owner, Level level) {
+		// onRemove runs after the replacement has been written. Never put the old core back.
+		BlockState state = level.getBlockState(owner.getBlockPos());
+		if (owner.isRemoved() || !state.is(CBBlocks.CREEPER_BLAST_CHAMBER.get()))
+			return false;
+		if (state.getValue(CreeperBlastChamberBlock.FORMED) != owner.structureValid)
+			level.setBlock(owner.getBlockPos(), state.setValue(CreeperBlastChamberBlock.FORMED, owner.structureValid),
+				Block.UPDATE_ALL);
+		return !owner.isRemoved();
 	}
 
 	static void applyDetectedStructure(CreeperBlastChamberBlockEntity operationOwner, Level level, CreeperBlastChamberBlockEntity.StructureScanResult result) {
@@ -76,9 +83,13 @@ final class ChamberStructure {
 		Axis oldPressAxis = operationOwner.structurePressAxis;
 		ChamberStructure.setStructure(operationOwner, level, true, result.size(), result.origin(), result.inputVaultController(),
 			result.outputVaultController());
+		if (!operationOwner.structureValid || operationOwner.isRemoved())
+			return;
+		// Older saves have no recorded axis. Learning it should not replace casings selected with a wrench.
 		if (!wasValid || oldSize != result.size() || !Objects.equals(result.origin(), oldOrigin)
 			|| !Objects.equals(operationOwner.inputVaultController, oldInputVault)
-			|| !Objects.equals(operationOwner.outputVaultController, oldOutputVault) || operationOwner.structurePressAxis != oldPressAxis)
+			|| !Objects.equals(operationOwner.outputVaultController, oldOutputVault)
+			|| oldPressAxis != null && operationOwner.structurePressAxis != oldPressAxis)
 			ChamberStructure.onStructureFormed(operationOwner, level, result.size(), result.origin());
 	}
 
@@ -100,12 +111,18 @@ final class ChamberStructure {
 		Map<Long, BlockPos> vaultControllers = new LinkedHashMap<>();
 		int controllerCount = 0;
 		int remainingSpecialSlots = 14 * size - 12;
+		// Reuse the same state references for the current shell. Candidate scans need no snapshot.
+		if (operationOwner.structureValid && operationOwner.verifiedStates == null)
+			operationOwner.verifiedStates = new BlockState[ChamberLayout.HEIGHT * size * size];
+		BlockState[] verified = operationOwner.verifiedStates;
 
 		for (int y = 0; y < ChamberLayout.HEIGHT; y++) {
 			for (int x = 0; x < size; x++) {
 				for (int z = 0; z < size; z++) {
 					BlockPos pos = origin.offset(x, y, z);
 					BlockState state = level.getBlockState(pos);
+					if (verified != null)
+						verified[(y * size + x) * size + z] = state;
 					boolean isInnerX = (x >= innerMin && x <= innerMax);
 					boolean isInnerZ = (z >= innerMin && z <= innerMax);
 					boolean isCenter = isInnerX && isInnerZ;
@@ -133,7 +150,7 @@ final class ChamberStructure {
 
 						if (isController) {
 							controllerCount++;
-							if (controllerCount > 1)
+							if (controllerCount > 1 || !pos.equals(operationOwner.getBlockPos()))
 								return null;
 						}
 
@@ -141,9 +158,12 @@ final class ChamberStructure {
 							if (chainDriveReserved)
 								return null;
 							ExplosionProofItemVaultBlockEntity controller = ChamberStructure.resolveVaultController(operationOwner, level, pos);
-							if (controller == null || !ChamberStructure.isWholeVaultInsideStructure(operationOwner, level, controller, origin, size))
+							if (controller == null)
 								return null;
-							vaultControllers.putIfAbsent(controller.getBlockPos().asLong(), controller.getBlockPos());
+							BlockPos vaultPos = controller.getBlockPos();
+							if (vaultControllers.putIfAbsent(vaultPos.asLong(), vaultPos) == null
+								&& !isWholeVaultInsideStructure(operationOwner, level, controller, origin, size))
+								return null;
 							if (vaultControllers.size() > 2)
 								return null;
 							if (controllerCount + vaultControllers.size() + remainingSpecialSlots < 3)
@@ -217,6 +237,8 @@ final class ChamberStructure {
 			return null;
 		if (vault.isController())
 			return vault;
+		if (!level.isLoaded(vault.getController()))
+			return null;
 		return vault.getControllerBE() instanceof ExplosionProofItemVaultBlockEntity controller ? controller : null;
 	}
 
@@ -240,8 +262,7 @@ final class ChamberStructure {
 						ConnectivityHandler.partAt(CBBlockEntityTypes.EXPLOSION_PROOF_ITEM_VAULT.get(), level, vaultPos);
 					if (vaultPart == null)
 						return false;
-					if (!(vaultPart.getControllerBE() instanceof ExplosionProofItemVaultBlockEntity partController)
-						|| !controllerPos.equals(partController.getBlockPos()))
+					if (!controllerPos.equals(vaultPart.getController()))
 						return false;
 				}
 			}
@@ -291,12 +312,14 @@ final class ChamberStructure {
 			|| !Objects.equals(previousOrigin, operationOwner.structureOrigin);
 		if (geometryChanged)
 			ChamberStructure.rebuildStructurePositionCache(operationOwner);
-		ChamberCoreBlock.syncFormed(operationOwner, valid);
 		boolean vaultBindingsChanged = previousValid != operationOwner.structureValid
 			|| !Objects.equals(previousInput, operationOwner.inputVaultController)
 			|| !Objects.equals(previousOutput, operationOwner.outputVaultController);
-		if (vaultBindingsChanged)
+		// A split and re-merge can leave new members at the same controller position.
+		if (valid || vaultBindingsChanged)
 			ChamberStructure.syncVaultRoleBindings(operationOwner, level, previousInput, previousOutput);
+		if (!syncFormed(operationOwner, level))
+			return;
 		boolean stateChanged = geometryChanged || vaultBindingsChanged
 			|| !Objects.equals(previousConfiguredInput, operationOwner.configuredInputVaultController)
 			|| previousPressAxis != operationOwner.structurePressAxis || previousOverloadPoints != operationOwner.overloadPoints;
@@ -305,6 +328,7 @@ final class ChamberStructure {
 	}
 
 	static void rebuildStructurePositionCache(CreeperBlastChamberBlockEntity operationOwner) {
+		operationOwner.verifiedStates = null;
 		operationOwner.cachedPackagerPositions.clear();
 		operationOwner.cachedPressPositions.clear();
 		operationOwner.cachedPressByPackager.clear();
@@ -333,6 +357,8 @@ final class ChamberStructure {
 		if (operationOwner.pausedByUnloadedChunks == paused)
 			return paused;
 		operationOwner.pausedByUnloadedChunks = paused;
+		if (!paused)
+			operationOwner.requestStructureCheck();
 		operationOwner.setChanged();
 		operationOwner.notifyUpdate();
 		return paused;
@@ -375,21 +401,6 @@ final class ChamberStructure {
 			ChamberStructure.setVaultRoleBinding(operationOwner, operationOwner.outputVaultController, CreeperBlastChamberVaultRole.OUTPUT);
 	}
 
-	static void clearCurrentVaultRoleBindings(CreeperBlastChamberBlockEntity operationOwner) {
-		Level level = operationOwner.getLevel();
-		if (level == null || level.isClientSide)
-			return;
-		ChamberStructure.setVaultRoleBinding(operationOwner, operationOwner.inputVaultController, null);
-		ChamberStructure.setVaultRoleBinding(operationOwner, operationOwner.outputVaultController, null);
-	}
-
-	static void onControllerRemoved(CreeperBlastChamberBlockEntity operationOwner) {
-		Level level = operationOwner.getLevel();
-		if (level == null || level.isClientSide || !operationOwner.structureValid || operationOwner.structureOrigin == null)
-			return;
-		ChamberStructure.onStructureBroken(operationOwner, level, operationOwner.structureSize, operationOwner.structureOrigin, operationOwner.structurePressAxis);
-	}
-
 	static void setVaultRoleBinding(CreeperBlastChamberBlockEntity operationOwner, @Nullable BlockPos controllerPos, @Nullable CreeperBlastChamberVaultRole role) {
 		if (controllerPos == null || operationOwner.getLevel() == null)
 			return;
@@ -426,108 +437,71 @@ final class ChamberStructure {
 		operationOwner.notifyUpdate();
 	}
 
-	static void onStructureFormed(CreeperBlastChamberBlockEntity operationOwner, Level level, int size, BlockPos origin) {
-		BlockPos pressPos = origin.offset(size / 2, 3, size / 2);
-		BlockState pressState = level.getBlockState(pressPos);
-		Direction shaftFacing = pressState.getValue(BlockStateProperties.HORIZONTAL_FACING);
-		ChamberProcessing.resetPressProgress(operationOwner, ChamberProcessing.getMechanicalPresses(operationOwner));
-		ChamberStructure.setPackagerOutputsDown(operationOwner, level, origin, size);
-		// Chain drives sit on the two side edges that line up with the press shaft.
-		Axis axis = ChamberStructure.getPressShaftAxis(pressState);
-		Direction alongEdge = shaftFacing.getClockWise();
-		Axis alongEdgeAxis = alongEdge.getAxis();
-		boolean alongFirst = axis == Axis.Z && alongEdgeAxis == Axis.X;
-		BlockState chainState = CBBlocks.BLAST_PROOF_CHAIN_DRIVE.get().defaultBlockState()
+	static void onStructureFormed(CreeperBlastChamberBlockEntity owner, Level level, int size, BlockPos origin) {
+		Axis axis = owner.structurePressAxis;
+		if (axis == null)
+			return;
+		ChamberProcessing.resetPressProgress(owner, ChamberProcessing.getMechanicalPresses(owner));
+		setPackagerOutputsDown(owner, level, origin, size);
+
+		// Recheck each cell before writing: a neighbour callback may have removed another member.
+		BlockState chain = CBBlocks.BLAST_PROOF_CHAIN_DRIVE.get().defaultBlockState()
 			.setValue(BlockStateProperties.AXIS, axis)
-			.setValue(ChainDriveBlock.CONNECTED_ALONG_FIRST_COORDINATE, alongFirst);
-		if ((size & 1) == 0) {
-			int topY = 3;
+			.setValue(ChainDriveBlock.CONNECTED_ALONG_FIRST_COORDINATE, axis == Axis.Z);
+		forEachDrivePosition(origin, size, axis, pos -> {
+			if (owner.structureValid && level.getBlockState(pos).is(CBBlocks.EXPLOSION_PROOF_CASING.get()))
+				level.setBlock(pos, chain, 3);
+		});
+		if (!owner.structureValid)
+			return;
+		Axis alongEdge = axis == Axis.X ? Axis.Z : Axis.X;
+		forEachDrivePosition(origin, size, axis, pos -> updateChainDriveState(owner, level, pos, axis, alongEdge));
+		refreshStructureKinetics(owner, level, origin, size);
+	}
+
+	/** Invalidate the old binding before any callback can try to dismantle it again. */
+	static void disassemble(CreeperBlastChamberBlockEntity owner) {
+		disassemble(owner, false);
+	}
+
+	static void disassemble(CreeperBlastChamberBlockEntity owner, boolean overload) {
+		Level level = owner.getLevel();
+		if (level == null || level.isClientSide || !owner.structureValid || owner.structureOrigin == null)
+			return;
+
+		BlockPos origin = owner.structureOrigin;
+		int size = owner.structureSize;
+		Axis pressAxis = owner.structurePressAxis;
+		boolean changing = owner.changingStructure;
+		owner.changingStructure = true;
+		try {
+			setStructure(owner, level, false, 0, null, null, null);
+			// Legacy saves lack the shaft axis. Only actual blast-proof drives are restored.
+			if (!overload) {
+				if (pressAxis == null || pressAxis == Axis.X)
+					forEachDrivePosition(origin, size, Axis.X, pos -> revertToCasing(owner, level, pos));
+				if (pressAxis == null || pressAxis == Axis.Z)
+					forEachDrivePosition(origin, size, Axis.Z, pos -> revertToCasing(owner, level, pos));
+				refreshStructureKinetics(owner, level, origin, size);
+			}
+			ChamberContainment.releaseManagedCreepers(owner);
+			ChamberContainment.cancelPendingUnpacks(owner);
+			owner.requestStructureCheck();
+		} finally {
+			owner.changingStructure = changing;
+		}
+	}
+
+	private static void forEachDrivePosition(BlockPos origin, int size, Axis axis, Consumer<BlockPos> action) {
+		int top = ChamberLayout.HEIGHT - 1;
+		for (int i = 1; i < size - 1; i++) {
 			if (axis == Axis.X) {
-				for (int z = 1; z < size - 1; z++) {
-					BlockPos westEdgePos = origin.offset(0, topY, z);
-					BlockPos eastEdgePos = origin.offset(size - 1, topY, z);
-					if (!level.getBlockState(westEdgePos).is(CBBlocks.BLAST_PROOF_CHAIN_DRIVE.get()))
-						level.setBlock(westEdgePos, chainState, 3);
-					if (!level.getBlockState(eastEdgePos).is(CBBlocks.BLAST_PROOF_CHAIN_DRIVE.get()))
-						level.setBlock(eastEdgePos, chainState, 3);
-				}
-				for (int z = 1; z < size - 1; z++) {
-					ChamberStructure.updateChainDriveState(operationOwner, level, origin.offset(0, topY, z), axis, alongEdgeAxis);
-					ChamberStructure.updateChainDriveState(operationOwner, level, origin.offset(size - 1, topY, z), axis, alongEdgeAxis);
-				}
-				ChamberStructure.refreshStructureKinetics(operationOwner, level, origin, size);
-				return;
+				action.accept(origin.offset(0, top, i));
+				action.accept(origin.offset(size - 1, top, i));
+			} else {
+				action.accept(origin.offset(i, top, 0));
+				action.accept(origin.offset(i, top, size - 1));
 			}
-
-			for (int x = 1; x < size - 1; x++) {
-				BlockPos northEdgePos = origin.offset(x, topY, 0);
-				BlockPos southEdgePos = origin.offset(x, topY, size - 1);
-				if (!level.getBlockState(northEdgePos).is(CBBlocks.BLAST_PROOF_CHAIN_DRIVE.get()))
-					level.setBlock(northEdgePos, chainState, 3);
-				if (!level.getBlockState(southEdgePos).is(CBBlocks.BLAST_PROOF_CHAIN_DRIVE.get()))
-					level.setBlock(southEdgePos, chainState, 3);
-			}
-
-			for (int x = 1; x < size - 1; x++) {
-				ChamberStructure.updateChainDriveState(operationOwner, level, origin.offset(x, topY, 0), axis, alongEdgeAxis);
-				ChamberStructure.updateChainDriveState(operationOwner, level, origin.offset(x, topY, size - 1), axis, alongEdgeAxis);
-			}
-			ChamberStructure.refreshStructureKinetics(operationOwner, level, origin, size);
-			return;
-		}
-
-		int perSide = size - 2;
-		// Edge 1: the edge in the shaft direction from press
-		// Edge 2: the edge in the opposite shaft direction from press
-		Direction towardEdge1 = shaftFacing;
-		Direction towardEdge2 = shaftFacing.getOpposite();
-		int distFromPressToEdge = size / 2;
-		for (int i = -perSide / 2; i <= perSide / 2; i++) {
-			BlockPos edge1Pos = pressPos.relative(towardEdge1, distFromPressToEdge)
-				.relative(alongEdge, i);
-			BlockPos edge2Pos = pressPos.relative(towardEdge2, distFromPressToEdge)
-				.relative(alongEdge, i);
-			if (!level.getBlockState(edge1Pos).is(CBBlocks.BLAST_PROOF_CHAIN_DRIVE.get()))
-				level.setBlock(edge1Pos, chainState, 3);
-			if (!level.getBlockState(edge2Pos).is(CBBlocks.BLAST_PROOF_CHAIN_DRIVE.get()))
-				level.setBlock(edge2Pos, chainState, 3);
-		}
-
-		for (int i = -perSide / 2; i <= perSide / 2; i++) {
-			BlockPos edge1Pos = pressPos.relative(towardEdge1, distFromPressToEdge)
-				.relative(alongEdge, i);
-			BlockPos edge2Pos = pressPos.relative(towardEdge2, distFromPressToEdge)
-				.relative(alongEdge, i);
-			ChamberStructure.updateChainDriveState(operationOwner, level, edge1Pos, axis, alongEdgeAxis);
-			ChamberStructure.updateChainDriveState(operationOwner, level, edge2Pos, axis, alongEdgeAxis);
-		}
-
-		ChamberStructure.refreshStructureKinetics(operationOwner, level, origin, size);
-	}
-
-	static void onStructureBroken(CreeperBlastChamberBlockEntity operationOwner, Level level, int size, BlockPos origin, @Nullable Axis pressAxis) {
-		ChamberStructure.restoreChainDrivePositionsToCasing(operationOwner, level, origin, size, pressAxis);
-		ChamberStructure.refreshStructureKinetics(operationOwner, level, origin, size);
-		ChamberContainment.releaseManagedCreepers(operationOwner, origin, size);
-		ChamberContainment.cancelPendingUnpacks(operationOwner);
-	}
-
-	static void restoreChainDrivePositionsToCasing(CreeperBlastChamberBlockEntity operationOwner, Level level, BlockPos origin, int size, @Nullable Axis pressAxis) {
-		if (pressAxis == null)
-			return;
-
-		int topY = 3;
-		if (pressAxis == Axis.X) {
-			for (int z = 1; z < size - 1; z++) {
-				ChamberStructure.revertToCasing(operationOwner, level, origin.offset(0, topY, z));
-				ChamberStructure.revertToCasing(operationOwner, level, origin.offset(size - 1, topY, z));
-			}
-			return;
-		}
-
-		for (int x = 1; x < size - 1; x++) {
-			ChamberStructure.revertToCasing(operationOwner, level, origin.offset(x, topY, 0));
-			ChamberStructure.revertToCasing(operationOwner, level, origin.offset(x, topY, size - 1));
 		}
 	}
 
@@ -540,7 +514,8 @@ final class ChamberStructure {
 		for (int x = 0; x < size; x++) {
 			for (int z = 0; z < size; z++) {
 				BlockEntity blockEntity = level.getBlockEntity(origin.offset(x, topY, z));
-				if (blockEntity instanceof KineticBlockEntity kinetic)
+				if (blockEntity instanceof KineticBlockEntity kinetic && (kinetic instanceof MechanicalPressBlockEntity
+					|| kinetic instanceof BlastProofChainDriveBlockEntity))
 					kinetics.add(kinetic);
 			}
 		}
@@ -584,6 +559,8 @@ final class ChamberStructure {
 	static void setPackagerOutputsDown(CreeperBlastChamberBlockEntity operationOwner, Level level, BlockPos origin, int size) {
 		for (int x = 1; x < size - 1; x++) {
 			for (int z = 1; z < size - 1; z++) {
+				if (!operationOwner.structureValid)
+					return;
 				BlockPos packagerPos = origin.offset(x, 0, z);
 				BlockState packagerState = level.getBlockState(packagerPos);
 				if (!packagerState.is(CBBlocks.BIO_PACKAGER.get())

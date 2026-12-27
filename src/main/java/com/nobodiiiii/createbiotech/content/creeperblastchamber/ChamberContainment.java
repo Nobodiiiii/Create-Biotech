@@ -17,7 +17,6 @@ import com.nobodiiiii.createbiotech.registry.CBBlocks;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.Direction.Axis;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
@@ -48,12 +47,12 @@ final class ChamberContainment {
 		boolean changed = false;
 		boolean transitionStructureValidated = false;
 		Iterator<CreeperBlastChamberBlockEntity.PendingUnpack> iterator = operationOwner.pendingUnpacks.iterator();
-		while (iterator.hasNext()) {
+		while (operationOwner.structureValid && iterator.hasNext()) {
 			CreeperBlastChamberBlockEntity.PendingUnpack pending = iterator.next();
 			BioPackagerBlockEntity packager = operationOwner.getPackager(pending.packagerPos);
 			if (!ChamberStructure.isPackagerPartOfStructure(operationOwner, pending.packagerPos) || packager == null) {
-				ChamberContainment.dropBox(operationOwner, pending);
 				iterator.remove();
+				ChamberContainment.dropBox(operationOwner, pending);
 				changed = true;
 				continue;
 			}
@@ -64,23 +63,27 @@ final class ChamberContainment {
 			if (!pending.transitioned && pending.ticksRemaining <= BioPackagerBlockEntity.getCycleTicks()) {
 				if (!transitionStructureValidated) {
 					transitionStructureValidated = true;
-					if (!ChamberContainment.validateStructureForUnpackTransition(operationOwner, level))
+					if (!ChamberContainment.validateStructureForUnpackTransition(operationOwner, level)) {
+						// Disassembly consumes the entire queue, including this pending box.
+						ChamberStructure.disassemble(operationOwner);
 						return;
+					}
 				}
 				if (!ChamberContainment.completePendingUnpack(operationOwner, pending)) {
-					ChamberContainment.dropBox(operationOwner, pending);
 					iterator.remove();
+					ChamberContainment.dropBox(operationOwner, pending);
 					changed = true;
 					continue;
 				}
-				pending.transitioned = true;
+				if (!operationOwner.structureValid)
+					return;
 			}
 
 			if (pending.ticksRemaining > 0)
 				continue;
 
-			packager.releaseChamberReservation();
 			iterator.remove();
+			packager.releaseChamberReservation();
 			changed = true;
 		}
 
@@ -89,19 +92,9 @@ final class ChamberContainment {
 	}
 
 	static boolean validateStructureForUnpackTransition(CreeperBlastChamberBlockEntity operationOwner, Level level) {
-		if (!operationOwner.structureValid || operationOwner.structureOrigin == null)
-			return false;
-		if (ChamberStructure.scanStructure(operationOwner, level, operationOwner.structureOrigin, operationOwner.structureSize) != null) {
-			operationOwner.recheckTimer = CreeperBlastChamberBlockEntity.STRUCTURE_RECHECK_INTERVAL_TICKS;
-			return true;
-		}
-
-		int oldSize = operationOwner.structureSize;
-		BlockPos oldOrigin = operationOwner.structureOrigin;
-		Axis oldPressAxis = operationOwner.structurePressAxis;
-		ChamberStructure.setStructure(operationOwner, level, false, 0, null, null, null);
-		ChamberStructure.onStructureBroken(operationOwner, level, oldSize, oldOrigin, oldPressAxis);
-		return false;
+		return operationOwner.structureValid && operationOwner.structureOrigin != null
+			&& ChamberStructure.scanStructure(operationOwner, level, operationOwner.structureOrigin,
+				operationOwner.structureSize) != null;
 	}
 
 	static void tickPendingAppearances(CreeperBlastChamberBlockEntity operationOwner) {
@@ -134,12 +127,12 @@ final class ChamberContainment {
 
 		boolean changed = false;
 		Iterator<CreeperBlastChamberBlockEntity.PendingPackaging> iterator = operationOwner.pendingPackagings.iterator();
-		while (iterator.hasNext()) {
+		while (operationOwner.structureValid && iterator.hasNext()) {
 			CreeperBlastChamberBlockEntity.PendingPackaging pending = iterator.next();
 			BioPackagerBlockEntity packager = operationOwner.getPackager(pending.packagerPos);
 			if (packager == null) {
-				ChamberContainment.restorePendingPackaging(operationOwner, pending, true);
 				iterator.remove();
+				ChamberContainment.restorePendingPackaging(operationOwner, pending, true);
 				changed = true;
 				continue;
 			}
@@ -150,10 +143,10 @@ final class ChamberContainment {
 			if (pending.ticksRemaining > 0)
 				continue;
 
-			packager.releaseChamberReservation();
 			operationOwner.storedCreepers.remove(pending.packagerPos);
 			operationOwner.readyOutputs.add(new CreeperBlastChamberBlockEntity.ReadyOutput(pending.packagerPos, pending.boxStack.copy(), CreeperBlastChamberBlockEntity.getReadyOutputTimeout()));
 			iterator.remove();
+			packager.releaseChamberReservation();
 			changed = true;
 		}
 
@@ -306,13 +299,8 @@ final class ChamberContainment {
 		if (level == null || level.isClientSide)
 			return new CreeperBlastChamberBlockEntity.InsertResult(false, stack);
 
-		if (!operationOwner.structureValid || operationOwner.recheckTimer <= 0) {
-			ChamberStructure.tryDetectStructure(operationOwner);
-			operationOwner.recheckTimer = CreeperBlastChamberBlockEntity.STRUCTURE_RECHECK_INTERVAL_TICKS;
-		}
-		if (!operationOwner.structureValid)
-			return new CreeperBlastChamberBlockEntity.InsertResult(false, stack);
-		if (ChamberStructure.isPausedForPartialChunkUnload(operationOwner))
+		// A simulated insertion during a neighbour update must not rebuild a half-dismantled chamber.
+		if (!operationOwner.canTransfer())
 			return new CreeperBlastChamberBlockEntity.InsertResult(false, stack);
 		if (!ChamberContainment.canAcceptIncomingCreeperBox(operationOwner, stack))
 			return new CreeperBlastChamberBlockEntity.InsertResult(false, stack);
@@ -380,7 +368,7 @@ final class ChamberContainment {
 	}
 
 	static void requestControllerOutput(CreeperBlastChamberBlockEntity operationOwner) {
-		if (ChamberStructure.isPausedForPartialChunkUnload(operationOwner))
+		if (!operationOwner.canTransfer())
 			return;
 		operationOwner.controllerOutputRequested = true;
 		operationOwner.controllerOutputRequestTicks = CreeperBlastChamberBlockEntity.OUTPUT_REQUEST_KEEPALIVE_TICKS;
@@ -436,7 +424,7 @@ final class ChamberContainment {
 
 	static @Nullable
 	CreeperBlastChamberBlockEntity.StoredCreeperTarget findStoredCreeperForOutput(CreeperBlastChamberBlockEntity operationOwner) {
-		if (!operationOwner.structureValid)
+		if (!operationOwner.canTransfer())
 			return null;
 
 		for (BlockPos packagerPos : ChamberStructure.getPackagerPositions(operationOwner)) {
@@ -533,6 +521,7 @@ final class ChamberContainment {
 		CreeperBlastChamberBlockEntity.StoredCreeper stored = ChamberContainment.createStoredCreeper(operationOwner, pending.packagerPos, pending.boxStack);
 		if (stored == null)
 			return false;
+		pending.transitioned = true;
 		operationOwner.storedCreepers.put(pending.packagerPos, stored);
 		operationOwner.pendingAppearances.add(new CreeperBlastChamberBlockEntity.PendingAppearance(pending.packagerPos, CreeperBlastChamberBlockEntity.CREEPER_ENTRY_ANIMATION_TICKS));
 		operationOwner.setChanged();
@@ -545,32 +534,46 @@ final class ChamberContainment {
 		if (operationOwner.pendingUnpacks.isEmpty())
 			return;
 
-		for (CreeperBlastChamberBlockEntity.PendingUnpack pending : operationOwner.pendingUnpacks)
-			ChamberContainment.dropBox(operationOwner, pending);
+		var unpacks = new ArrayList<>(operationOwner.pendingUnpacks);
 		operationOwner.pendingUnpacks.clear();
+		for (var pending : unpacks)
+			ChamberContainment.dropBox(operationOwner, pending);
 		operationOwner.setChanged();
 	}
 
-	static void releaseManagedCreepers(CreeperBlastChamberBlockEntity operationOwner, BlockPos origin, int size) {
+	static void dropReadyOutputs(CreeperBlastChamberBlockEntity owner) {
+		Level level = owner.getLevel();
+		if (level == null || level.isClientSide || owner.readyOutputs.isEmpty())
+			return;
+		var outputs = new ArrayList<>(owner.readyOutputs);
+		owner.readyOutputs.clear();
+		for (var output : outputs)
+			Block.popResource(level, owner.getBlockPos(), output.boxStack);
+	}
+
+	static void releaseManagedCreepers(CreeperBlastChamberBlockEntity operationOwner) {
 		Level level = operationOwner.getLevel();
 		if (level == null || level.isClientSide)
 			return;
 		ChamberContainment.migrateLegacyContainedCreepers(operationOwner);
 
-		for (CreeperBlastChamberBlockEntity.PendingPackaging pending : operationOwner.pendingPackagings)
+		for (CreeperBlastChamberBlockEntity.PendingPackaging pending : operationOwner.pendingPackagings) {
 			ChamberContainment.releasePackagerReservation(operationOwner, pending.packagerPos);
-
-		for (CreeperBlastChamberBlockEntity.StoredCreeper stored : new ArrayList<>(operationOwner.storedCreepers.values())) {
-			if (!ChamberContainment.materializeStoredCreeper(operationOwner, stored))
-				ChamberContainment.dropPackagedBox(operationOwner, stored.normalizedPayloadBox(), stored.packagerPos());
-			operationOwner.storedCreepers.remove(stored.packagerPos());
+			// An in-flight package normally shares its payload with a stored creeper.
+			ChamberContainment.restorePendingPackaging(operationOwner, pending, true);
 		}
 
+		var storedCreepers = new ArrayList<>(operationOwner.storedCreepers.values());
+		operationOwner.storedCreepers.clear();
 		operationOwner.pendingAppearances.clear();
 		operationOwner.pendingPackagings.clear();
 		operationOwner.legacyMarkedCreepers.clear();
 		operationOwner.controllerOutputRequested = false;
 		operationOwner.controllerOutputRequestTicks = 0;
+		for (var stored : storedCreepers) {
+			if (!ChamberContainment.materializeStoredCreeper(operationOwner, stored))
+				ChamberContainment.dropPackagedBox(operationOwner, stored.normalizedPayloadBox(), stored.packagerPos());
+		}
 		operationOwner.setChanged();
 		operationOwner.notifyUpdate();
 	}
