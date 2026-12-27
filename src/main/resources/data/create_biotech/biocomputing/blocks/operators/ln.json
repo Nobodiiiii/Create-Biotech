@@ -1,0 +1,51 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:math",
+  "order": 140,
+  "section": "math",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.ln"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.ln"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:ln",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number"
+    }
+  ],
+  "modes": [
+    {
+      "id": "ln",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.ln"
+      },
+      "operation": "create_biotech:ln"
+    },
+    {
+      "id": "log10",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.log10"
+      },
+      "operation": "create_biotech:log10"
+    },
+    {
+      "id": "log2",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.log2"
+      },
+      "operation": "create_biotech:log2"
+    },
+    {
+      "id": "exp",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.exp"
+      },
+      "operation": "create_biotech:exp"
+    }
+  ]
+}

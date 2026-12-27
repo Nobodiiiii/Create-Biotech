@@ -1,0 +1,26 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:math",
+  "order": 150,
+  "section": "math",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.log"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.log"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:log",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "base",
+      "type": "number",
+      "default": 10
+    },
+    {
+      "id": "value",
+      "type": "number"
+    }
+  ]
+}

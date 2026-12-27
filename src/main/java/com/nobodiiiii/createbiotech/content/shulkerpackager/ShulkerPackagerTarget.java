@@ -6,6 +6,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
+import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.kinetics.mechanicalArm.ArmInteractionPoint;
 import com.simibubi.create.content.kinetics.mechanicalArm.ArmInteractionPointType;
 
@@ -61,6 +62,14 @@ public final class ShulkerPackagerTarget extends ArmInteractionPoint {
 			? tag.hasUUID(TARGET_SPACE_KEY) ? tag.getUUID(TARGET_SPACE_KEY) : null
 			: SubLevelCompat.getSpaceId(level, anchor);
 		return new ShulkerPackagerTarget(level, targetPos, absoluteTarget, targetSubLevelId);
+	}
+
+	static void transformRelativePosition(CompoundTag tag, StructureTransform transform) {
+		if (tag.getBoolean(ABSOLUTE_TARGET_KEY))
+			return;
+		BlockPos offset = decodePosition(tag, BlockPos.ZERO, false);
+		if (offset != null)
+			tag.put("Pos", NbtUtils.writeBlockPos(transform.applyWithoutOffset(offset)));
 	}
 
 	/** Decodes both the current int-array BlockPos format and pre-1.21 compound positions. */

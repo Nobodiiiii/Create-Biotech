@@ -16,7 +16,9 @@ import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
 import com.simibubi.create.AllBlockEntityTypes;
 import com.simibubi.create.AllBlocks;
+import com.simibubi.create.api.contraption.transformable.TransformableBlockEntity;
 import com.simibubi.create.compat.computercraft.events.PackageEvent;
+import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.kinetics.mechanicalArm.ArmBlockEntity;
 import com.simibubi.create.content.kinetics.mechanicalArm.ArmInteractionPoint;
 import com.simibubi.create.content.logistics.BigItemStack;
@@ -48,13 +50,15 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.ItemHandlerHelper;
 import net.neoforged.neoforge.items.ItemStackHandler;
 
-public class ShulkerPackagerBlockEntity extends PackagerBlockEntity {
+public class ShulkerPackagerBlockEntity extends PackagerBlockEntity implements TransformableBlockEntity {
 
 	/** Resource bound for both persisted links and the placement protocol. */
 	public static final int MAX_OUTPUTS = 256;
@@ -283,6 +287,20 @@ public class ShulkerPackagerBlockEntity extends PackagerBlockEntity {
 	public List<ShulkerPackagerTarget> getOutputs() {
 		initInteractionPoints();
 		return outputs;
+	}
+
+	@Override
+	public void transform(BlockEntity blockEntity, StructureTransform transform) {
+		if (interactionPointTag.isEmpty() || (transform.angle == 0 && transform.mirror == Mirror.NONE))
+			return;
+
+		// The schematic may reuse its NBT, and the destination blocks may not exist yet.
+		ListTag transformed = interactionPointTag.copy();
+		for (Tag entry : transformed)
+			if (entry instanceof CompoundTag point)
+				ShulkerPackagerTarget.transformRelativePosition(point, transform);
+		if (!transformed.equals(interactionPointTag))
+			setInteractionPointTag(transformed);
 	}
 
 	public void setInteractionPointTag(ListTag interactionPointTag) {

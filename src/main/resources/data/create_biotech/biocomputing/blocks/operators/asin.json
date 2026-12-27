@@ -1,0 +1,44 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:math",
+  "order": 140,
+  "section": "angles",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.asin"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.asin"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:asin",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number"
+    }
+  ],
+  "modes": [
+    {
+      "id": "asin",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.asin"
+      },
+      "operation": "create_biotech:asin"
+    },
+    {
+      "id": "acos",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.acos"
+      },
+      "operation": "create_biotech:acos"
+    },
+    {
+      "id": "atan",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.atan"
+      },
+      "operation": "create_biotech:atan"
+    }
+  ]
+}

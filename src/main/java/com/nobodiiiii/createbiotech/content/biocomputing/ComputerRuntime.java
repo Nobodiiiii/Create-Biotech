@@ -39,12 +39,15 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerValue.Scalar;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 
 /** Tick-driven Scratch interpreter with bounded budgets and decoupled I/O. */
 public final class ComputerRuntime {
 	public static final int MAX_VARIABLES = 1024;
 	static final int MAX_VALUE_LENGTH = 1024;
 	private static final int MAX_EXECUTION_FRAMES = 128;
+	private static final int MAX_FUNCTION_DEPTH = 16;
+	private static final int MAX_EVALUATION_DEPTH = 64;
 	static final int MAX_ENTRIES = 1024;
 	private static final int MIN_STEPS_PER_TICK = 4096;
 	private static final int MIN_EVALS_PER_TICK = 16384;
@@ -54,6 +57,9 @@ public final class ComputerRuntime {
 
 	private final List<Script> scripts = new ArrayList<>();
 	private final Map<String, List<Block>> procedures = new HashMap<>();
+	private final Map<String, FunctionDefinition> functions = new HashMap<>();
+	private final Deque<FunctionScope> calls = new ArrayDeque<>();
+	private int evaluationDepth;
 	private final Map<String, ValueCell> variables = new LinkedHashMap<>();
 	private final Map<Block, ValueCell> inlineCollections = new IdentityHashMap<>();
 	private final Map<Block, Long> cooldowns = new IdentityHashMap<>();
@@ -99,6 +105,7 @@ public final class ComputerRuntime {
 		finishAt = 0;
 		scripts.clear();
 		procedures.clear();
+		functions.clear();
 		variables.clear();
 		inlineCollections.clear();
 		cooldowns.clear();
@@ -121,6 +128,29 @@ public final class ComputerRuntime {
 
 	private void loadScripts(ComputerProgram program, ComputerIO io) {
 		evalBudget = Math.max(MIN_EVALS_PER_TICK, blockLimit * 8);
+		// A binding or another function may call a function declared further down the canvas.
+		for (Block command : program.commands()) {
+			if (command.op() != Op.DEFINE_FUNCTION)
+				continue;
+			currentBlock = command;
+			String name = firstName(command);
+			List<String> parameters = new ArrayList<>();
+			for (int i = 1; i < command.inputs().size(); i++) {
+				String parameter = literalName(command.inputs().get(i));
+				if (parameter.isEmpty() || parameters.contains(parameter)) {
+					report(Problem.FUNCTION_PARAMETERS, io);
+					finish(Status.FINISHED);
+					return;
+				}
+				parameters.add(parameter);
+			}
+			if (name.isEmpty() || functions.putIfAbsent(name, new FunctionDefinition(command, List.copyOf(parameters))) != null) {
+				report(Problem.FUNCTION_NAME, io);
+				finish(Status.FINISHED);
+				return;
+			}
+			io.executionBudget().check();
+		}
 		List<Block> scriptDeclarations = new ArrayList<>();
 		for (Block command : program.commands()) {
 			if (command.op() == Op.STARTUP) {
@@ -134,7 +164,7 @@ public final class ComputerRuntime {
 			} else if (command.op() == Op.DEFINE_FREQUENCY || command.op() == Op.SET_STOCK_FREQUENCY) {
 				if (!loadDeclaration(command, io))
 					return;
-			} else
+			} else if (command.op() != Op.DEFINE_FUNCTION)
 				scriptDeclarations.add(command);
 		}
 		sampleInitialSignals(io);
@@ -462,8 +492,29 @@ public final class ComputerRuntime {
 		return duration(loop, slot, io);
 	}
 
+	@Nullable
+	private List<Block> selectedBranch(Block block, ComputerIO io) {
+		int body = 0;
+		while (body < block.inputs().size() && !condition(block, body, io)) {
+			if (!calls.isEmpty())
+				chargeExpression();
+			body++;
+		}
+		return body < block.bodies().size() ? block.bodies().get(body) : null;
+	}
+
+	private ComputerValue assignedValue(Block block, String name, ComputerIO io) {
+		return switch (block.op()) {
+			case DEFINE_VARIABLE, SET -> value(block, 1, io);
+			case CHANGE -> numeric(variableValue(name).asNumber() + number(block, 1, io));
+			case TOGGLE -> bool(!variableValue(name).asBoolean());
+			default -> throw new IllegalStateException("Expected a variable assignment");
+		};
+	}
+
 	private void execute(Block block, Script script, ComputerIO io, long now) {
 		switch (block.op()) {
+			case RETURN -> throw new InvalidInput(Problem.RETURN_SCOPE);
 			case WAIT -> script.wakeTick = now + duration(block, 0, io);
 			case STOP -> {
 				script.stopInvocation();
@@ -503,11 +554,9 @@ public final class ComputerRuntime {
 						listener.broadcast = true;
 			}
 			case IF, IF_ELSE -> {
-				int body = 0;
-				while (body < block.inputs().size() && !condition(block, body, io))
-					body++;
-				if (body < block.bodies().size())
-					pushFrame(script, block.bodies().get(body), null, 1, now, io);
+				List<Block> branch = selectedBranch(block, io);
+				if (branch != null)
+					pushFrame(script, branch, null, 1, now, io);
 			}
 			case COOLDOWN -> {
 				if (now >= cooldowns.getOrDefault(block, 0L)) {
@@ -524,14 +573,9 @@ public final class ComputerRuntime {
 				if (block.op() == Op.FOREVER || !condition(block, 0, io))
 					pushFrame(script, block.bodies().getFirst(), block, 0, now, io);
 			}
-			case DEFINE_VARIABLE, SET -> putVariable(firstName(block), value(block, 1, io), io);
-			case CHANGE -> {
+			case DEFINE_VARIABLE, SET, CHANGE, TOGGLE -> {
 				String name = firstName(block);
-				putVariable(name, numeric(variableValue(name).asNumber() + number(block, 1, io)), io);
-			}
-			case TOGGLE -> {
-				String name = firstName(block);
-				putVariable(name, bool(!variableValue(name).asBoolean()), io);
+				putVariable(name, assignedValue(block, name, io), io);
 			}
 			case SEED_RANDOM -> random.setSeed((long) number(block, 0, io));
 			case LIST_ADD -> {
@@ -656,7 +700,7 @@ public final class ComputerRuntime {
 	}
 
 	private Frame enclosingLoop(boolean iterationOnly) {
-		if (activeScript != null)
+		if (activeScript != null && calls.isEmpty())
 			for (Frame frame : activeScript.frames) {
 				if (frame.procedure)
 					break;
@@ -677,7 +721,16 @@ public final class ComputerRuntime {
 			case Block reporter -> {
 				Block parent = currentBlock;
 				currentBlock = reporter;
-				ComputerValue result = evaluate(reporter, io);
+				// A call can join several separately valid expression trees on the Java stack.
+				if (evaluationDepth >= MAX_EVALUATION_DEPTH)
+					throw new InvalidInput(Problem.FUNCTION_DEPTH);
+				ComputerValue result;
+				evaluationDepth++;
+				try {
+					result = evaluate(reporter, io);
+				} finally {
+					evaluationDepth--;
+				}
 				io.executionBudget().check();
 				// On failure the diagnostic needs the innermost reporter that did not return.
 				currentBlock = parent;
@@ -688,8 +741,16 @@ public final class ComputerRuntime {
 	}
 
 	private ComputerValue evaluate(Block block, ComputerIO io) {
-		evalBudget--;
+		if (evalBudget-- <= 0 && !calls.isEmpty())
+			throw new InvalidInput(Problem.EXPRESSION_LIMIT);
 		return switch (block.op()) {
+			case CALL_FUNCTION -> callFunction(block, io);
+			case FUNCTION_PARAMETER -> {
+				ComputerValue argument = calls.isEmpty() ? null : calls.peek().parameters.get(firstName(block));
+				if (argument == null)
+					throw new InvalidInput(Problem.PARAMETER_SCOPE);
+				yield argument;
+			}
 			case RANDOM -> random(value(block, 0, io), value(block, 1, io));
 			case CHANCE -> bool(random.nextDouble() * 100 < number(block, 0, io));
 			case PICK_TEXT -> new Scalar(pick(splitText(input(block, 0, io), input(block, 1, io))));
@@ -770,6 +831,64 @@ public final class ComputerRuntime {
 			throw new InvalidInput(Problem.EXPRESSION_LIMIT);
 	}
 
+	private record FunctionDefinition(Block block, List<String> parameters) {}
+
+	private static final class FunctionScope {
+		final Map<String, ComputerValue> parameters = new HashMap<>();
+		final Map<String, ComputerValue> locals = new HashMap<>();
+	}
+
+	private ComputerValue callFunction(Block call, ComputerIO io) {
+		FunctionDefinition definition = functions.get(firstName(call));
+		if (definition == null)
+			throw new InvalidInput(Problem.UNKNOWN_FUNCTION);
+		if (call.inputs().size() - 1 != definition.parameters.size())
+			throw new InvalidInput(Problem.FUNCTION_ARITY);
+		if (calls.size() >= MAX_FUNCTION_DEPTH)
+			throw new InvalidInput(Problem.FUNCTION_DEPTH);
+
+		// Evaluate each argument once, left to right, while the caller's scope is still active.
+		FunctionScope scope = new FunctionScope();
+		for (int i = 0; i < definition.parameters.size(); i++)
+			scope.parameters.put(definition.parameters.get(i), value(call, i + 1, io));
+		calls.push(scope);
+		try {
+			// Reporters must finish in this evaluation. Only local assignments, branches
+			// and returns run here, never the tick scheduler or a procedure's frames.
+			Deque<Iterator<Block>> bodies = new ArrayDeque<>();
+			bodies.push(definition.block.bodies().getFirst().iterator());
+			while (!bodies.isEmpty()) {
+				if (!bodies.peek().hasNext()) {
+					bodies.pop();
+					continue;
+				}
+				Block command = bodies.peek().next();
+				currentBlock = command;
+				chargeExpression();
+				io.executionBudget().check();
+				switch (command.op()) {
+					case RETURN -> { return value(command, 0, io); }
+					case IF, IF_ELSE -> {
+						List<Block> branch = selectedBranch(command, io);
+						if (branch != null)
+							bodies.push(branch.iterator());
+					}
+					case DEFINE_VARIABLE, SET, CHANGE, TOGGLE -> {
+						String name = firstName(command);
+						if (name.isEmpty() || scope.locals.size() >= MAX_VARIABLES && !scope.locals.containsKey(name))
+							throw new InvalidInput(Problem.FUNCTION_LOCAL);
+						scope.locals.put(name, assignedValue(command, name, io));
+					}
+					default -> throw new InvalidInput(Problem.FUNCTION_COMMAND);
+				}
+			}
+			currentBlock = definition.block;
+			throw new InvalidInput(Problem.MISSING_RETURN);
+		} finally {
+			calls.pop();
+		}
+	}
+
 	private ComputerValue invoke(Block block, ComputerIO io) {
 		ComputerOperations.Operation operation = block.definition().extension();
 		List<Value> inputs = new ArrayList<>(operation.inputs().size());
@@ -819,6 +938,14 @@ public final class ComputerRuntime {
 			case FLOOR -> numeric(Math.floor(args.apply(0).asNumber()));
 			case CEIL -> numeric(Math.ceil(args.apply(0).asNumber()));
 			case ABS -> numeric(Math.abs(args.apply(0).asNumber()));
+			case PI -> numeric(Math.PI);
+			case E -> numeric(Math.E);
+			case LERP, LERP_ANGLE -> {
+				double from = args.apply(0).asNumber();
+				double to = args.apply(1).asNumber();
+				double t = args.apply(2).asNumber();
+				yield numeric(op == Op.LERP ? lerp(from, to, t) : from + angleDelta(from, to) * t);
+			}
 			case MAP_RANGE -> {
 				double value = args.apply(0).asNumber();
 				double fromLow = args.apply(1).asNumber();
@@ -837,9 +964,20 @@ public final class ComputerRuntime {
 			case MAX -> numeric(Math.max(args.apply(0).asNumber(), args.apply(1).asNumber()));
 			case POWER -> numeric(Math.pow(args.apply(0).asNumber(), args.apply(1).asNumber()));
 			case SQRT -> numeric(Math.sqrt(args.apply(0).asNumber()));
+			case EXP -> numeric(Math.exp(args.apply(0).asNumber()));
+			case LN -> numeric(logarithm(Math.E, args.apply(0).asNumber()));
+			case LOG10 -> numeric(logarithm(10, args.apply(0).asNumber()));
+			case LOG2 -> numeric(logarithm(2, args.apply(0).asNumber()));
+			case LOG -> numeric(logarithm(args.apply(0).asNumber(), args.apply(1).asNumber()));
 			case SIN -> numeric(Math.sin(Math.toRadians(args.apply(0).asNumber())));
 			case COS -> numeric(Math.cos(Math.toRadians(args.apply(0).asNumber())));
 			case TAN -> numeric(Math.tan(Math.toRadians(args.apply(0).asNumber())));
+			case ASIN -> numeric(Math.toDegrees(Math.asin(args.apply(0).asNumber())));
+			case ACOS -> numeric(Math.toDegrees(Math.acos(args.apply(0).asNumber())));
+			case ATAN -> numeric(Math.toDegrees(Math.atan(args.apply(0).asNumber())));
+			case ATAN2 -> numeric(atan2Degrees(args.apply(0).asNumber(), args.apply(1).asNumber()));
+			case TO_RADIANS -> numeric(Math.toRadians(args.apply(0).asNumber()));
+			case TO_DEGREES -> numeric(Math.toDegrees(args.apply(0).asNumber()));
 			case EQUALS -> bool(args.apply(0).equivalent(args.apply(1)));
 			case NOT_EQUALS -> bool(!args.apply(0).equivalent(args.apply(1)));
 			case LESS_EQUAL -> bool(compare(args.apply(0), args.apply(1)) <= 0);
@@ -1112,6 +1250,23 @@ public final class ComputerRuntime {
 		return a * (1 - share) + b * share;
 	}
 
+	private static double logarithm(double base, double value) {
+		if (base <= 0 || base == 1 || value <= 0)
+			throw new InvalidInput(Problem.MATH_DOMAIN);
+		if (base == 10)
+			return Math.log10(value);
+		return base == Math.E ? Math.log(value) : Math.log(value) / Math.log(base);
+	}
+
+	private static double atan2Degrees(double y, double x) {
+		// Keep the zero vector at 0 and the negative X axis at +180 even for signed zero.
+		return y == 0 ? (x < 0 ? 180 : 0) : Math.toDegrees(Math.atan2(y, x));
+	}
+
+	private static double angleDelta(double from, double to) {
+		return Mth.wrapDegrees(to % 360 - from % 360);
+	}
+
 	private static List<String> splitText(String text, String delimiter) {
 		return delimiter.isEmpty() ? List.of(text) : List.of(text.split(Pattern.quote(delimiter), -1));
 	}
@@ -1165,6 +1320,11 @@ public final class ComputerRuntime {
 	}
 
 	private ComputerValue variableValue(String name) {
+		if (!calls.isEmpty()) {
+			ComputerValue local = calls.peek().locals.get(name);
+			if (local != null)
+				return local;
+		}
 		ValueCell cell = variables.get(name);
 		return cell == null ? Missing.INSTANCE : cell.value;
 	}
@@ -1224,6 +1384,7 @@ public final class ComputerRuntime {
 		finishAt = 0;
 		scripts.clear();
 		procedures.clear();
+		functions.clear();
 		inlineCollections.clear();
 		// A terminal error leaves the instruction pointer on its failing block for the editor.
 		activeBlockIndex = result.isError() && currentBlock != null ? blockIndices.getOrDefault(currentBlock, -1) : -1;
@@ -1347,7 +1508,9 @@ public final class ComputerRuntime {
 	public enum Problem {
 		INPUT_PORT, OUTPUT_LINE, SIGNAL_STRENGTH, DURATION, FREQUENCY, ITEM, QUANTITY, ADDRESS, ORDER_ITEMS,
 		DIVIDE_BY_ZERO, MOD_BY_ZERO, MATH_DOMAIN, NUMERIC_OVERFLOW, STOCK_NETWORK, WIRELESS_NAME_LIMIT, STOCK_NAME_LIMIT, LOOP_SCOPE, ITERATION_SCOPE, EXPECTED_COLLECTION,
-		EXPRESSION_LIMIT, EXTENSION
+		EXPRESSION_LIMIT, EXTENSION,
+		FUNCTION_NAME, FUNCTION_PARAMETERS, UNKNOWN_FUNCTION, FUNCTION_ARITY, FUNCTION_DEPTH,
+		PARAMETER_SCOPE, RETURN_SCOPE, FUNCTION_COMMAND, FUNCTION_LOCAL, MISSING_RETURN
 	}
 
 	public record Diagnostic(Problem problem, int blockIndex) {

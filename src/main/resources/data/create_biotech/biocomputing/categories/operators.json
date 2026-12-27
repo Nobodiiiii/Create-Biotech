@@ -20,6 +20,13 @@
       ]
     },
     {
+      "id": "angles",
+      "name": {
+        "translate": "create_biotech.biocomputing.scratch.section.angles"
+      },
+      "order": 120
+    },
+    {
       "id": "logic",
       "name": {
         "translate": "create_biotech.biocomputing.scratch.section.logic"

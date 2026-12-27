@@ -1,0 +1,28 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:core",
+  "order": 194,
+  "color": "#7B6094",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.call_function"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.call_function"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:call_function",
+  "result": "any",
+  "inputs": [
+    {
+      "id": "name",
+      "type": "text",
+      "socket": "fixed_name",
+      "hint": "text"
+    },
+    {
+      "id": "argument",
+      "type": "number",
+      "hint": "any"
+    }
+  ]
+}

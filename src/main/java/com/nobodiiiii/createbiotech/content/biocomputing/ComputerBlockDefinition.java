@@ -55,7 +55,11 @@ public record ComputerBlockDefinition(Saved saved, Op op, ResourceLocation opera
 	}
 
 	public boolean requiresStockAccess() { return op == Op.SET_STOCK_FREQUENCY || op.hasStockNetworkInput(); }
-	public Slot slot(int index) { return slots.get(op.hasVariableInputs() ? index % slots.size() : index); }
+	public Slot slot(int index) {
+		if (op.isFunctionSignature())
+			return slots.get(index == 0 ? 0 : 1);
+		return slots.get(op.hasVariableInputs() ? index % slots.size() : index);
+	}
 	public int bodyCount(int inputs) { return op.hasVariableInputs() ? op.bodyCount(inputs) : bodyCount; }
 	public int blockCost(int inputs) {
 		if (shape() != Shape.COMMAND)

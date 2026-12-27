@@ -17,6 +17,7 @@ final class ChamberGrowthRenderer {
 	private static final float MAX_HEIGHT = 2.14f;
 	private static final float MAX_SPAN = 1.64f;
 	private static final float HATCH_SPAN = .82f;
+	private static final float SQUEEZE_END = .2f;
 	// The cached pose holds bounds and transforms only, so a resource reload can reclaim the mesh.
 	private static final Map<BakedCapturedEntityIcon, ChamberGrowthPlan> PLANS = new WeakHashMap<>();
 
@@ -28,13 +29,18 @@ final class ChamberGrowthRenderer {
 			return;
 		// Queue the real body as soon as the greenprint is installed, before the first fill.
 		BakedCapturedEntityIcon body = GreenprintPreview.growingBody(be.greenprint());
-		if (body == null || body.parts().isEmpty() || growth <= 0)
+		if (body == null || body.parts().isEmpty())
 			return;
+		// Prepare the path while idle so the first visible frame can reuse it.
+		if (growth <= 0) {
+			PLANS.computeIfAbsent(body, ChamberGrowthPlan::new);
+			return;
+		}
 		// Server clock corrections must not move the breathing phase.
 		float phase = be.animationTime(partialTick) * (Mth.TWO_PI / 64)
 			+ (be.getBlockPos().hashCode() & 31) * .21f;
 		float pulse = Mth.sin(phase);
-		float fall = Math.max(0, (drop - .2f) / .8f);
+		float fall = Math.max(0, (drop - SQUEEZE_END) / (1 - SQUEEZE_END));
 		pose.pushPose();
 		try {
 			pose.translate(0, Mth.lerp(fall * fall, FLOOR, WELL_BOTTOM), 0);
@@ -53,10 +59,11 @@ final class ChamberGrowthRenderer {
 		// Draw the edges inward before the feet leave the floor. The body stretches slightly
 		// under its own weight, then collapses into the well with its head following last.
 		float throat = Math.min(1, HATCH_SPAN / (span * scale));
-		float width = scale * (1 - breathe * .5f) * Mth.lerp(smooth(0, .2f, drop), 1, throat);
+		float width = scale * (1 - breathe * .5f) * Mth.lerp(smooth(0, SQUEEZE_END, drop), 1, throat);
 		float stretch = 1 + breathe + .045f * Mth.sin(drop * Mth.PI);
 		pose.scale(width, scale * stretch, width);
-		if (growth < 1 && drop <= 0) {
+		// The two last interpolation steps can finish as the body narrows, before the fall.
+		if (growth < 1 && drop <= SQUEEZE_END) {
 			ChamberGrowthPlan plan = PLANS.computeIfAbsent(body, ChamberGrowthPlan::new);
 			plan.pose(growth);
 			body.render(pose, buffer, light, plan);

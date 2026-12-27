@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -47,9 +48,12 @@ final class GaugeCraftTreeView {
 	private static final float BLOCK_SCALE = 16 * UNIT;
 	private static final int PADDING = 8;
 	private static final int GREEN = 0xFF9EFF7F;
+	private static final int LABEL = 0xF8F8EC;
+	private static final int HINT = 0xEBD2B2;
 	private final Font font;
 	private GaugeCraftTree snapshot;
 	private GaugeCraftTree tree;
+	private GaugeCraftTree.Node activeStep;
 	private GaugeCraftTreeCompaction compaction;
 	private GaugeCraftTreeExpansion expansion;
 	private boolean fullView;
@@ -88,7 +92,7 @@ final class GaugeCraftTreeView {
 		int w = Math.min(Math.min(460, width - 20), Math.max(300, graphWidth * 2 + 24));
 		int h = Math.min(Math.min(310, height - 20), Math.max(190, graphHeight * 2 + 102));
 		bounds = new Rect2i((width - w) / 2, (height - h) / 2, w, h);
-		viewport = new Rect2i(bounds.getX() + 12, bounds.getY() + 57, w - 24, h - 102);
+		viewport = new Rect2i(bounds.getX() + 12, bounds.getY() + 54, w - 24, h - 102);
 		fit();
 	}
 
@@ -111,6 +115,7 @@ final class GaugeCraftTreeView {
 	void reset() {
 		snapshot = null;
 		tree = null;
+		activeStep = null;
 		compaction = null;
 		expansion = null;
 		fullView = false;
@@ -142,6 +147,10 @@ final class GaugeCraftTreeView {
 					break;
 				}
 		snapshot = next;
+		// Use the actual production step. Expanded branches can share a batch,
+		// and the compact view may combine its output with existing stock.
+		activeStep = next.nodes().stream().filter(node -> node.state() == GaugeCraftTree.State.CRAFTING)
+			.findFirst().orElse(null);
 		if (layoutChanged) {
 			compaction = GaugeCraftTreeCompaction.create(snapshot);
 			expansion = GaugeCraftTreeExpansion.create(snapshot);
@@ -341,20 +350,10 @@ final class GaugeCraftTreeView {
 
 	void render(GuiGraphics graphics, int mouseX, int mouseY, ItemStack output, int requested) {
 		int x = bounds.getX(), y = bounds.getY(), w = bounds.getWidth(), h = bounds.getHeight();
-		renderBackground(graphics, x, y, w, h);
-		graphics.drawCenteredString(font, Component.translatable(fullView
-			? "create_biotech.gauge_craft.tree.full_title" : "create_biotech.gauge_craft.tree.title"),
-			x + w / 2, y + 4, 0x4D3E30);
-		graphics.renderItem(output, x + 13, y + 22);
-		graphics.drawString(font, font.plainSubstrByWidth(output.getHoverName().getString() + " ×" + requested, w - 58),
-			x + 35, y + 20, 0xF4E4CB, false);
-		Component status = Component.translatable(tree == null ? "create_biotech.gauge_craft.tree.loading"
-			: "create_biotech.gauge_craft.status." + tree.status());
-		graphics.drawString(font, font.plainSubstrByWidth(status.getString(), w - 58), x + 35, y + 32,
-			tree != null && "complete".equals(tree.status()) ? GREEN : 0xD6C2A8, false);
-		graphics.drawString(font, Component.translatable("create_biotech.gauge_craft.tree.inputs"), x + 13, y + 46, 0xD6C2A8, false);
-		Component outputs = Component.translatable("create_biotech.gauge_craft.tree.output");
-		graphics.drawString(font, outputs, x + w - 13 - font.width(outputs), y + 46, 0xD6C2A8, false);
+		StockKeeperCraftGui.frame(graphics, x, y, w, h, Component.translatable(fullView
+			? "create_biotech.gauge_craft.tree.full_title" : "create_biotech.gauge_craft.tree.title"));
+		renderHeader(graphics, output, requested);
+		renderBoard(graphics);
 		graphics.enableScissor(viewport.getX(), viewport.getY(), viewport.getX() + viewport.getWidth(),
 			viewport.getY() + viewport.getHeight());
 		int hovered = -1;
@@ -383,25 +382,77 @@ final class GaugeCraftTreeView {
 		} else {
 			graphics.drawCenteredString(font, Component.translatable(tree == null
 				? "create_biotech.gauge_craft.tree.loading" : "create_biotech.gauge_craft.status.unavailable"),
-				x + w / 2, y + h / 2, 0xF4E4CB);
+				x + w / 2, viewport.getY() + viewport.getHeight() / 2 - 4, LABEL);
 		}
 		graphics.disableScissor();
-		arrow(graphics, x + 14, y + h - 41, true);
-		graphics.drawString(font, Component.translatable("create_biotech.gauge_craft.tree.crafting"), x + 33, y + h - 42, 0xF4E4CB, false);
-		int lampX = x + 43 + font.width(Component.translatable("create_biotech.gauge_craft.tree.crafting"));
-		bulb(graphics, lampX, y + h - 41, GaugeCraftTree.State.COMPLETE);
-		graphics.drawString(font, Component.translatable("create_biotech.gauge_craft.tree.complete"), lampX + 11, y + h - 42, 0xF4E4CB, false);
+		renderLegend(graphics, x + 12, y + h - 43, x + w - 12);
 		if (hovered >= 0) {
 			GaugeCraftTree.Node node = tree.nodes().get(hovered);
 			List<Component> tooltip = new ArrayList<>();
 			tooltip.add(node.stack().getHoverName());
+			tooltip.add(Component.translatable("create_biotech.gauge_craft.tree.state."
+				+ node.state().name().toLowerCase(Locale.ROOT)));
 			if (nodeHasOutputs[hovered])
 				tooltip.add(Component.translatable("create_biotech.gauge_craft.tree.sent", node.sent(), node.count()));
 			if (nodeHasInputs[hovered])
 				tooltip.add(Component.translatable("create_biotech.gauge_craft.tree.crafted", node.completed(),
 					fullView ? node.count() : compaction.productionCount(hovered)));
 			graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
+		} else if (mouseX >= x + 12 && mouseX < x + w - 12 && mouseY >= y + 19 && mouseY < y + 40) {
+			List<Component> tooltip = new ArrayList<>();
+			tooltip.add(output.getHoverName().copy().append(" ×" + requested));
+			tooltip.add(status());
+			if (activeStep != null) {
+				tooltip.add(Component.translatable("create_biotech.gauge_craft.current_step", activeStep.stack().getHoverName()));
+				tooltip.add(Component.translatable("create_biotech.gauge_craft.tree.crafted", activeStep.completed(), activeStep.count()));
+			}
+			graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
 		}
+	}
+
+	private Component status() {
+		return Component.translatable(tree == null ? "create_biotech.gauge_craft.tree.loading"
+			: "create_biotech.gauge_craft.status." + tree.status());
+	}
+
+	private void renderHeader(GuiGraphics graphics, ItemStack output, int requested) {
+		int left = bounds.getX() + 12, right = bounds.getX() + bounds.getWidth() - 12, top = bounds.getY() + 20;
+		StockKeeperCraftGui.slot(graphics, left, top, output);
+		int available = right - left - 22;
+		if (activeStep != null && available >= 172) {
+			String step = Component.translatable("create_biotech.gauge_craft.current_step",
+				activeStep.stack().getHoverName()).getString();
+			String amount = activeStep.completed() + "/" + activeStep.count();
+			int width = Mth.clamp(font.width(step), 86, available / 2);
+			int start = right - width;
+			graphics.drawString(font, font.plainSubstrByWidth(step, width), start, top, 0xFFDC87);
+			graphics.drawString(font, amount, start, top + 11, LABEL);
+			int barX = start + font.width(amount) + 4;
+			if (barX < right)
+				StockKeeperCraftGui.progress(graphics, barX, top + 12, right - barX, activeStep.completed(), activeStep.count());
+			available -= width + 8;
+		}
+		String suffix = " ×" + requested;
+		String name = font.plainSubstrByWidth(output.getHoverName().getString(), available - font.width(suffix));
+		graphics.drawString(font, name + suffix, left + 22, top, LABEL);
+		graphics.drawString(font, font.plainSubstrByWidth(status().getString(), available), left + 22, top + 11,
+			tree != null && "complete".equals(tree.status()) ? GREEN : HINT);
+		graphics.drawString(font, Component.translatable("create_biotech.gauge_craft.tree.inputs"), left, top + 22, HINT);
+		Component outputs = Component.translatable("create_biotech.gauge_craft.tree.output");
+		graphics.drawString(font, outputs, right - font.width(outputs), top + 22, HINT);
+	}
+
+	private void renderLegend(GuiGraphics graphics, int left, int y, int right) {
+		Component crafting = Component.translatable("create_biotech.gauge_craft.tree.crafting");
+		Component complete = Component.translatable("create_biotech.gauge_craft.tree.complete");
+		Component controls = Component.translatable("create_biotech.gauge_craft.tree.controls");
+		arrow(graphics, left, y, true);
+		graphics.drawString(font, crafting, left + 19, y, LABEL);
+		int lampX = left + 29 + font.width(crafting);
+		bulb(graphics, lampX, y, GaugeCraftTree.State.COMPLETE);
+		graphics.drawString(font, complete, lampX + 11, y, LABEL);
+		if (lampX + 19 + font.width(complete) <= right - font.width(controls))
+			graphics.drawString(font, controls, right - font.width(controls), y, HINT);
 	}
 
 	private boolean visible(int x, int y, int width, int height) {
@@ -528,18 +579,16 @@ final class GaugeCraftTreeView {
 		graphics.setColor(1, 1, 1, 1);
 	}
 
-	private static void renderBackground(GuiGraphics graphics, int x, int y, int width, int height) {
-		ResourceLocation texture = AllGuiTextures.STOCK_KEEPER_REQUEST_BODY.location;
-		for (int row = 14; row < height - 8; row += 20) {
-			int h = Math.min(20, height - 8 - row);
-			graphics.blit(texture, x, y + row, 8, h, 25, 48, 12, h, 256, 256);
-			graphics.blit(texture, x + 8, y + row, width - 16, h, 37, 48, 182, h, 256, 256);
-			graphics.blit(texture, x + width - 8, y + row, 8, h, 219, 48, 12, h, 256, 256);
-		}
-		graphics.blit(texture, x, y, 10, 16, 25, 0, 10, 16, 256, 256);
-		graphics.blit(texture, x + 10, y, width - 20, 16, 35, 0, 184, 16, 256, 256);
-		graphics.blit(texture, x + width - 10, y, 10, 16, 219, 0, 15, 16, 256, 256);
-		graphics.blit(texture, x, y + height - 8, width, 8, 25, 150, 206, 8, 256, 256);
+	private void renderBoard(GuiGraphics graphics) {
+		int x = viewport.getX(), y = viewport.getY(), w = viewport.getWidth(), h = viewport.getHeight();
+		// Keep the schedule editor's checkerboard at its native one-pixel pitch
+		// regardless of the tree dimensions, pan and zoom.
+		graphics.renderOutline(x - 2, y - 2, w + 4, h + 4, 0xFF000000);
+		graphics.renderOutline(x - 1, y - 1, w + 2, h + 2, 0xFFB8B8B8);
+		for (int dy = 0; dy < h; dy += 172)
+			for (int dx = 0; dx < w; dx += 220)
+				graphics.blit(AllGuiTextures.SCHEDULE.location, x + dx, y + dy, 16, 16,
+					Math.min(220, w - dx), Math.min(172, h - dy));
 	}
 
 	boolean mouseClicked(double x, double y, int button) {

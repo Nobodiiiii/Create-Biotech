@@ -2,7 +2,7 @@
   "category": "create_biotech:operators",
   "library": "create_biotech:math",
   "order": 130,
-  "section": "math",
+  "section": "angles",
   "name": {
     "translate": "create_biotech.biocomputing.scratch.palette.sin"
   },

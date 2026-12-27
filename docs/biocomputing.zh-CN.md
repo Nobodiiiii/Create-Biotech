@@ -1,6 +1,6 @@
 # 能工智人积木与扩展
 
-适用于 Minecraft 1.21.1。能工智人从服务端数据包读取积木、菜单类别和职业库。编辑器和解释器共用同一套定义，内置 [108 个积木定义](../src/main/resources/data/create_biotech/biocomputing/blocks)。
+适用于 Minecraft 1.21.1。能工智人从服务端数据包读取积木、菜单类别和职业库。编辑器和解释器共用同一套定义，内置 [119 个积木定义](../src/main/resources/data/create_biotech/biocomputing/blocks)。
 
 ## 快速上手
 
@@ -89,6 +89,47 @@ minimumOutputTicks = 20
 ### 创造机与蓝图
 
 机械动力打印蓝图时会保留创造能工智人的已保存程序，前提是程序未包含已采样的仓储链接站。打印不会恢复运行状态、合并开关、已有频道绑定或输入输出缓存。放置后再启动程序。可直接试用[单机导航蓝图](../examples/biocomputing/flight-control/compass-mini.zh-CN.md)。
+
+### 自定义函数
+
+在「流程」中找到紫色的「定义函数」「函数参数」「返回值」「调用函数」。四块都属于核心库。要把一段计算嵌进其他积木的输入槽，用函数。要等待、循环、控制红石或显示内容，用过程。
+
+以 `平面距离(x, z)` 为例，可以直接复制[两个函数的积木 JSON](../examples/biocomputing/math-functions.json)，在画布空白处按 Ctrl+V。示例只添加「平面距离」和「仰角」两个定义，需要数学库。也可以自己搭建。
+
+1. 拖出「定义函数」，在第一个槽里填 `平面距离`。在括号里填 `x`，点右侧「＋」再填 `z`。「−」移除最后一个参数。每个函数可有 0～16 个参数，函数名在程序内唯一，参数名在本函数内唯一。
+2. 在函数体里放入「返回」，把平方根积木放进返回槽。用加法和乘法拼出 `x * x + z * z`。把「参数」积木放进乘法输入槽后，从下拉菜单选 `x` 或 `z`。
+3. 在「当程序启动时」下面放「追加显示」，把「调用函数」放进显示槽。选择 `平面距离`，填入 3 和 4，运行后显示 5。
+4. 调用结果也能参与下一次计算。示例中的 `仰角(3, 5, -4)` 会调用 `平面距离(3, -4)`，最后返回 45°。
+
+```js
+function 平面距离(x, z) {
+    return sqrt(x * x + z * z)
+}
+
+function 仰角(dx, dy, dz) {
+    return atan2(dy, 平面距离(dx, dz))
+}
+```
+
+函数名和参数名改动时，对应的引用会跟着改名。调用按位置传参，实参从左到右各求值一次。切换到参数较少的函数时，已填的多余输入会保留，点调用积木的「−」可逐个移除。参数数量不符时，终端会提示并定位到调用处。
+
+函数在当前刻内同步求值。函数体支持「如果」「如果／否则」、定义变量、赋值、增加、切换真假和「返回」。遇到第一个「返回」就结束本次调用，可返回数字、文本、布尔值、物品、列表或映射。每条实际执行路径都要返回值。函数里读取参数要用「参数」积木。变量写入仅在本次调用内有效，读取时优先取本地值，否则取全局值。
+
+函数可以嵌套或递归调用，最多同时进入 16 层函数，连续嵌套的返回值积木最多求值 64 层。所有调用共用本刻的求值和执行时间配额。函数内执行等待、循环、调用过程或输出等指令时会报错。
+
+### 数学与角度
+
+「运算」中的数学库可由盔甲匠、武器匠、工具匠或制图师解锁。点击积木上的下拉菜单切换函数。下表用函数名表示运算，括号内为输入槽顺序。
+
+| 积木 | 用法 |
+| --- | --- |
+| 常数 | 在 π 和 e 之间切换 |
+| `asin(x)`、`acos(x)`、`atan(x)` | 与正三角函数一样使用度数。`asin` 和 `acos` 的输入要在 [−1, 1] 内 |
+| `atan2(y, x)` | 先 Y 后 X，从正 X 轴向正 Y 轴为正，范围为 (−180°, 180°]。`atan2(0, 0)` 约定返回 0° |
+| `to_radians(x)`、`to_degrees(x)` | 度转弧度、弧度转度。180° 对应 π 弧度 |
+| `ln(x)`、`log10(x)`、`log2(x)`、`exp(x)` | 分别求自然对数、常用对数、以 2 为底的对数和 e 的 x 次方 |
+| `log(base, value)` | 先填底数，再填真数。真数和底数都必须大于 0，底数不能为 1。`log(0.5, 4)` 得 −2 |
+| `lerp(from, to, t)`、`lerp_angle(from, to, t)` | 线性插值和最短方向角度插值。比例可超出 0～1。正好相差半圈时向负方向转。角度插值保留连续值，`lerp_angle(350, 10, 0.5)` 得 360°，对 360 取余后得 0° |
 
 ### 扩展包
 
@@ -204,7 +245,9 @@ minimumOutputTicks = 20
 
 | 类型 | 操作 |
 | --- | --- |
-| 算术 | `add`、`subtract`、`multiply`、`divide`、`mod`、`round`、`floor`、`ceil`、`abs`、`min`、`max`、`clamp`、`map_range`、`power`、`sqrt`、`sin`、`cos`、`tan` |
+| 算术 | `add`、`subtract`、`multiply`、`divide`、`mod`、`round`、`floor`、`ceil`、`abs`、`min`、`max`、`clamp`、`map_range`、`lerp` |
+| 常数、幂与对数 | `pi`、`e`（两者都用 `"args": []`）、`power`、`sqrt`、`exp`、`ln`、`log10`、`log2`、`log` |
+| 三角函数与角度 | `sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`、`to_radians`、`to_degrees`、`lerp_angle` |
 | 逻辑 | `equals`、`not_equals`、`less`、`less_equal`、`greater`、`greater_equal`、`and`、`or`、`not`、`xor` |
 | 文本与转换 | `join`、`format_number`、`progress_bar`、`length`、`text_equals`、`contains`、`substring`、`replace_text`、`parse_number`、`to_number`、`to_text`、`to_boolean` |
 

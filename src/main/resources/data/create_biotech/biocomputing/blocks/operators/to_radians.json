@@ -1,0 +1,37 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:math",
+  "order": 160,
+  "section": "angles",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.to_radians"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.to_radians"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:to_radians",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number"
+    }
+  ],
+  "modes": [
+    {
+      "id": "to_radians",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.to_radians"
+      },
+      "operation": "create_biotech:to_radians"
+    },
+    {
+      "id": "to_degrees",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.to_degrees"
+      },
+      "operation": "create_biotech:to_degrees"
+    }
+  ]
+}

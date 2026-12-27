@@ -6,17 +6,22 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.nobodiiiii.createbiotech.network.CBPackets;
+import com.nobodiiiii.createbiotech.content.endermanstockkeeper.StockKeeperCraftGui.CraftButton;
 import com.simibubi.create.content.logistics.BigItemStack;
+import com.simibubi.create.content.logistics.box.PackageStyles;
 import com.simibubi.create.content.logistics.stockTicker.StockKeeperRequestScreen;
+import com.simibubi.create.foundation.gui.AllGuiTextures;
+import com.simibubi.create.foundation.gui.AllIcons;
 
 import net.createmod.catnip.data.Pair;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
@@ -26,7 +31,19 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 	private List<List<BigItemStack>> mergedSnapshot;
 	private ItemStack selected = ItemStack.EMPTY;
 	private Phase phase = Phase.NONE;
+	private static final int PANEL_WIDTH = 252;
+	private static final int PANEL_HEIGHT = 220;
+	private static final int PREVIEW_TOP = 73;
+	private static final int VISIBLE_LINES = 6;
+	private static final int JOBS_TOP = 50;
+	private static final int JOB_HEIGHT = 32;
+	private static final int VISIBLE_JOBS = 4;
+	private static final int TREE_BUTTON_X = 179;
+	private final ItemStack parcel = PackageStyles.getDefaultBox();
+	private final List<AbstractWidget> overlayWidgets = new ArrayList<>();
 	private EditBox quantityBox;
+	private Button decreaseButton;
+	private Button increaseButton;
 	private Button nextButton;
 	private Button confirmButton;
 	private Button cancelJobButton;
@@ -38,14 +55,13 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 	private int inspectedCount;
 	private int treeRefreshTicks;
 	private Button fitTreeButton;
-	private Button compactTreeButton;
-	private Button fullTreeButton;
+	private CraftButton compactTreeButton;
+	private CraftButton fullTreeButton;
 	private List<GaugeCraftJobs.Summary> jobs = List.of();
 	private UUID selectedJob;
 	private int jobsScroll;
 	private int jobsRefreshTicks;
 	private boolean jobsLoaded;
-	private static final int VISIBLE_JOBS = 4;
 	private List<GaugeCraftPlan.Line> preview = List.of();
 	private UUID previewToken = new UUID(0, 0);
 	private String previewStatus = "";
@@ -58,66 +74,97 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		super(menu, inventory, title);
 	}
 
+	private static MutableComponent label(String key, Object... args) {
+		return Component.translatable("create_biotech.gauge_craft." + key, args);
+	}
+
+	private int panelX() {
+		return (width - PANEL_WIDTH) / 2;
+	}
+
+	private int panelY() {
+		return (height - PANEL_HEIGHT) / 2;
+	}
+
+	// Register for focus and narration, but draw only once, above the dimmed parent screen.
+	private <T extends AbstractWidget> T overlay(T widget) {
+		overlayWidgets.add(widget);
+		return addWidget(widget);
+	}
+
 	@Override
 	protected void init() {
 		String previous = quantityBox == null ? "1" : quantityBox.getValue();
 		super.init();
-		int left = (width - 252) / 2;
-		int top = (height - 220) / 2;
+		int left = panelX(), top = panelY();
 		if (jobTree == null)
 			jobTree = new GaugeCraftTreeView(font);
 		jobTree.resize(width, height);
-		jobTreeButtons.clear();
-		for (int row = 0; row < VISIBLE_JOBS; row++) {
-			final int visibleRow = row;
-			jobTreeButtons.add(addRenderableWidget(Button.builder(
-				Component.translatable("create_biotech.gauge_craft.tree.button"), button -> openJobTree(visibleRow))
-				.bounds(left + 192, top + 51 + row * 30, 42, 18)
-				.tooltip(Tooltip.create(Component.translatable("create_biotech.gauge_craft.view_tree"))).build()));
-		}
-		Rect2i treeBounds = jobTree.bounds();
-		compactTreeButton = addRenderableWidget(Button.builder(
-			Component.translatable("create_biotech.gauge_craft.tree.compact_view"), button -> {
-				jobTree.setFullView(false);
-				updateOverlayWidgets();
-			}).bounds(treeBounds.getX() + 13, treeBounds.getY() + treeBounds.getHeight() - 29, 75, 20)
-			.tooltip(Tooltip.create(Component.translatable("create_biotech.gauge_craft.tree.compact_hint"))).build());
-		fullTreeButton = addRenderableWidget(Button.builder(
-			Component.translatable("create_biotech.gauge_craft.tree.full_view"), button -> {
-				jobTree.setFullView(true);
-				updateOverlayWidgets();
-			}).bounds(treeBounds.getX() + 92, treeBounds.getY() + treeBounds.getHeight() - 29, 75, 20).build());
-		fitTreeButton = addRenderableWidget(Button.builder(
-			Component.translatable("create_biotech.gauge_craft.tree.fit"), button -> jobTree.fit())
-			.bounds(treeBounds.getX() + treeBounds.getWidth() - 134, treeBounds.getY() + treeBounds.getHeight() - 29,
-				45, 20).tooltip(Tooltip.create(Component.translatable("create_biotech.gauge_craft.tree.controls"))).build());
-		jobsButton = addRenderableWidget(Button.builder(
-			Component.translatable("create_biotech.gauge_craft.jobs"), button -> openJobs())
-			.bounds(Math.min(width - 48, getGuiLeft() + imageWidth + 4), getGuiTop() + 38, 44, 20).build());
-		quantityBox = new EditBox(font, left + 82, top + 47, 88, 18,
-			Component.translatable("create_biotech.gauge_craft.quantity"));
+		overlayWidgets.clear();
+		jobsButton = addRenderableWidget(new CraftButton(Math.min(width - 48, getGuiLeft() + imageWidth + 4),
+			getGuiTop() + 38, 44, label("jobs"), AllIcons.I_VIEW_SCHEDULE, this::openJobs));
+
+		quantityBox = overlay(new EditBox(font, left + 126, top + 79, 74, 10, label("quantity")));
+		quantityBox.setBordered(false);
 		quantityBox.setMaxLength(5);
 		quantityBox.setFilter(value -> value.matches("[0-9]*"));
 		quantityBox.setValue(previous);
-		addRenderableWidget(quantityBox);
-		nextButton = addRenderableWidget(Button.builder(
-			Component.translatable("create_biotech.gauge_craft.view_tree"), button -> requestPreview())
-			.bounds(left + 17, top + 181, 100, 20).build());
-		confirmButton = addRenderableWidget(Button.builder(
-			Component.translatable("create_biotech.gauge_craft.order"), button -> confirmOrder())
-			.bounds(left + 17, top + 181, 100, 20).build());
-		cancelJobButton = addRenderableWidget(Button.builder(
-			Component.translatable("create_biotech.gauge_craft.cancel_job"), button -> {
-				if (selectedJob != null) {
-					CBPackets.sendToServer(new GaugeCraftCancelPacket(getMenu().containerId, selectedJob));
-					selectedJob = null;
-					updateOverlayWidgets();
-				}
-			}).bounds(left + 17, top + 181, 100, 20).build());
-		backButton = addRenderableWidget(Button.builder(
-			Component.translatable("gui.cancel"), button -> backFromOverlay())
-			.bounds(left + 135, top + 181, 100, 20).build());
+		quantityBox.setTextColor(0xF8F8EC);
+		decreaseButton = overlay(new CraftButton(left + 100, top + 74, 18, label("decrease"), null, () -> adjustQuantity(-1)));
+		increaseButton = overlay(new CraftButton(left + 208, top + 74, 18, label("increase"), AllIcons.I_ADD, () -> adjustQuantity(1)));
+		quantityBox.setResponder(value -> {
+			if ("input".equals(previewStatus))
+				previewStatus = "";
+			updateQuantityButtons();
+		});
+		int footerY = top + PANEL_HEIGHT - 25;
+		nextButton = overlay(new CraftButton(left + 134, footerY, 103, label("preview"), AllIcons.I_CONFIG_NEXT, this::requestPreview));
+		confirmButton = overlay(new CraftButton(left + 134, footerY, 103, label("order"), AllIcons.I_CONFIRM, this::confirmOrder));
+
+		jobTreeButtons.clear();
+		for (int row = 0; row < VISIBLE_JOBS; row++) {
+			final int visibleRow = row;
+			jobTreeButtons.add(overlay(new CraftButton(left + TREE_BUTTON_X, top + JOBS_TOP + row * JOB_HEIGHT + 7,
+				45, label("tree.button"), AllIcons.I_TUNNEL_SPLIT, () -> openJobTree(visibleRow))));
+		}
+		cancelJobButton = overlay(new CraftButton(left + 119, footerY, 118, label("cancel_job"), AllIcons.I_MTD_CLOSE, this::cancelSelectedJob));
+		compactTreeButton = overlay(new CraftButton(0, 0, 75, label("tree.compact_view"), null, () -> setTreeMode(false)));
+		fullTreeButton = overlay(new CraftButton(0, 0, 75, label("tree.full_view"), null, () -> setTreeMode(true)));
+		fitTreeButton = overlay(new CraftButton(0, 0, 48, label("tree.fit"), AllIcons.I_TARGET, jobTree::fit));
+		backButton = overlay(new CraftButton(left + 15, footerY, 68, Component.translatable("gui.cancel"),
+			AllIcons.I_CONFIG_BACK, this::backFromOverlay));
 		updateOverlayWidgets();
+		if (phase == Phase.SELECT)
+			setFocused(quantityBox);
+	}
+
+	private void setTreeMode(boolean full) {
+		jobTree.setFullView(full);
+		updateOverlayWidgets();
+	}
+
+	private void cancelSelectedJob() {
+		if (selectedJob == null)
+			return;
+		CBPackets.sendToServer(new GaugeCraftCancelPacket(getMenu().containerId, selectedJob));
+		selectedJob = null;
+		updateOverlayWidgets();
+	}
+
+	private int quantity() {
+		String value = quantityBox.getValue();
+		return value.isEmpty() ? 0 : Integer.parseInt(value);
+	}
+
+	private void adjustQuantity(int change) {
+		quantityBox.setValue(Integer.toString(Mth.clamp(quantity() + change, 1, GaugeCraftPlan.MAX_REQUEST)));
+		setFocused(quantityBox);
+	}
+
+	private void updateQuantityButtons() {
+		int value = quantity();
+		decreaseButton.active = value > 1;
+		increaseButton.active = value < GaugeCraftPlan.MAX_REQUEST;
 	}
 
 	private void openJobTree(int visibleRow) {
@@ -168,7 +215,8 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		selectedJob = null;
 		jobsScroll = 0;
 		jobsLoaded = false;
-		quantityBox.setFocused(false);
+		searchBox.setFocused(false);
+		addressBox.setFocused(false);
 		setFocused(null);
 		updateOverlayWidgets();
 		refreshJobs();
@@ -204,23 +252,20 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		previewStatus = "";
 		treeScroll = 0;
 		quantityBox.setValue("1");
-		quantityBox.setFocused(true);
+		searchBox.setFocused(false);
+		addressBox.setFocused(false);
 		setFocused(quantityBox);
 		updateOverlayWidgets();
 	}
 
 	private void requestPreview() {
-		int quantity;
-		try {
-			quantity = Integer.parseInt(quantityBox.getValue());
-		} catch (NumberFormatException exception) {
-			quantity = 0;
-		}
+		int quantity = quantity();
 		if (quantity <= 0 || quantity > GaugeCraftPlan.MAX_REQUEST) {
 			previewStatus = "input";
 			return;
 		}
 		phase = Phase.WAITING;
+		setFocused(null);
 		previewStatus = "";
 		updateOverlayWidgets();
 		CBPackets.sendToServer(new GaugeCraftRequestPacket(false, new UUID(0, 0), selected,
@@ -271,10 +316,13 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		compactTreeButton.active = jobTree.fullView();
 		fullTreeButton.visible = phase == Phase.TREE;
 		fullTreeButton.active = !jobTree.fullView() && jobTree.canExpand();
-		fullTreeButton.setTooltip(Tooltip.create(fullTreeTooltip()));
+		compactTreeButton.selected = !jobTree.fullView();
+		fullTreeButton.selected = jobTree.fullView();
 		for (int row = 0; row < jobTreeButtons.size(); row++)
 			jobTreeButtons.get(row).visible = phase == Phase.JOBS && jobsScroll + row < jobs.size();
 		quantityBox.visible = phase == Phase.SELECT;
+		increaseButton.visible = decreaseButton.visible = quantityBox.visible;
+		updateQuantityButtons();
 		nextButton.visible = phase == Phase.SELECT;
 		confirmButton.visible = phase == Phase.PREVIEW;
 		confirmButton.active = canConfirmPreview();
@@ -282,19 +330,18 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		cancelJobButton.active = jobs.stream().anyMatch(job -> job.id().equals(selectedJob) && job.canCancel());
 		backButton.visible = phase != Phase.NONE;
 		backButton.setMessage(Component.translatable(phase == Phase.JOBS || phase == Phase.TREE ? "gui.back" : "gui.cancel"));
-		Rect2i treeBounds = jobTree.bounds();
-		int treeModeWidth = Math.min(84, (treeBounds.getWidth() - 150) / 2);
-		compactTreeButton.setX(treeBounds.getX() + 13);
-		compactTreeButton.setY(treeBounds.getY() + treeBounds.getHeight() - 29);
-		compactTreeButton.setWidth(treeModeWidth);
-		fullTreeButton.setX(treeBounds.getX() + 17 + treeModeWidth);
-		fullTreeButton.setY(treeBounds.getY() + treeBounds.getHeight() - 29);
-		fullTreeButton.setWidth(treeModeWidth);
-		fitTreeButton.setX(treeBounds.getX() + treeBounds.getWidth() - 124);
-		fitTreeButton.setY(treeBounds.getY() + treeBounds.getHeight() - 29);
-		backButton.setX(phase == Phase.TREE ? treeBounds.getX() + treeBounds.getWidth() - 73 : (width - 252) / 2 + 135);
-		backButton.setY(phase == Phase.TREE ? treeBounds.getY() + treeBounds.getHeight() - 29 : (height - 220) / 2 + 181);
-		backButton.setWidth(phase == Phase.TREE ? 60 : 100);
+		if (phase == Phase.TREE) {
+			Rect2i bounds = jobTree.bounds();
+			int x = bounds.getX() + 15, y = bounds.getY() + bounds.getHeight() - 25;
+			int right = bounds.getX() + bounds.getWidth() - 15;
+			int modeWidth = Math.min(84, (right - x - 126) / 2);
+			compactTreeButton.setRectangle(modeWidth, 18, x, y);
+			fullTreeButton.setRectangle(modeWidth, 18, x + modeWidth + 3, y);
+			fitTreeButton.setPosition(right - 111, y);
+			backButton.setRectangle(60, 18, right - 60, y);
+		} else {
+			backButton.setRectangle(68, 18, panelX() + 15, panelY() + PANEL_HEIGHT - 25);
+		}
 	}
 
 	private Component fullTreeTooltip() {
@@ -304,128 +351,207 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-		super.render(graphics, phase == Phase.NONE ? mouseX : -1, phase == Phase.NONE ? mouseY : -1, partialTick);
-		if (phase == Phase.NONE)
+		boolean modal = phase != Phase.NONE;
+		super.render(graphics, modal ? -1 : mouseX, modal ? -1 : mouseY, partialTick);
+		if (!modal)
 			return;
-		if (phase == Phase.TREE) {
-			graphics.pose().pushPose();
-			graphics.pose().translate(0, 0, 400);
-			graphics.fill(0, 0, width, height, 0xA0000000);
-			jobTree.render(graphics, mouseX, mouseY, selected, inspectedCount);
-			compactTreeButton.render(graphics, mouseX, mouseY, partialTick);
-			fullTreeButton.render(graphics, mouseX, mouseY, partialTick);
-			fitTreeButton.render(graphics, mouseX, mouseY, partialTick);
-			backButton.render(graphics, mouseX, mouseY, partialTick);
-			if (compactTreeButton.isMouseOver(mouseX, mouseY))
-				graphics.renderTooltip(font, font.split(Component.translatable("create_biotech.gauge_craft.tree.compact_hint"), 240),
-					mouseX, mouseY);
-			else if (fullTreeButton.isMouseOver(mouseX, mouseY))
-				graphics.renderTooltip(font, font.split(fullTreeTooltip(), 240), mouseX, mouseY);
-			else if (fitTreeButton.isMouseOver(mouseX, mouseY))
-				graphics.renderTooltip(font, Component.translatable("create_biotech.gauge_craft.tree.controls"), mouseX, mouseY);
-			graphics.pose().popPose();
-			return;
-		}
-		int left = (width - 252) / 2;
-		int top = (height - 220) / 2;
+		graphics.pose().pushPose();
+		// Create renders the address suggestions at z=500.
+		graphics.pose().translate(0, 0, 520);
 		graphics.fill(0, 0, width, height, 0xA0000000);
-		graphics.fill(left, top, left + 252, top + 220, 0xFF1B1A25);
-		graphics.fill(left + 2, top + 2, left + 250, top + 218, 0xFF323041);
-		graphics.drawString(font, Component.translatable(phase == Phase.JOBS
-			? "create_biotech.gauge_craft.jobs_title" : "create_biotech.gauge_craft.title"),
-			left + 15, top + 13, 0xFFFFFF, false);
-		if (phase != Phase.JOBS) {
-			graphics.renderItem(selected, left + 16, top + 32);
-			graphics.drawString(font, font.plainSubstrByWidth(selected.getHoverName().getString(), 192),
-				left + 39, top + 35, 0xFFFFFF, false);
-		}
-		if (phase == Phase.JOBS) {
-			renderJobs(graphics, left, top);
-		} else if (phase == Phase.SELECT) {
-			graphics.drawString(font, Component.translatable("create_biotech.gauge_craft.quantity"),
-				left + 16, top + 52, 0xDDDDDD, false);
-			graphics.drawString(font, Component.translatable("create_biotech.gauge_craft.address",
-				addressBox.getValue()), left + 16, top + 89, 0xBBBBBB, false);
-			graphics.drawString(font, Component.translatable("create_biotech.gauge_craft.address_hint"),
-				left + 16, top + 104, 0xBBBBBB, false);
-			if ("input".equals(previewStatus))
-				graphics.drawString(font, Component.translatable("create_biotech.gauge_craft.invalid"),
-					left + 16, top + 114, 0xFF7777, false);
-		} else if (phase == Phase.WAITING) {
-			graphics.drawString(font, Component.translatable("create_biotech.gauge_craft.planning"),
-				left + 16, top + 92, 0xFFFFFF, false);
+		int left = panelX(), top = panelY();
+		if (phase == Phase.TREE) {
+			jobTree.render(graphics, mouseX, mouseY, selected, inspectedCount);
 		} else {
-			boolean knownStatus = canConfirmPreview() || previewStatus.equals("missing")
-				|| previewStatus.equals("busy") || previewStatus.equals("expired") || previewStatus.equals("unavailable");
-			graphics.drawString(font, Component.translatable("create_biotech.gauge_craft.status." +
-				(knownStatus ? previewStatus : "invalid")), left + 16, top + 70,
-				canConfirmPreview() ? 0x9FE99F : 0xFF9999, false);
-			if (!knownStatus)
-				graphics.drawString(font, font.plainSubstrByWidth(previewStatus, 220), left + 16,
-					top + 82, 0xFF9999, false);
-			int shown = Math.min(6, Math.max(0, preview.size() - treeScroll));
-			for (int i = 0; i < shown; i++) {
-				GaugeCraftPlan.Line line = preview.get(treeScroll + i);
-				int y = top + 96 + i * 13;
-				int indent = Math.min(line.depth(), 10) * 8;
-				String prefix = line.stocked() ? "✓ " : line.missing() ? "✕ " : "↳ ";
-				String label = prefix + line.stack().getHoverName().getString() + " ×" + line.count();
-				graphics.drawString(font, font.plainSubstrByWidth(label, 220 - indent),
-					left + 17 + indent, y, line.missing() ? 0xFF7777 : line.stocked() ? 0xA0D9A0 : 0xFFFFFF,
-					false);
+			Component title = label(switch (phase) {
+				case JOBS -> "jobs_title";
+				case PREVIEW -> "preview_title";
+				default -> "title";
+			});
+			StockKeeperCraftGui.frame(graphics, left, top, PANEL_WIDTH, PANEL_HEIGHT, title);
+			switch (phase) {
+				case JOBS -> renderJobs(graphics, left, top, mouseX, mouseY);
+				case PREVIEW -> renderPreview(graphics, left, top, mouseX, mouseY);
+				default -> renderOrder(graphics, left, top);
 			}
 		}
-		if (quantityBox.visible)
-			quantityBox.render(graphics, mouseX, mouseY, partialTick);
-		if (nextButton.visible)
-			nextButton.render(graphics, mouseX, mouseY, partialTick);
-		if (confirmButton.visible)
-			confirmButton.render(graphics, mouseX, mouseY, partialTick);
-		if (cancelJobButton.visible)
-			cancelJobButton.render(graphics, mouseX, mouseY, partialTick);
-		if (backButton.visible)
-			backButton.render(graphics, mouseX, mouseY, partialTick);
-		if (phase == Phase.JOBS) {
-			for (Button button : jobTreeButtons)
-				if (button.visible)
-					button.render(graphics, mouseX, mouseY, partialTick);
-			int row = jobRow(mouseX, mouseY);
-			if (row >= 0 && mouseX < left + 192) {
-				GaugeCraftJobs.Summary job = jobs.get(row);
-				graphics.renderComponentTooltip(font, List.of(job.output().getHoverName(),
-					jobDetail(job),
-					Component.translatable("create_biotech.gauge_craft.progress", job.completed(), job.total()),
-					Component.translatable(job.address().isBlank() ? "create_biotech.gauge_craft.address_hint"
-						: "create_biotech.gauge_craft.address", job.address())), mouseX, mouseY);
+		for (AbstractWidget widget : overlayWidgets)
+			if (widget.visible)
+				widget.render(graphics, mouseX, mouseY, partialTick);
+		renderOverlayTooltip(graphics, mouseX, mouseY);
+		graphics.pose().popPose();
+	}
+
+	private void renderOrder(GuiGraphics graphics, int x, int y) {
+		StockKeeperCraftGui.parcel(graphics, x + 26, y + 30, parcel);
+		StockKeeperCraftGui.slot(graphics, x + 100, y + 34, selected);
+		graphics.drawString(font, fit(selected.getHoverName(), 105), x + 122, y + 39, 0xF8F8EC);
+		graphics.drawString(font, label("quantity"), x + 100, y + 60, 0xF8F8EC);
+		StockKeeperCraftGui.quantity(graphics, x + 121, y + 74, 84);
+		if (phase == Phase.WAITING)
+			graphics.drawString(font, quantityBox.getValue(), x + 126, y + 79, 0xF8F8EC);
+
+		graphics.drawString(font, label("destination"), x + 26, y + 109, 0xF8F8EC);
+		renderAddress(graphics, x + 24, y + 118, 204);
+		graphics.drawString(font, fit(label("address_hint"), 202), x + 26, y + 147, 0xEBD2B2);
+		if ("input".equals(previewStatus))
+			graphics.drawCenteredString(font, label("invalid"), x + PANEL_WIDTH / 2, y + 168, 0xFFACA0);
+		else if (phase == Phase.WAITING)
+			graphics.drawCenteredString(font, label("planning"), x + PANEL_WIDTH / 2, y + 168, 0xFFDC87);
+	}
+
+	private void renderAddress(GuiGraphics graphics, int x, int y, int width) {
+		StockKeeperCraftGui.address(graphics, x, y, width);
+		String address = addressBox.getValue();
+		Component destination = address.isBlank() ? label("warehouse") : Component.literal(address);
+		graphics.drawString(font, fit(destination, width - 32), x + 26, y + 10,
+			address.isBlank() ? 0x967E6C : StockKeeperCraftGui.LABEL, false);
+	}
+
+	private Component previewMessage() {
+		return switch (previewStatus) {
+			case "ready", "refreshed", "missing", "busy", "expired", "unavailable" -> label("status." + previewStatus);
+			default -> label("status.invalid").append("  ").append(Component.literal(previewStatus));
+		};
+	}
+
+	private static Component sourceLabel(GaugeCraftPlan.Line line) {
+		return label(line.missing() ? "missing" : line.stocked() ? "stock" : "craft");
+	}
+
+	private void renderPreview(GuiGraphics graphics, int x, int y, int mouseX, int mouseY) {
+		StockKeeperCraftGui.slot(graphics, x + 24, y + 23, selected);
+		graphics.drawString(font, itemLabel(selected, quantity(), 86), x + 46, y + 28, 0xF8F8EC);
+		renderAddress(graphics, x + 135, y + 19, 94);
+		boolean ready = canConfirmPreview();
+		(ready ? AllGuiTextures.INDICATOR_GREEN : AllGuiTextures.INDICATOR_RED).render(graphics, x + 24, y + 47);
+		graphics.drawString(font, fit(previewMessage(), 184), x + 46, y + 46, ready ? 0xC9FFAB : 0xFFB4A6);
+
+		StockKeeperCraftGui.paper(graphics, x + 18, y + 57, 216, 129);
+		int ink = StockKeeperCraftGui.LABEL;
+		graphics.drawString(font, label("materials"), x + 28, y + 62, ink, false);
+		Component amount = label("quantity");
+		graphics.drawString(font, amount, x + 165 - font.width(amount), y + 62, ink, false);
+		graphics.drawString(font, label("source"), x + 179, y + 62, ink, false);
+		graphics.fill(x + 26, y + 71, x + 225, y + 72, 0xFFCEB99D);
+		int hovered = previewRow(mouseX, mouseY);
+		for (int i = 0; i < VISIBLE_LINES && treeScroll + i < preview.size(); i++) {
+			int index = treeScroll + i;
+			GaugeCraftPlan.Line line = preview.get(index);
+			int row = y + PREVIEW_TOP + i * 18;
+			if (line.missing() || index == hovered || i % 2 == 1)
+				graphics.fill(x + 25, row, x + 225, row + 18,
+					line.missing() ? 0x45EF5840 : index == hovered ? 0x29556DDD : 0x12714A40);
+			int itemX = x + 27 + Math.min(8, line.depth()) * 8;
+			if (line.depth() > 0) {
+				int branch = 0xFFB59370;
+				graphics.fill(itemX - 5, row - 9, itemX - 4, row + 10, branch);
+				graphics.fill(itemX - 5, row + 9, itemX, row + 10, branch);
 			}
-			for (Button button : jobTreeButtons)
-				if (button.visible && button.isMouseOver(mouseX, mouseY))
-					graphics.renderTooltip(font, Component.translatable("create_biotech.gauge_craft.view_tree"), mouseX, mouseY);
+			graphics.renderItem(line.stack(), itemX, row + 1);
+			int sourceColor = line.missing() ? StockKeeperCraftGui.RED
+				: line.stocked() ? StockKeeperCraftGui.GREEN : StockKeeperCraftGui.PURPLE;
+			String count = Integer.toString(line.count());
+			int amountX = x + 165 - font.width(count);
+			int color = line.missing() ? StockKeeperCraftGui.RED : StockKeeperCraftGui.INK;
+			graphics.drawString(font, fit(line.stack().getHoverName(), amountX - itemX - 22), itemX + 19, row + 5, color, false);
+			graphics.drawString(font, count, amountX, row + 5, color, false);
+			StockKeeperCraftGui.source(graphics, x + 174, row + 5, line);
+			graphics.drawString(font, sourceLabel(line), x + 185, row + 5, sourceColor, false);
+		}
+		StockKeeperCraftGui.scrollBar(graphics, x + 226, y + PREVIEW_TOP, VISIBLE_LINES * 18, treeScroll, VISIBLE_LINES, preview.size());
+		if (preview.isEmpty())
+			graphics.drawWordWrap(font, previewMessage(), x + 28, y + 86, 194, StockKeeperCraftGui.RED);
+	}
+
+	private void renderJobs(GuiGraphics graphics, int x, int y, int mouseX, int mouseY) {
+		graphics.drawString(font, label("jobs_count", jobs.size(), GaugeCraftJobs.MAX_ACTIVE_JOBS),
+			x + 24, y + 28, jobs.size() >= GaugeCraftJobs.MAX_ACTIVE_JOBS ? 0xFFB4A6 : 0xF8F8EC);
+		if (jobs.size() > VISIBLE_JOBS) {
+			String range = (jobsScroll + 1) + "–" + (jobsScroll + VISIBLE_JOBS) + " / " + jobs.size();
+			graphics.drawString(font, range, x + 228 - font.width(range), y + 28, 0xEBD2B2);
+		}
+		StockKeeperCraftGui.paper(graphics, x + 18, y + 43, 216, 141);
+		if (!jobsLoaded || jobs.isEmpty())
+			graphics.drawWordWrap(font, label(jobsLoaded ? "no_jobs" : "loading_jobs"), x + 30, y + 65, 190, StockKeeperCraftGui.LABEL);
+		int hovered = jobRow(mouseX, mouseY);
+		for (int i = 0; i < VISIBLE_JOBS && jobsScroll + i < jobs.size(); i++) {
+			int index = jobsScroll + i;
+			GaugeCraftJobs.Summary job = jobs.get(index);
+			int row = y + JOBS_TOP + i * JOB_HEIGHT;
+			boolean chosen = job.id().equals(selectedJob);
+			if (chosen || index == hovered)
+				graphics.fill(x + 25, row, x + 225, row + JOB_HEIGHT - 1, chosen ? 0x605D74D1 : 0x29556DDD);
+			if (chosen)
+				graphics.fill(x + 25, row, x + 27, row + JOB_HEIGHT - 1, 0xFF485C9E);
+			if (i != 0)
+				graphics.fill(x + 25, row - 1, x + 225, row, 0xFFDFCEB0);
+			StockKeeperCraftGui.slot(graphics, x + 29, row + 7, job.output());
+			String batches = job.completed() + "/" + job.total();
+			int countX = x + 174 - font.width(batches);
+			graphics.drawString(font, itemLabel(job.output(), job.count(), countX - x - 55),
+				x + 51, row + 5, StockKeeperCraftGui.INK, false);
+			graphics.drawString(font, batches, countX, row + 5, StockKeeperCraftGui.LABEL, false);
+			boolean paused = job.status().startsWith("paused_") || "stalled_output".equals(job.status());
+			graphics.drawString(font, fit(jobDetail(job), 82), x + 51, row + 18,
+				paused ? StockKeeperCraftGui.RED : StockKeeperCraftGui.LABEL, false);
+			StockKeeperCraftGui.progress(graphics, x + 135, row + 20, 39, job.completed(), job.total());
+		}
+		StockKeeperCraftGui.scrollBar(graphics, x + 226, y + JOBS_TOP, VISIBLE_JOBS * JOB_HEIGHT, jobsScroll, VISIBLE_JOBS, jobs.size());
+	}
+
+	private String itemLabel(ItemStack stack, int count, int width) {
+		String suffix = " ×" + count;
+		return fit(stack.getHoverName(), width - font.width(suffix)) + suffix;
+	}
+
+	private String fit(Component text, int width) {
+		String value = text.getString();
+		if (font.width(value) <= width)
+			return value;
+		return font.plainSubstrByWidth(value, Math.max(0, width - font.width("…"))) + "…";
+	}
+
+	private void renderOverlayTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+		int x = mouseX - panelX(), y = mouseY - panelY();
+		if (phase == Phase.TREE) {
+			if (compactTreeButton.isHovered())
+				graphics.renderTooltip(font, font.split(label("tree.compact_hint"), 240), mouseX, mouseY);
+			else if (fullTreeButton.isHovered())
+				graphics.renderTooltip(font, font.split(fullTreeTooltip(), 240), mouseX, mouseY);
+			else if (fitTreeButton.isHovered())
+				graphics.renderTooltip(font, label("tree.controls"), mouseX, mouseY);
+			return;
+		}
+		if (phase == Phase.JOBS) {
+			int index = jobRow(mouseX, mouseY);
+			if (index >= 0 && x < TREE_BUTTON_X) {
+				GaugeCraftJobs.Summary job = jobs.get(index);
+				graphics.renderComponentTooltip(font, List.of(job.output().getHoverName(), jobDetail(job),
+					label("progress", job.completed(), job.total()), destination(job.address())), mouseX, mouseY);
+			} else if (index >= 0 && jobTreeButtons.get(index - jobsScroll).isHovered())
+				graphics.renderTooltip(font, label("view_tree"), mouseX, mouseY);
+			return;
+		}
+		if (phase == Phase.PREVIEW) {
+			int index = previewRow(mouseX, mouseY);
+			if (index >= 0) {
+				GaugeCraftPlan.Line line = preview.get(index);
+				graphics.renderComponentTooltip(font, List.of(line.stack().getHoverName(),
+					label("tree.required", line.count()), sourceLabel(line)), mouseX, mouseY);
+			} else if (x >= 24 && x < 229 && y >= 44 && y < 56)
+				graphics.renderTooltip(font, font.split(previewMessage(), 220), mouseX, mouseY);
+			else if (x >= 24 && x < 229 && y >= 20 && y < 44)
+				graphics.renderTooltip(font, x < 135 ? selected.getHoverName() : destination(addressBox.getValue()), mouseX, mouseY);
+		} else if (x >= 100 && x < 227 && y >= 34 && y < 52) {
+			graphics.renderTooltip(font, selected.getHoverName(), mouseX, mouseY);
+		} else if (x >= 24 && x < 228 && y >= 118 && y < 143) {
+			graphics.renderTooltip(font, destination(addressBox.getValue()), mouseX, mouseY);
 		}
 	}
 
-	private void renderJobs(GuiGraphics graphics, int left, int top) {
-		graphics.drawString(font, Component.translatable("create_biotech.gauge_craft.jobs_count",
-			jobs.size(), GaugeCraftJobs.MAX_ACTIVE_JOBS), left + 16, top + 30,
-			jobs.size() >= GaugeCraftJobs.MAX_ACTIVE_JOBS ? 0xFF9999 : 0xBBBBBB, false);
-		if (!jobsLoaded || jobs.isEmpty())
-			graphics.drawString(font, Component.translatable(jobsLoaded
-				? "create_biotech.gauge_craft.no_jobs" : "create_biotech.gauge_craft.loading_jobs"),
-				left + 16, top + 64, 0xDDDDDD, false);
-		for (int row = 0; row < Math.min(VISIBLE_JOBS, jobs.size() - jobsScroll); row++) {
-			GaugeCraftJobs.Summary job = jobs.get(jobsScroll + row);
-			int y = top + 46 + row * 30;
-			graphics.fill(left + 12, y, left + 240, y + 28,
-				job.id().equals(selectedJob) ? 0xFF64577D : 0xFF242330);
-			graphics.renderItem(job.output(), left + 16, y + 6);
-			String label = job.output().getHoverName().getString() + " ×" + job.count();
-			graphics.drawString(font, font.plainSubstrByWidth(label, 150), left + 37, y + 4, 0xFFFFFF, false);
-			String status = jobDetail(job).getString();
-			graphics.drawString(font, font.plainSubstrByWidth(status, 150), left + 37, y + 16, 0xBBBBBB, false);
-		}
-		if (jobs.size() > VISIBLE_JOBS)
-			graphics.drawString(font, (jobsScroll + 1) + "–" + Math.min(jobs.size(), jobsScroll + VISIBLE_JOBS)
-				+ " / " + jobs.size(), left + 175, top + 169, 0xBBBBBB, false);
+	private static Component destination(String address) {
+		return address.isBlank() ? label("address_hint") : label("address", address);
 	}
 
 	private Component jobDetail(GaugeCraftJobs.Summary job) {
@@ -436,12 +562,19 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 	}
 
 	private int jobRow(double mouseX, double mouseY) {
-		int left = (width - 252) / 2;
-		int y = (height - 220) / 2 + 46;
-		if (mouseX < left + 12 || mouseX >= left + 240 || mouseY < y || mouseY >= y + VISIBLE_JOBS * 30)
+		return listRow(mouseX, mouseY, JOBS_TOP, JOB_HEIGHT, VISIBLE_JOBS, jobsScroll, jobs.size());
+	}
+
+	private int previewRow(double mouseX, double mouseY) {
+		return listRow(mouseX, mouseY, PREVIEW_TOP, 18, VISIBLE_LINES, treeScroll, preview.size());
+	}
+
+	private int listRow(double mouseX, double mouseY, int top, int rowHeight, int visible, int offset, int size) {
+		double x = mouseX - panelX(), y = mouseY - panelY() - top;
+		if (x < 25 || x >= 225 || y < 0 || y >= rowHeight * visible)
 			return -1;
-		int index = jobsScroll + (int) (mouseY - y) / 30;
-		return index < jobs.size() ? index : -1;
+		int index = offset + (int) y / rowHeight;
+		return index < size ? index : -1;
 	}
 
 	@Override
@@ -459,33 +592,26 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			}
 			return super.mouseClicked(mouseX, mouseY, button);
 		}
-		if (phase == Phase.TREE) {
-			if (backButton.mouseClicked(mouseX, mouseY, button) || fitTreeButton.mouseClicked(mouseX, mouseY, button)
-				|| compactTreeButton.mouseClicked(mouseX, mouseY, button) || fullTreeButton.mouseClicked(mouseX, mouseY, button))
+		for (AbstractWidget widget : overlayWidgets) {
+			if (widget.visible && widget.mouseClicked(mouseX, mouseY, button)) {
+				if (widget == quantityBox)
+					setFocused(quantityBox);
 				return true;
-			jobTree.mouseClicked(mouseX, mouseY, button);
-			return true;
+			}
 		}
-		if (phase == Phase.JOBS && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-			for (Button treeButton : jobTreeButtons)
-				if (treeButton.visible && treeButton.mouseClicked(mouseX, mouseY, button))
-					return true;
+		if (phase == Phase.TREE)
+			jobTree.mouseClicked(mouseX, mouseY, button);
+		else if (phase == Phase.JOBS && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
 			int row = jobRow(mouseX, mouseY);
 			if (row >= 0) {
 				selectedJob = jobs.get(row).id();
 				updateOverlayWidgets();
-				return true;
 			}
+		} else if (phase == Phase.SELECT && button == GLFW.GLFW_MOUSE_BUTTON_LEFT
+			&& mouseX >= panelX() + 121 && mouseX < panelX() + 205 && mouseY >= panelY() + 74 && mouseY < panelY() + 92) {
+			setFocused(quantityBox);
+			quantityBox.onClick(mouseX, mouseY);
 		}
-		if (quantityBox.visible && quantityBox.mouseClicked(mouseX, mouseY, button))
-			return true;
-		if (nextButton.visible && nextButton.mouseClicked(mouseX, mouseY, button))
-			return true;
-		if (confirmButton.visible && confirmButton.mouseClicked(mouseX, mouseY, button))
-			return true;
-		if (cancelJobButton.visible && cancelJobButton.mouseClicked(mouseX, mouseY, button))
-			return true;
-		backButton.mouseClicked(mouseX, mouseY, button);
 		return true;
 	}
 
@@ -502,7 +628,7 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			return true;
 		}
 		if (phase == Phase.PREVIEW) {
-			treeScroll = Math.max(0, Math.min(Math.max(0, preview.size() - 6),
+			treeScroll = Math.max(0, Math.min(Math.max(0, preview.size() - VISIBLE_LINES),
 				treeScroll - (int) Math.signum(scrollY)));
 			return true;
 		}
@@ -534,11 +660,7 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 			return true;
 		}
 		if (keyCode == GLFW.GLFW_KEY_TAB) {
-			List<AbstractWidget> controls = new ArrayList<>();
-			controls.add(quantityBox);
-			controls.addAll(jobTreeButtons);
-			controls.addAll(List.of(nextButton, confirmButton, cancelJobButton, compactTreeButton, fullTreeButton, fitTreeButton, backButton));
-			controls.removeIf(widget -> !widget.visible || !widget.active);
+			List<AbstractWidget> controls = overlayWidgets.stream().filter(widget -> widget.visible && widget.active).toList();
 			int index = controls.indexOf(getFocused());
 			int direction = hasShiftDown() ? -1 : 1;
 			setFocused(controls.get(index < 0 ? (direction > 0 ? 0 : controls.size() - 1)
@@ -619,7 +741,7 @@ public class EndermanStockKeeperRequestScreen extends StockKeeperRequestScreen {
 		if (phase == Phase.TREE)
 			areas.add(jobTree.bounds());
 		else if (phase != Phase.NONE)
-			areas.add(new Rect2i((width - 252) / 2, (height - 220) / 2, 252, 220));
+			areas.add(new Rect2i(panelX(), panelY(), PANEL_WIDTH, PANEL_HEIGHT));
 		return areas;
 	}
 }

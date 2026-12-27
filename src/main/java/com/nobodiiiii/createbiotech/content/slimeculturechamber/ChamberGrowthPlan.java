@@ -2,8 +2,10 @@ package com.nobodiiiii.createbiotech.content.slimeculturechamber;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 
+import org.joml.Intersectionf;
 import org.joml.Vector3f;
 
 import com.nobodiiiii.createbiotech.content.cardboardbox.BakedCapturedEntityIcon;
@@ -37,7 +39,9 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 		// Custom renderers with no recovered cubes still grow as one coherent mass.
 		if (tissue.isEmpty())
 			tissue.add(new Bud(bounds));
+		measureVolumes(model, tissue);
 		order = connect(tissue, Math.max(model.height(), model.span()));
+		projectAttachments(model);
 		// Handheld items, tack and other independent material batches follow their nearest carrier.
 		for (int i = 0; i < byPart.length; i++) {
 			if (byPart[i] != null)
@@ -51,6 +55,52 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 			owner.envelope = owner.envelope.minmax(parts.get(i).bounds());
 		}
 		buildPath((float) (bounds.getXsize() + bounds.getYsize() + bounds.getZsize()));
+	}
+
+	/** Sum the pyramids from each cuboid's center to its faces. A rotated limb should not
+	 * start earlier just because its axis-aligned bounds enclose more empty space. */
+	private void measureVolumes(BakedCapturedEntityIcon model, List<Bud> tissue) {
+		Vector3f normal = new Vector3f(), temp = new Vector3f();
+		model.forEachShellTriangle((id, a, b, c) -> {
+			Bud bud = byPart[id];
+			if (bud == null)
+				return;
+			Vec3 center = bud.center;
+			normal.set(b).sub(a).cross(temp.set(c).sub(a));
+			temp.set((float) center.x, (float) center.y, (float) center.z).sub(a);
+			bud.volume += Math.abs(normal.dot(temp)) / 6d;
+		});
+		for (Bud bud : tissue) {
+			if (bud.volume <= 0)
+				bud.volume = Math.max(1e-12, bud.box.getXsize() * bud.box.getYsize() * bud.box.getZsize());
+		}
+	}
+
+	private void projectAttachments(BakedCapturedEntityIcon model) {
+		if (order.length == 1)
+			return;
+		var children = new IdentityHashMap<Bud, List<Bud>>();
+		for (Bud bud : order)
+			if (bud.parent != null)
+				children.computeIfAbsent(bud.parent, key -> new ArrayList<>()).add(bud);
+
+		Vector3f point = new Vector3f(), closest = new Vector3f();
+		model.forEachShellTriangle((id, a, b, c) -> {
+			List<Bud> attached = children.get(byPart[id]);
+			if (attached == null)
+				return;
+			for (Bud child : attached) {
+				point.set((float) child.center.x, (float) child.center.y, (float) child.center.z);
+				Intersectionf.findClosestPointOnTriangle(a, b, c, point, closest);
+				float distance = point.distanceSquared(closest);
+				if (distance < child.surfaceDistance) {
+					child.surfaceDistance = distance;
+					child.ax = closest.x;
+					child.ay = closest.y;
+					child.az = closest.z;
+				}
+			}
+		});
 	}
 
 	/** Start with the largest mass, then prefer substantial neighbours in contact with it.
@@ -205,10 +255,11 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 	private static final class Bud {
 		final AABB box;
 		final Vec3 center;
-		final double volume;
+		double volume;
 		AABB envelope;
 		Bud parent;
 		double cost = Double.POSITIVE_INFINITY;
+		float surfaceDistance = Float.POSITIVE_INFINITY;
 		int depth;
 		float ax, ay, az;
 		float start, scale;
@@ -217,7 +268,6 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 		Bud(AABB box) {
 			this.box = envelope = box;
 			center = box.getCenter();
-			volume = Math.max(1e-12, box.getXsize() * box.getYsize() * box.getZsize());
 		}
 
 		void attach() {
@@ -228,7 +278,7 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 				start = Math.max(start, parent.start + wait);
 			}
 			AABB base = parent.box;
-			// Project the child's center onto the parent, then pin its base to the facing side.
+			// Fallback for native materials that do not have gel shell triangles.
 			double dx = (center.x - parent.center.x) / Math.max(1e-6, base.getXsize() + box.getXsize());
 			double dy = (center.y - parent.center.y) / Math.max(1e-6, base.getYsize() + box.getYsize());
 			double dz = (center.z - parent.center.z) / Math.max(1e-6, base.getZsize() + box.getZsize());
@@ -249,14 +299,16 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 				scale = 0;
 				return;
 			}
-			// Emerge from a point with zero initial velocity and continue through maturity.
 			float t = (age - start) / (1 - start);
 			scale = t * t * (2 - t);
-			// Both transforms map the contact point to the same position as the parent expands.
+			// Grow inside the opaque core first. Carry the pivot out to the actual shell
+			// while the child gains volume, leaving the last part of its growth anchored there.
+			float u = Math.min(t / .85f, 1);
+			float inset = .75f * (1 - u * u * (3 - 2 * u));
 			float difference = parent.scale - scale;
-			tx = parent.tx + ax * difference;
-			ty = parent.ty + ay * difference;
-			tz = parent.tz + az * difference;
+			tx = parent.tx + Mth.lerp(inset, ax, (float) parent.center.x) * difference;
+			ty = parent.ty + Mth.lerp(inset, ay, (float) parent.center.y) * difference;
+			tz = parent.tz + Mth.lerp(inset, az, (float) parent.center.z) * difference;
 		}
 	}
 }

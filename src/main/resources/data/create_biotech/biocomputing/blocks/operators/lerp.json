@@ -1,0 +1,46 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:math",
+  "order": 105,
+  "section": "math",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.lerp"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.lerp"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:lerp",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "from",
+      "type": "number"
+    },
+    {
+      "id": "to",
+      "type": "number"
+    },
+    {
+      "id": "t",
+      "type": "number",
+      "default": 0.5
+    }
+  ],
+  "modes": [
+    {
+      "id": "lerp",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.lerp"
+      },
+      "operation": "create_biotech:lerp"
+    },
+    {
+      "id": "lerp_angle",
+      "caption": {
+        "translate": "create_biotech.biocomputing.scratch.mode.lerp_angle"
+      },
+      "operation": "create_biotech:lerp_angle"
+    }
+  ]
+}

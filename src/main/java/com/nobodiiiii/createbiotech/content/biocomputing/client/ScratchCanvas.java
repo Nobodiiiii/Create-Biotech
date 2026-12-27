@@ -3,6 +3,7 @@ package com.nobodiiiii.createbiotech.content.biocomputing.client;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +12,8 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -275,7 +278,12 @@ final class ScratchCanvas {
 			return Region.HAT;
 		if (definition.isDeclaration())
 			return definition.bodyCount() > 0 ? Region.HAT_MOUTH : Region.HAT_CAP;
-		return definition.bodyCount() > 0 ? Region.MOUTH : (definition.op() == Op.STOP || definition.op() == Op.BREAK_LOOP) ? Region.CAP : Region.STACK;
+		if (definition.bodyCount() > 0)
+			return Region.MOUTH;
+		return switch (definition.op()) {
+			case STOP, BREAK_LOOP, RETURN -> Region.CAP;
+			default -> Region.STACK;
+		};
 	}
 
 	private static Region footRegion(ComputerBlockDefinition definition) { return definition.isDeclaration() ? Region.CLOSED_FOOT : Region.FOOT; }
@@ -410,6 +418,7 @@ final class ScratchCanvas {
 		private final Insertion insertion;
 		private final InlineInput editor;
 		private final Map<Tile, Header> headers = new IdentityHashMap<>();
+		private final Map<String, Tile> functions = new HashMap<>();
 		private final List<Layer> layers = new ArrayList<>();
 		private Layer layer;
 		private final List<Placed> placed = new ArrayList<>();
@@ -705,6 +714,9 @@ final class ScratchCanvas {
 
 		private void declarationRoots(ScratchDraft draft) {
 			List<Tile> commands = draft.commands;
+			for (Tile tile : commands)
+				if (tile.op() == Op.DEFINE_FUNCTION && !tile.fields.getFirst().name().isEmpty())
+					functions.putIfAbsent(tile.fields.getFirst().name(), tile);
 			MovingSelection moving = insertion == null ? null : insertion.selection;
 			int y = ROOT_MARGIN;
 			for (int i = 0; i < commands.size(); i++) {
@@ -906,6 +918,16 @@ final class ScratchCanvas {
 					left = socket.right() + SLOT_MARGIN;
 				}
 			}
+			if (tile.op().isFunctionSignature()) {
+				int x = bounds.right() - header.inset - ROW_CONTROL_SIZE;
+				int y = row.centeredY(ROW_CONTROL_SIZE);
+				if (canAddParameter(tile)) {
+					rowControl(tile, -1, x, y);
+					x -= ROW_CONTROL_SIZE + SLOT_MARGIN;
+				}
+				if (canRemoveParameter(tile))
+					rowControl(tile, tile.fields.size() - 1, x, y);
+			}
 			return face;
 		}
 
@@ -1089,6 +1111,20 @@ final class ScratchCanvas {
 			return template.replace(ITEM_LIST_MARKER, inlineTitle ? "" : text("item_list").getString());
 		}
 
+		private boolean canAddParameter(Tile tile) {
+			if (tile.op() == Op.DEFINE_FUNCTION)
+				return tile.fields.size() < tile.op().maxInputs();
+			Tile function = functions.get(tile.fields.getFirst().name());
+			return function != null && tile.fields.size() < function.fields.size();
+		}
+
+		private boolean canRemoveParameter(Tile tile) {
+			if (tile.op() == Op.DEFINE_FUNCTION)
+				return tile.fields.size() > 1;
+			Tile function = functions.get(tile.fields.getFirst().name());
+			return function != null && tile.fields.size() > function.fields.size();
+		}
+
 		private Header measure(Tile tile, @Nullable Socket parentSocket) {
 			Header known = headers.get(tile);
 			if (known != null)
@@ -1104,10 +1140,25 @@ final class ScratchCanvas {
 			int headerFields = tile.op() == Op.IF_ELSE ? 1 : tile.fields.size();
 			boolean hasMode = !tile.definition.saved().mode().isEmpty() && !tile.definition.missing();
 			String template = resolveItemListTitle(tile, tile.definition.label().getString());
+			if (tile.op().isFunctionSignature()) {
+				String arguments = IntStream.rangeClosed(2, headerFields).mapToObj(i -> "{" + i + "}")
+					.collect(Collectors.joining(", "));
+				template = template.replace("{2}", arguments);
+			}
 			HeaderPattern pattern = HeaderPattern.parse(template, headerFields, hasMode);
 			if (pattern == null)
 				pattern = HeaderPattern.fallback(tile.definition.name().getString(), headerFields, hasMode);
 			List<String> spans = pattern.spans;
+			if (tile.op() == Op.CALL_FUNCTION) {
+				Tile function = functions.get(tile.fields.getFirst().name());
+				if (function != null) {
+					for (int i = 0; i < pattern.fieldOrder.size(); i++) {
+						int index = pattern.fieldOrder.get(i);
+						if (index > 0 && index < function.fields.size())
+							spans.set(i, spans.get(i) + " " + shorten(function.fields.get(index).name(), 54));
+					}
+				}
+			}
 			boolean command = tile.definition.shape() == Shape.COMMAND;
 			int minWidth = command ? ScratchBlockArt.COMMAND_WIDTH : ScratchBlockArt.MIN_VALUE_WIDTH;
 			int rowHeight = rowHeight(tile, 0, headerFields);
@@ -1126,6 +1177,12 @@ final class ScratchCanvas {
 				left = socket.right() + SLOT_MARGIN;
 			}
 			int width = left + font.width(spans.getLast()) + inset;
+			if (tile.op().isFunctionSignature()) {
+				if (canAddParameter(tile))
+					width += ROW_CONTROL_SIZE + SLOT_MARGIN;
+				if (canRemoveParameter(tile))
+					width += ROW_CONTROL_SIZE + SLOT_MARGIN;
+			}
 			if (tile.op() == Op.IF_ELSE) {
 				List<String> divider = elseIfSpans();
 				int labelEnd = inset + font.width(divider.getFirst());

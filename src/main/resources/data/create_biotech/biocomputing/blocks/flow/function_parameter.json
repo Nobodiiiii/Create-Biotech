@@ -1,0 +1,24 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:core",
+  "order": 192,
+  "color": "#7B6094",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.function_parameter"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.function_parameter"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:function_parameter",
+  "result": "any",
+  "compact": true,
+  "inputs": [
+    {
+      "id": "name",
+      "type": "text",
+      "socket": "fixed_name",
+      "hint": "text"
+    }
+  ]
+}

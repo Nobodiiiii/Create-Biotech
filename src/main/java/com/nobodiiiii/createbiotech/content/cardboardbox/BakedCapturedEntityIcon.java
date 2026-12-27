@@ -10,6 +10,7 @@ import java.util.Map;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 import org.slf4j.Logger;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -118,6 +119,38 @@ public final class BakedCapturedEntityIcon {
 
 	public List<BodyPart> parts() {
 		return parts;
+	}
+
+	@FunctionalInterface
+	public interface ShellTriangleConsumer {
+		/** Positions are reused for the next face. */
+		void accept(int part, Vector3fc a, Vector3fc b, Vector3fc c);
+	}
+
+	/** Visit the actual gel surfaces in the baked pose, excluding the inner cubes and overlays. */
+	public void forEachShellTriangle(ShellTriangleConsumer consumer) {
+		if (bodyBounds == null)
+			return;
+		Vector3f a = new Vector3f(), b = new Vector3f(), c = new Vector3f(), d = new Vector3f();
+		for (int group = 0; group < renderTypes.length; group++) {
+			if (!SlimeShellRenderType.isShell(renderTypes[group]))
+				continue;
+			int start = group == 0 ? 0 : groupVertexEnds[group - 1];
+			for (int v = start; v < groupVertexEnds[group]; v += 4) {
+				readPosition(v, a);
+				readPosition(v + 1, b);
+				readPosition(v + 2, c);
+				readPosition(v + 3, d);
+				int part = quadParts[v / 4];
+				consumer.accept(part, a, b, c);
+				consumer.accept(part, a, c, d);
+			}
+		}
+	}
+
+	private void readPosition(int vertex, Vector3f point) {
+		int i = vertex * FLOATS_PER_VERTEX;
+		point.set(geometry[i], geometry[i + 1], geometry[i + 2]);
 	}
 
 	private static EntityGeometry.Bounds centerBody(float[] vertices) {

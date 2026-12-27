@@ -1178,6 +1178,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				Drop empty = layout.emptyAt(placed, x, y);
 				if (layout.modeAt(placed, x, y) != null) {
 					setTooltipForNextRenderPass(text("mode_help"));
+				} else if (control != null && control.tile().op().isFunctionSignature()) {
+					setTooltipForNextRenderPass(text(control.row() < 0 ? "add_parameter" : "remove_parameter"));
 				} else if (control != null) {
 					boolean branch = control.tile().op() == Op.IF_ELSE;
 					setTooltipForNextRenderPass(text(branch ? (control.row() < 0 ? "add_else_if" : "remove_else_if")
@@ -1564,6 +1566,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			if (control.tile().op() == Op.IF_ELSE) {
 				if (!draft.editElseIf(control.tile(), control.row()))
 					flashStatus(text("else_if_limit", draft.blockLimit()), 0xffff8983);
+			} else if (control.tile().op().isFunctionSignature()) {
+				draft.editFunctionInputs(control.tile(), control.row() < 0);
 			} else {
 				draft.editCollection(control.tile(), control.row());
 			}

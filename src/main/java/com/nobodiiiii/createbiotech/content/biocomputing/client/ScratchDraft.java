@@ -290,9 +290,9 @@ final class ScratchDraft {
 		var names = new LinkedHashSet<DeclarationName>();
 		for (Location location : locations) {
 			if (location instanceof StackPoint point) {
-				point.stack.get(point.index).declaredNamesInStack().forEach(names::add);
+				point.stack.get(point.index).commandsInStack().map(this::declarationOf).filter(Objects::nonNull).forEach(names::add);
 			} else {
-				DeclarationName name = DeclarationName.at(location);
+				DeclarationName name = declarationAt(location);
 				if (name != null)
 					names.add(name);
 			}
@@ -394,7 +394,7 @@ final class ScratchDraft {
 			return;
 		List<Location> detached = roots.stream().map(Placed::location)
 			.filter(location -> !(location instanceof StackPoint point && point.declarations)).toList();
-		var names = detached.stream().map(DeclarationName::at).filter(Objects::nonNull).toList();
+		var names = detached.stream().map(this::declarationAt).filter(Objects::nonNull).toList();
 		recordUndo();
 		// Freeze automatic positions before removing children changes their parents' heights.
 		currentPositions.forEach((tile, pos) -> tile.position = pos);
@@ -481,7 +481,7 @@ final class ScratchDraft {
 			value = DataType.NUMBER.initial();
 		DataType type = value.length() <= targetType.maxLength() && targetType.isValid(value) ? targetType : DataType.TEXT;
 		if (datum.type != type || !datum.text.equals(value)) {
-			DeclarationName before = DeclarationName.at(location);
+			DeclarationName before = declarationAt(location);
 			recordUndo();
 			datum.type = type;
 			datum.text = value;
@@ -503,6 +503,8 @@ final class ScratchDraft {
 		Op family = nameFamily(declaration);
 		if (!declaration.isDeclaration() || family == Op.BIND_FREQUENCY) {
 			Stream<Tile> roots = Stream.concat(commands.stream(), detachedStacks.stream().flatMap(stack -> stack.tiles.stream()));
+			if (family == Op.DEFINE_VARIABLE)
+				roots = roots.filter(tile -> tile.op() != Op.DEFINE_FUNCTION);
 			return roots.flatMap(Tile::commandsInStack).filter(tile -> nameFamily(tile.op()) == family);
 		}
 		return commands.stream().filter(tile -> nameFamily(tile.op()) == family);
@@ -511,7 +513,22 @@ final class ScratchDraft {
 	List<String> choices(InputPoint point, Snapshot snapshot) {
 		if (point.field.isOrderResult())
 			return OrderResult.keys();
-		return referenceChoices(point.choiceDeclaration(), snapshot);
+		Op definition = point.choiceDeclaration();
+		if (definition == Op.FUNCTION_PARAMETER) {
+			Tile function = functionContaining(point.owner);
+			return function == null ? List.of() : function.parameterNames().filter(name -> !name.isEmpty()).distinct().toList();
+		}
+		if (definition == Op.DEFINE_VARIABLE) {
+			Tile function = functionContaining(point.owner);
+			if (function != null)
+				return Stream.concat(function.localNames(), definedNames(definition).stream()).distinct().toList();
+		}
+		return referenceChoices(definition, snapshot);
+	}
+
+	@Nullable
+	private Tile functionContaining(Tile child) {
+		return commands.stream().filter(tile -> tile.op() == Op.DEFINE_FUNCTION && tile.contains(child)).findFirst().orElse(null);
 	}
 
 	private List<String> referenceChoices(Op definition, Snapshot snapshot) {
@@ -525,6 +542,14 @@ final class ScratchDraft {
 	}
 
 	boolean fillDefaultReferences(Tile tile, Snapshot snapshot) {
+		if (tile.op() == Op.CALL_FUNCTION) {
+			Tile function = definitions(Op.DEFINE_FUNCTION).filter(f -> !f.declaredName().isEmpty()).findFirst().orElse(null);
+			if (function == null)
+				return false;
+			tile.fields.getFirst().setSelection(function.declaredName());
+			tile.matchArguments(function);
+			return true;
+		}
 		boolean changed = false;
 		for (Field field : tile.fields) {
 			Op definition = tile.referenceDefinition(field);
@@ -545,32 +570,49 @@ final class ScratchDraft {
 		Field field = point.field;
 		if (!choices(point, snapshot).contains(choice))
 			return;
-		if (field.selection().equals(choice))
+		if (field.selection().equals(choice) && point.owner.op() != Op.CALL_FUNCTION)
 			return;
 		recordUndo();
 		field.setSelection(choice);
+		if (point.choiceDeclaration() == Op.DEFINE_FUNCTION)
+			definitions(Op.DEFINE_FUNCTION).filter(f -> f.declaredName().equals(choice)).findFirst().ifPresent(point.owner::matchArguments);
 		raiseContaining(point);
 		revision++;
 	}
 
-	private record DeclarationName(Tile tile, String name) {
-		@Nullable
-		static DeclarationName at(@Nullable Location location) {
-			if (location instanceof InputPoint point && point.field == point.owner.fields.getFirst())
-				return of(point.owner);
-			return null;
-		}
+	private record DeclarationName(Tile tile, String name, @Nullable Field parameter, @Nullable Tile scope) {}
 
-		@Nullable
-		static DeclarationName of(Tile tile) {
-			String name = tile.declaredName();
-			return name.isEmpty() ? null : new DeclarationName(tile, name);
-		}
+	@Nullable
+	private DeclarationName declarationAt(@Nullable Location location) {
+		if (!(location instanceof InputPoint point))
+			return null;
+		if (point.field == point.owner.fields.getFirst())
+			return declarationOf(point.owner);
+		if (point.owner.op() == Op.DEFINE_FUNCTION && !point.field.name().isEmpty())
+			return new DeclarationName(point.owner, point.field.name(), point.field, point.owner);
+		return null;
+	}
+
+	@Nullable
+	private DeclarationName declarationOf(Tile tile) {
+		String name = tile.declaredName();
+		return name.isEmpty() ? null : new DeclarationName(tile, name, null,
+			tile.op() == Op.DEFINE_VARIABLE ? functionContaining(tile) : null);
 	}
 
 	private void followNameChange(@Nullable DeclarationName before) {
 		if (before == null)
 			return;
+		if (before.scope != null) {
+			Tile function = before.scope;
+			if (before.parameter != null) {
+				if (function.parameterNames().noneMatch(before.name::equals))
+					function.replaceReference(before, function.fields.contains(before.parameter) ? before.parameter.name() : "");
+			} else if (function.localNames().noneMatch(before.name::equals)) {
+				function.replaceReference(before, function.contains(before.tile) ? before.tile.declaredName() : "");
+			}
+			return;
+		}
 		String replacement = definitions(before.tile.op()).anyMatch(tile -> tile == before.tile) ? before.tile.declaredName() : "";
 		if (before.name.equals(replacement) || definedNames(before.tile.op()).contains(before.name))
 			return;
@@ -606,13 +648,41 @@ final class ScratchDraft {
 			if (row == 0 || row >= tile.fields.size())
 				return false;
 			recordUndo();
+			var names = tile.bodies.get(row).stream().flatMap(Tile::commandsInStack)
+				.map(this::declarationOf).filter(Objects::nonNull).toList();
 			tile.fields.remove(row);
-			List<Tile> removed = tile.bodies.remove(row);
-			removed.stream().flatMap(Tile::declaredNamesInStack).forEach(this::followNameChange);
+			tile.bodies.remove(row);
+			names.forEach(this::followNameChange);
 		}
 		raiseContaining(tile);
 		revision++;
 		return true;
+	}
+
+	void editFunctionInputs(Tile tile, boolean add) {
+		if (!tile.op().isFunctionSignature() || !tile.op().acceptsInputCount(tile.fields.size() + (add ? 1 : -1)))
+			return;
+		recordUndo();
+		if (add) {
+			tile.fields.add(Field.withDefault(tile.definition.slot(1)));
+		} else {
+			DeclarationName name = declarationAt(new InputPoint(tile, tile.fields.getLast(), 1));
+			tile.fields.removeLast();
+			followNameChange(name);
+		}
+		if (tile.op() == Op.DEFINE_FUNCTION && !tile.declaredName().isEmpty()) {
+			Set<Tile> tiles = new HashSet<>();
+			commands.forEach(root -> root.collectTiles(tiles));
+			detachedStacks.forEach(stack -> stack.tiles.forEach(root -> root.collectTiles(tiles)));
+			for (LooseData data : looseData)
+				if (data.element instanceof Tile root)
+					root.collectTiles(tiles);
+			for (Tile call : tiles)
+				if (call.op() == Op.CALL_FUNCTION && tile.declaredName().equals(call.fields.getFirst().name()))
+					call.matchArguments(tile);
+		}
+		raiseContaining(tile);
+		revision++;
 	}
 
 	void editCollection(Tile list, int row) {
@@ -735,8 +805,8 @@ final class ScratchDraft {
 	}
 
 	void drop(Element element, Location from, Location to, @Nullable CanvasPosition ejectionPosition) {
-		DeclarationName sourceName = DeclarationName.at(from);
-		DeclarationName targetName = DeclarationName.at(to);
+		DeclarationName sourceName = declarationAt(from);
+		DeclarationName targetName = declarationAt(to);
 		LooseData ejected = null;
 		if (from instanceof StackPoint origin && to instanceof StackPoint target) {
 			if (origin.stack == target.stack && target.index >= origin.index)
@@ -856,8 +926,21 @@ final class ScratchDraft {
 			return Stream.concat(Stream.of(this), bodies.stream().flatMap(List::stream).flatMap(Tile::commandsInStack));
 		}
 
-		private Stream<DeclarationName> declaredNamesInStack() {
-			return commandsInStack().map(DeclarationName::of).filter(Objects::nonNull);
+		private Stream<String> localNames() {
+			return commandsInStack().filter(tile -> tile.op() == Op.DEFINE_VARIABLE)
+				.map(Tile::declaredName).filter(name -> !name.isEmpty());
+		}
+
+		private Stream<String> parameterNames() {
+			return fields.stream().skip(1).map(Field::name);
+		}
+
+		private void matchArguments(Tile function) {
+			while (fields.size() < function.fields.size())
+				fields.add(Field.withDefault(definition.slot(1)));
+			// Never discard a plugged-in expression when switching to a shorter signature.
+			while (fields.size() > function.fields.size() && fields.getLast().value == null)
+				fields.removeLast();
 		}
 
 		private void collectTiles(Set<Tile> tiles) {
@@ -867,7 +950,7 @@ final class ScratchDraft {
 
 		private String declaredName() {
 			return switch (op()) {
-				case DEFINE_VARIABLE, DEFINE_PROCEDURE, BROADCAST, DEFINE_FREQUENCY, BIND_FREQUENCY, SET_STOCK_FREQUENCY -> fields.getFirst().name();
+				case DEFINE_VARIABLE, DEFINE_PROCEDURE, DEFINE_FUNCTION, BROADCAST, DEFINE_FREQUENCY, BIND_FREQUENCY, SET_STOCK_FREQUENCY -> fields.getFirst().name();
 				default -> "";
 			};
 		}
@@ -881,6 +964,8 @@ final class ScratchDraft {
 			return switch (op()) {
 				case VARIABLE -> Op.DEFINE_VARIABLE;
 				case CALL_PROCEDURE -> Op.DEFINE_PROCEDURE;
+				case CALL_FUNCTION -> field == fields.getFirst() ? Op.DEFINE_FUNCTION : null;
+				case FUNCTION_PARAMETER -> Op.FUNCTION_PARAMETER;
 				case ON_BROADCAST -> Op.BROADCAST;
 				default -> null;
 			};
@@ -892,7 +977,10 @@ final class ScratchDraft {
 		}
 
 		private void replaceReference(DeclarationName before, String replacement) {
-			Op target = nameFamily(before.tile.op());
+			Op target = before.parameter != null ? Op.FUNCTION_PARAMETER : nameFamily(before.tile.op());
+			if (target == Op.DEFINE_VARIABLE && op() == Op.DEFINE_FUNCTION && before.scope == null
+				&& localNames().anyMatch(before.name::equals))
+				return;
 			for (Field field : fields)
 				if (referenceDefinition(field) == target && before.name.equals(field.name()))
 					field.value = replacement.isEmpty() ? null : new Datum(field.isChannel() ? DataType.CHANNEL_NAME : DataType.TEXT, replacement);

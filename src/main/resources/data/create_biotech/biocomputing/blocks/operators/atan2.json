@@ -1,0 +1,25 @@
+{
+  "category": "create_biotech:operators",
+  "library": "create_biotech:math",
+  "order": 150,
+  "section": "angles",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.atan2"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.atan2"
+  },
+  "shape": "reporter",
+  "operation": "create_biotech:atan2",
+  "result": "number",
+  "inputs": [
+    {
+      "id": "y",
+      "type": "number"
+    },
+    {
+      "id": "x",
+      "type": "number"
+    }
+  ]
+}

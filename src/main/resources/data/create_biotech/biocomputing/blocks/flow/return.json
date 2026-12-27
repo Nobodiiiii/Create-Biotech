@@ -1,0 +1,21 @@
+{
+  "category": "create_biotech:flow",
+  "library": "create_biotech:core",
+  "order": 193,
+  "color": "#7B6094",
+  "name": {
+    "translate": "create_biotech.biocomputing.scratch.palette.return"
+  },
+  "label": {
+    "translate": "create_biotech.biocomputing.scratch.block.return"
+  },
+  "shape": "command",
+  "operation": "create_biotech:return",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "number",
+      "hint": "any"
+    }
+  ]
+}

@@ -35,7 +35,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	static final int DROP_TICKS = 12;
 	static final int RELEASE_TICKS = OPEN_TICKS * 2 + DROP_TICKS;
 	private static final int SYNC_INTERVAL = 4;
-	private static final int INTERPOLATION_MARGIN = 3;
+	private static final int PLAYBACK_TICKS = 2 * SYNC_INTERVAL;
 
 	@Nullable
 	private final ChamberInventory inventory;
@@ -354,12 +354,14 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 			// Space samples by server ticks, not arrival time. Keep a little confirmed growth
 			// in hand for late packets. Box updates with no growth leave the line untouched.
 			long sample = tag.getLong("GrowthSample");
-			interpolationTicks = interpolationTicks == 0 ? SYNC_INTERVAL + INTERPOLATION_MARGIN
-				: Math.clamp(interpolationTicks + sample - lastGrowthSample, SYNC_INTERVAL, OPEN_TICKS + 1);
+			interpolationTicks = interpolationTicks == 0 ? PLAYBACK_TICKS
+				: Math.clamp(interpolationTicks + sample - lastGrowthSample, SYNC_INTERVAL, PLAYBACK_TICKS + 2);
 			lastGrowthSample = sample;
 		}
-		if (releasing())
-			interpolationTicks = Math.min(interpolationTicks, Math.max(1, releaseTicks - DROP_TICKS - OPEN_TICKS - 1));
+		if (releasing()) {
+			int opening = releaseTicks - DROP_TICKS - OPEN_TICKS;
+			interpolationTicks = Math.min(interpolationTicks, Math.max(1, opening));
+		}
 	}
 
 	@Override

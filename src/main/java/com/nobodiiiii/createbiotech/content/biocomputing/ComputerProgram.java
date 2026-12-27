@@ -27,6 +27,7 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 	public static final int MAX_DEPTH = 32;
 	public static final int MAX_LITERAL_LENGTH = 48;
 	public static final int MAX_COLLECTION_ROWS = 64;
+	public static final int MAX_FUNCTION_PARAMETERS = 16;
 	private static final String DEFAULT_NUMBER = "0";
 	public static final ComputerProgram EMPTY = new ComputerProgram(List.of(), Map.of(), List.of(), List.of());
 
@@ -433,6 +434,10 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		RESET_TIMER(0),
 		DEFINE_PROCEDURE(1, Socket.VALUE),
 		CALL_PROCEDURE(0, Socket.VALUE),
+		DEFINE_FUNCTION(1, Socket.FIXED_NAME, Socket.FIXED_NAME),
+		CALL_FUNCTION(Shape.REPORTER, Socket.FIXED_NAME, Socket.VALUE),
+		FUNCTION_PARAMETER(Shape.REPORTER, Socket.FIXED_NAME),
+		RETURN(0, Socket.VALUE),
 		ON_BROADCAST(1, Socket.FIXED_NAME),
 		BROADCAST(0, Socket.CHANNEL_LABEL),
 
@@ -467,6 +472,21 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		SIN(Shape.REPORTER, Socket.VALUE),
 		COS(Shape.REPORTER, Socket.VALUE),
 		TAN(Shape.REPORTER, Socket.VALUE),
+		PI(Shape.REPORTER),
+		E(Shape.REPORTER),
+		LERP(Shape.REPORTER, Socket.VALUE, Socket.VALUE, Socket.VALUE),
+		LERP_ANGLE(Shape.REPORTER, Socket.VALUE, Socket.VALUE, Socket.VALUE),
+		LN(Shape.REPORTER, Socket.VALUE),
+		LOG10(Shape.REPORTER, Socket.VALUE),
+		LOG2(Shape.REPORTER, Socket.VALUE),
+		EXP(Shape.REPORTER, Socket.VALUE),
+		LOG(Shape.REPORTER, Socket.VALUE, Socket.VALUE),
+		ASIN(Shape.REPORTER, Socket.VALUE),
+		ACOS(Shape.REPORTER, Socket.VALUE),
+		ATAN(Shape.REPORTER, Socket.VALUE),
+		ATAN2(Shape.REPORTER, Socket.VALUE, Socket.VALUE),
+		TO_RADIANS(Shape.REPORTER, Socket.VALUE),
+		TO_DEGREES(Shape.REPORTER, Socket.VALUE),
 
 		EQUALS(Shape.BOOLEAN, Socket.VALUE, Socket.VALUE),
 		NOT_EQUALS(Shape.BOOLEAN, Socket.VALUE, Socket.VALUE),
@@ -576,7 +596,8 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		}
 		public int bodyCount(int inputs) { return this == IF_ELSE ? inputs + 1 : bodyCount; }
 		public int blockCost(int inputs) { return shape != Shape.COMMAND ? 0 : this == IF_ELSE ? inputs : 1; }
-		public boolean hasVariableInputs() { return isCollection() || this == IF_ELSE; }
+		public boolean isFunctionSignature() { return this == DEFINE_FUNCTION || this == CALL_FUNCTION; }
+		public boolean hasVariableInputs() { return isCollection() || this == IF_ELSE || isFunctionSignature(); }
 		public String key() { return key; }
 
 		public boolean isCollection() {
@@ -594,18 +615,20 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		}
 
 		public int maxInputs() {
+			if (isFunctionSignature())
+				return 1 + MAX_FUNCTION_PARAMETERS;
 			return this == IF_ELSE ? MAX_BLOCKS : sockets.size() * (isCollection() ? MAX_COLLECTION_ROWS : 1);
 		}
 
 		public boolean acceptsInputCount(int count) {
-			if (this == IF_ELSE)
+			if (this == IF_ELSE || isFunctionSignature())
 				return count >= 1 && count <= maxInputs();
 			return isCollection() ? count >= 0 && count <= maxInputs() && count % sockets.size() == 0 : count == sockets.size();
 		}
 
 		public boolean isDeclaration() {
 			return switch (this) {
-				case STARTUP, EVERY, DEFINE_PROCEDURE, ON_BROADCAST,
+				case STARTUP, EVERY, DEFINE_PROCEDURE, DEFINE_FUNCTION, ON_BROADCAST,
 					DEFINE_FREQUENCY, WHEN_SIGNAL_CHANGED, WHEN_SIGNAL_RISES, WHEN_SIGNAL_FALLS,
 					WHEN_INPUT_PORT_CHANGED, SET_STOCK_FREQUENCY -> true;
 				default -> false;

@@ -1,0 +1,71 @@
+{
+  "format": "create_biotech.scratch",
+  "version": 7,
+  "commands": [
+    {
+      "op": "create_biotech:flow/define_function", "shape": "command", "declaration": true,
+      "x": 0, "y": 0,
+      "inputs": [
+        {"type": "text", "value": "平面距离"},
+        {"type": "text", "value": "x"},
+        {"type": "text", "value": "z"}
+      ],
+      "bodies": [[
+        {
+          "op": "create_biotech:flow/return", "shape": "command",
+          "inputs": [{
+            "op": "create_biotech:operators/sqrt", "shape": "reporter",
+            "inputs": [{
+              "op": "create_biotech:operators/add", "shape": "reporter",
+              "inputs": [
+                {
+                  "op": "create_biotech:operators/multiply", "shape": "reporter",
+                  "inputs": [
+                    {"op": "create_biotech:flow/function_parameter", "shape": "reporter", "inputs": [{"type": "text", "value": "x"}]},
+                    {"op": "create_biotech:flow/function_parameter", "shape": "reporter", "inputs": [{"type": "text", "value": "x"}]}
+                  ]
+                },
+                {
+                  "op": "create_biotech:operators/multiply", "shape": "reporter",
+                  "inputs": [
+                    {"op": "create_biotech:flow/function_parameter", "shape": "reporter", "inputs": [{"type": "text", "value": "z"}]},
+                    {"op": "create_biotech:flow/function_parameter", "shape": "reporter", "inputs": [{"type": "text", "value": "z"}]}
+                  ]
+                }
+              ]
+            }]
+          }]
+        }
+      ]]
+    },
+    {
+      "op": "create_biotech:flow/define_function", "shape": "command", "declaration": true,
+      "x": 0, "y": 150,
+      "inputs": [
+        {"type": "text", "value": "仰角"},
+        {"type": "text", "value": "dx"},
+        {"type": "text", "value": "dy"},
+        {"type": "text", "value": "dz"}
+      ],
+      "bodies": [[
+        {
+          "op": "create_biotech:flow/return", "shape": "command",
+          "inputs": [{
+            "op": "create_biotech:operators/atan2", "shape": "reporter",
+            "inputs": [
+              {"op": "create_biotech:flow/function_parameter", "shape": "reporter", "inputs": [{"type": "text", "value": "dy"}]},
+              {
+                "op": "create_biotech:flow/call_function", "shape": "reporter",
+                "inputs": [
+                  {"type": "text", "value": "平面距离"},
+                  {"op": "create_biotech:flow/function_parameter", "shape": "reporter", "inputs": [{"type": "text", "value": "dx"}]},
+                  {"op": "create_biotech:flow/function_parameter", "shape": "reporter", "inputs": [{"type": "text", "value": "dz"}]}
+                ]
+              }
+            ]
+          }]
+        }
+      ]]
+    }
+  ]
+}
