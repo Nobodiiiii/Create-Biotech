@@ -3,6 +3,7 @@ package com.nobodiiiii.createbiotech.registry;
 import net.minecraft.core.registries.Registries;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintTableBlockEntity;
 import com.nobodiiiii.createbiotech.content.automaticfishreleasemachine.AutomaticFishReleaseMachineBlockEntity;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockEntity;
 import com.nobodiiiii.createbiotech.content.boneratchet.BoneRatchetBlockEntity;
@@ -140,6 +141,10 @@ public class CBBlockEntityTypes {
 		BLOCK_ENTITY_TYPES.register("computer",
 			() -> BlockEntityType.Builder.of(ComputerBlockEntity::new,
 				CBBlocks.COMPUTER.get(), CBBlocks.CREATIVE_COMPUTER.get()).build(null));
+
+	public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<GreenprintTableBlockEntity>> GREENPRINT_TABLE =
+		BLOCK_ENTITY_TYPES.register("greenprint_table",
+			() -> BlockEntityType.Builder.of(GreenprintTableBlockEntity::new, CBBlocks.GREENPRINT_TABLE.get()).build(null));
 
 	public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<SlimeCultureChamberBlockEntity>> SLIME_CULTURE_CHAMBER =
 		BLOCK_ENTITY_TYPES.register("slime_culture_chamber",

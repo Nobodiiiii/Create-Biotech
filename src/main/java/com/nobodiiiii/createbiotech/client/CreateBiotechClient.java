@@ -226,6 +226,7 @@ public class CreateBiotechClient {
 				.addClientCatalogListener(SurgicalSourceModelRenderer::clear);
 			CBClientTooltipRegistration.registerItemTooltips();
 			CBClientModelRegistration.registerCardboardBoxModelProperties();
+			CBClientModelRegistration.registerGreenprintModelProperties();
 			CBClientModelRegistration.registerSurgicalKitModelProperties();
 			CBClientModelRegistration.registerPoweredCaptureNetModelProperties();
 			PonderIndex.addPlugin(new CreateBiotechPonderPlugin());

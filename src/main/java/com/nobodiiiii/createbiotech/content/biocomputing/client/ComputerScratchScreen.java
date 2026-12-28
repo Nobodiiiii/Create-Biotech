@@ -2318,7 +2318,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			if (draft.fillDefaultReferences(tile, menu.snapshot()) || binding)
 				preview = canvas.preview(tile, false, false);
 		}
-		// A padded palette tile shrinks back to its natural width as soon as it is picked up.
+		// Resolving names on pickup can shorten the preview.
 		int paletteWidth = entry.preview().bounds().width();
 		double grabX = Math.clamp(mouseX - entry.previewX(row), 0, paletteWidth);
 		if (preview.bounds().width() < paletteWidth)

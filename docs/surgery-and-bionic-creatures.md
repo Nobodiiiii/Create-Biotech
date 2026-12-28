@@ -21,9 +21,13 @@ The finished creature's attributes, movements, and traits depend on its body par
 
 ## Greenprints
 
-- Right-click a mob or another player with a blank Greenprint to record them. Sneak and right-click to clear the recording.
-- Only a **Slime Culture Chamber** can grow a mimic from a Greenprint. Insert the bound Greenprint and an empty Cardboard Box, then pump in Liquid Living Slime. When growth finishes, use a funnel to extract the boxed mimic. You can reuse the Greenprint without keeping the original nearby.
-- If you recorded a mimic or a bionic creature with a valid assembly, you can also right-click open ground to release a copy directly.
+- Craft an **Empty Greenprint** with paper and green dye. Add a feather to make a **Greenprint and Quill**. Combine a Schematic Table with green dye to make a **Greenprint Table**.
+- Hold the Greenprint and Quill in your main hand and right-click a mob or another player. The name field starts with the creature's name, except for “Slime?”, which starts blank. Chinese names are supported. Names can be up to 35 characters long. An empty name uses the default, and duplicate names get `_1`, `_2` and so on.
+- Press Enter or click the checkmark to save a local `.nbt` file under `greenprints/` and keep the quill. Click the Greenprint icon to save and convert the held item into a **Greenprint**. Press Esc or click the trash can to cancel.
+- Place an Empty Greenprint, a Greenprint and Quill, or an existing Greenprint in the table's left slot. Scroll over the file name, click the checkmark to upload and collect the result on the right. You can close the screen during the upload. Click Refresh after adding files manually.
+- The upper preview on the left shows the selected local file. The lower preview shows the creature recorded on the Greenprint in the table.
+- Right-click with a finished Greenprint in your main hand to view the creature. Drag to rotate the model. To grow a mimic, insert the reusable Greenprint and an empty Cardboard Box into a **Slime Culture Chamber**, pump in Liquid Living Slime and extract the boxed mimic with a funnel. Greenprints cannot place creatures directly.
+- A finished Greenprint stores the owner and file name. The server stores files under `greenprints/uploaded/<player>/`. Uploading the same name replaces its contents. The server uses Create's schematic upload settings and removes the oldest files when the per-player limit is exceeded. You can upload a local copy again.
 
 ## Controls
 

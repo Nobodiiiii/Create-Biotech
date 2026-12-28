@@ -2,5 +2,11 @@
   "parent": "minecraft:item/generated",
   "textures": {
     "layer0": "create_biotech:item/greenprint"
-  }
+  },
+  "overrides": [
+    {
+      "predicate": { "create_biotech:bound": 1 },
+      "model": "create_biotech:item/greenprint_bound"
+    }
+  ]
 }

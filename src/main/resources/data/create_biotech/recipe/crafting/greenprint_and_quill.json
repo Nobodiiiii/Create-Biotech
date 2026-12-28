@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    { "item": "create_biotech:empty_greenprint" },
+    { "tag": "c:feathers" }
+  ],
+  "result": { "id": "create_biotech:greenprint_and_quill" }
+}

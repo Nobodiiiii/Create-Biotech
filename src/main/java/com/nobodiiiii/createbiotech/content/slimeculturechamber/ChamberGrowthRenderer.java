@@ -28,7 +28,7 @@ final class ChamberGrowthRenderer {
 		if (drop >= 1 || be.greenprint().isEmpty() || be.getLevel() == null)
 			return;
 		// Queue the real body as soon as the greenprint is installed, before the first fill.
-		BakedCapturedEntityIcon body = GreenprintPreview.growingBody(be.greenprint());
+		BakedCapturedEntityIcon body = GreenprintPreview.growingBody(be.specimen());
 		if (body == null || body.parts().isEmpty())
 			return;
 		// Prepare the path while idle so the first visible frame can reuse it.

@@ -22,6 +22,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerItemReference;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.CanvasPosition;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Hint;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Op;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Shape;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Socket;
@@ -59,7 +60,6 @@ final class ScratchCanvas {
 	// The final glyph's advance already supplies one pixel of the right inset.
 	private static final int LITERAL_TEXT_PADDING = 2 * DATA_TEXT_INSET_X - GLYPH_SPACING;
 	private static final int MIN_LITERAL_WIDTH = 17;
-	private static final int MIN_PALETTE_WIDTH = ScratchBlockArt.COMMAND_WIDTH;
 	private static final int MAX_LITERAL_WIDTH = 180;
 	private static final int DROPDOWN_ARROW_WIDTH = 9;
 	private static final Pattern HEADER_MARKER = Pattern.compile("\\{([0-9]+|mode)\\}");
@@ -984,8 +984,7 @@ final class ScratchCanvas {
 		private Rect element(Element element, @Nullable Location from, int x, int y) {
 			if (element instanceof Tile tile) {
 				Header header = measure(tile, null);
-				int width = palettePreview ? Math.max(MIN_PALETTE_WIDTH, header.width) : header.width;
-				Rect bounds = new Rect(x, y, width, header.height);
+				Rect bounds = header.boundsAt(x, y);
 				header(tile, from, bounds, header, Outline.NONE);
 				return bounds;
 			}
@@ -1333,8 +1332,7 @@ final class ScratchCanvas {
 			int width = value instanceof Datum datum
 				? dataWidth(datum, field.slot.isFixedName() || field.slot.socket() == Socket.CHANNEL_LABEL) : switch (field.slot.socket()) {
 				case LIST, MAP, LIST_REFERENCE, MAP_REFERENCE, LIST_TARGET, MAP_TARGET, STOCK_ITEMS, ORDER_ITEMS, VARIABLE_NAME, STOCK_LINK -> 58;
-				case CONDITION -> 40;
-				default -> 26;
+				default -> field.slot.hint() == Hint.BOOLEAN ? Region.BOOLEAN.width() : 26;
 			};
 			return new Rect(x, y + (rowHeight - DATUM_HEIGHT) / 2, width, DATUM_HEIGHT);
 		}

@@ -10,6 +10,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.nobodiiiii.createbiotech.compat.iris.IrisRenderGroups;
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalProfiler;
@@ -539,7 +540,7 @@ public final class SurgicalSourceModelRenderer {
 		return clamped < 1.0f ? new AlphaBufferSource(buffer, clamped) : buffer;
 	}
 
-	private record AlphaBufferSource(MultiBufferSource delegate, float alpha) implements MultiBufferSource {
+	private record AlphaBufferSource(MultiBufferSource delegate, float alpha) implements IrisRenderGroups.WrappedBuffer {
 		@Override
 		public VertexConsumer getBuffer(RenderType renderType) {
 			RenderType translucent = SurgicalCapturedRenderPlan.translucentPreviewType(renderType);

@@ -1,75 +1,127 @@
 package com.nobodiiiii.createbiotech.content.slimemimic;
 
-import com.nobodiiiii.createbiotech.registry.CBBlocks;
+import java.io.IOException;
+
+import org.jetbrains.annotations.Nullable;
+
+import com.nobodiiiii.createbiotech.network.CBPackets;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.nobodiiiii.createbiotech.registry.CBMenuTypes;
+import com.simibubi.create.AllDataComponents;
 
-import net.minecraft.core.BlockPos;
-import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 public class GreenprintTableMenu extends AbstractContainerMenu {
 
-	private final SimpleContainer workspace = new SimpleContainer(2);
-	private final ContainerLevelAccess access;
-	private final BlockPos pos;
+	final GreenprintTableBlockEntity table;
+	private final Player viewer;
+	private ItemStack lastSent = ItemStack.EMPTY;
+	@Nullable private SlotPreview preview;
 
 	public GreenprintTableMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
-		this(id, inventory, buffer.readBlockPos());
+		this(id, inventory, inventory.player.level().getBlockEntity(buffer.readBlockPos())
+			instanceof GreenprintTableBlockEntity table ? table : null);
 	}
 
-	GreenprintTableMenu(int id, Inventory inventory, BlockPos pos) {
+	GreenprintTableMenu(int id, Inventory inventory, GreenprintTableBlockEntity table) {
 		super(CBMenuTypes.GREENPRINT_TABLE.get(), id);
-		this.pos = pos.immutable();
-		access = ContainerLevelAccess.create(inventory.player.level(), this.pos);
-		addSlot(new Slot(workspace, 0, 32, 77) {
-			@Override public boolean mayPlace(ItemStack stack) { return stack.is(CBItems.GREENPRINT.get()); }
+		this.table = table;
+		viewer = inventory.player;
+		SimpleContainer workspace = table == null ? new SimpleContainer(2) : table.inventory;
+		addSlot(new Slot(workspace, 0, 21, 59) {
+			@Override public boolean mayPlace(ItemStack stack) { return !busy() && accepts(stack); }
+			@Override public boolean mayPickup(Player player) { return !busy(); }
 		});
-		addSlot(new Slot(workspace, 1, 128, 77) {
+		addSlot(new Slot(workspace, 1, 166, 59) {
 			@Override public boolean mayPlace(ItemStack stack) { return false; }
 		});
 		for (int row = 0; row < 3; row++)
 			for (int column = 0; column < 9; column++)
-				addSlot(new Slot(inventory, 9 + row * 9 + column, 8 + column * 18, 120 + row * 18));
+				addSlot(new Slot(inventory, 9 + row * 9 + column, 38 + column * 18, 107 + row * 18));
 		for (int column = 0; column < 9; column++)
-			addSlot(new Slot(inventory, column, 8 + column * 18, 178));
+			addSlot(new Slot(inventory, column, 38 + column * 18, 165));
 	}
 
-	ItemStack input() { return workspace.getItem(0); }
-
-	boolean canImport(Player player) {
-		return player.isCreative() && !player.isSpectator() && GreenprintItem.isBlank(input())
-			&& workspace.getItem(1).isEmpty();
+	static boolean accepts(ItemStack stack) {
+		return stack.is(CBItems.EMPTY_GREENPRINT.get()) || stack.is(CBItems.GREENPRINT_AND_QUILL.get())
+			|| stack.is(CBItems.GREENPRINT.get());
 	}
 
-	boolean canReceive(ServerPlayer player) {
-		return player.containerMenu == this && canImport(player) && stillValid(player)
-			&& player.level().mayInteract(player, pos);
+	boolean busy() {
+		return table != null && table.busy();
 	}
 
-	boolean importFile(ServerPlayer player, CompoundTag file) {
-		if (!canReceive(player))
-			return false;
-		ItemStack bound = GreenprintItem.importBinding(input(), file, player.serverLevel());
-		if (bound == null)
-			return false;
-		workspace.setItem(0, ItemStack.EMPTY);
-		workspace.setItem(1, bound);
-		broadcastChanges();
-		return true;
+	boolean canWrite() {
+		return table != null && !busy() && accepts(getSlot(0).getItem()) && !getSlot(1).hasItem();
+	}
+
+	private ItemStack previewStack() {
+		ItemStack stack = getSlot(1).hasItem() ? getSlot(1).getItem() : getSlot(0).getItem();
+		return GreenprintItem.isBound(stack) ? stack : ItemStack.EMPTY;
+	}
+
+	@Override
+	public void broadcastChanges() {
+		super.broadcastChanges();
+		if (!(viewer instanceof ServerPlayer player) || player.containerMenu != this)
+			return;
+		ItemStack stack = previewStack();
+		// A new upload may replace the same filename. Send once per inserted stack, only to this viewer.
+		if (stack == lastSent)
+			return;
+		lastSent = stack;
+		if (stack.isEmpty())
+			return;
+		try {
+			byte[] data = GreenprintFiles.readUploaded(stack);
+			CBPackets.sendToPlayer(new SlotPreview(containerId, stack.get(AllDataComponents.SCHEMATIC_OWNER),
+				stack.get(AllDataComponents.SCHEMATIC_FILE), data), player);
+		} catch (IOException | RuntimeException ignored) {
+			CBPackets.sendToPlayer(new SlotPreview(containerId, "", "", new byte[0]), player);
+		}
+	}
+
+	@Nullable
+	SlotPreview slotPreview() {
+		ItemStack stack = previewStack();
+		if (preview == null || !preview.owner.equals(stack.get(AllDataComponents.SCHEMATIC_OWNER))
+			|| !preview.file.equals(stack.get(AllDataComponents.SCHEMATIC_FILE)))
+			return null;
+		return preview;
+	}
+
+	public record SlotPreview(int containerId, String owner, String file, byte[] data) {
+		public SlotPreview(FriendlyByteBuf buffer) {
+			this(buffer.readVarInt(), buffer.readUtf(GreenprintFiles.MAX_NAME), buffer.readUtf(GreenprintFiles.MAX_NAME),
+				buffer.readByteArray(GreenprintFiles.MAX_TRANSFER));
+		}
+
+		public void write(FriendlyByteBuf buffer) {
+			buffer.writeVarInt(containerId);
+			buffer.writeUtf(owner, GreenprintFiles.MAX_NAME);
+			buffer.writeUtf(file, GreenprintFiles.MAX_NAME);
+			buffer.writeByteArray(data);
+		}
+
+		public void handle(Player player) {
+			if (player.containerMenu instanceof GreenprintTableMenu menu && menu.containerId == containerId)
+				menu.preview = data.length == 0 ? null : this;
+		}
 	}
 
 	@Override
 	public boolean stillValid(Player player) {
-		return player.level().isLoaded(pos) && stillValid(access, player, CBBlocks.GREENPRINT_TABLE.get());
+		return table != null && !table.isRemoved() && table.getLevel() == player.level()
+			&& player.level().getBlockEntity(table.getBlockPos()) == table
+			&& player.distanceToSqr(table.getBlockPos().getCenter()) <= 64;
 	}
 
 	@Override
@@ -78,7 +130,7 @@ public class GreenprintTableMenu extends AbstractContainerMenu {
 			return ItemStack.EMPTY;
 		Slot slot = getSlot(index);
 		ItemStack stack = slot.getItem();
-		if (stack.isEmpty())
+		if (stack.isEmpty() || !slot.mayPickup(player))
 			return ItemStack.EMPTY;
 		ItemStack original = stack.copy();
 		boolean moved = index < 2 ? moveItemStackTo(stack, 2, slots.size(), true)
@@ -91,12 +143,5 @@ public class GreenprintTableMenu extends AbstractContainerMenu {
 			slot.setChanged();
 		slot.onTake(player, stack);
 		return original;
-	}
-
-	@Override
-	public void removed(Player player) {
-		super.removed(player);
-		if (player instanceof ServerPlayer)
-			clearContainer(player, workspace);
 	}
 }

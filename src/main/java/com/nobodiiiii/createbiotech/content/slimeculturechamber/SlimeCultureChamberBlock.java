@@ -17,7 +17,6 @@ import com.simibubi.create.api.equipment.goggles.IProxyHoveringInformation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
@@ -130,10 +129,6 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 		if (player.isSpectator() || !player.mayBuild() || !box && !GreenprintItem.isBound(stack))
 			return ItemInteractionResult.FAIL;
 		if (!level.isClientSide) {
-			if (!box && !GreenprintItem.canCultivate(stack)) {
-				player.displayClientMessage(Component.translatable("message.create_biotech.greenprint.invalid_target"), true);
-				return ItemInteractionResult.FAIL;
-			}
 			SlimeCultureChamberBlockEntity be = controller(level, pos, state);
 			if (be == null)
 				return ItemInteractionResult.FAIL;

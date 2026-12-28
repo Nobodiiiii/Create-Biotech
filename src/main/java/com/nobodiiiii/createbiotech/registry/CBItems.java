@@ -33,6 +33,7 @@ import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltConnectorItem;
 import com.nobodiiiii.createbiotech.content.processing.basin.CapturedSmallSlimeItem;
 import com.nobodiiiii.createbiotech.content.slimebelt.SlimeBeltConnectorItem;
 import com.nobodiiiii.createbiotech.content.slimeculturechamber.SlimeCultureChamberItem;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintAndQuillItem;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
 import com.nobodiiiii.createbiotech.content.smartglue.SmartSuperGlueItem;
 import com.nobodiiiii.createbiotech.content.spiderassemblytable.SpiderAssemblyTableItem;
@@ -245,6 +246,12 @@ public class CBItems {
 
 	public static final DeferredHolder<Item, Item> CAPTURED_SMALL_SLIME = ITEMS.register("captured_small_slime",
 		() -> new CapturedSmallSlimeItem(new Item.Properties().stacksTo(4)));
+
+	public static final DeferredHolder<Item, Item> EMPTY_GREENPRINT = ITEMS.register("empty_greenprint",
+		() -> new Item(new Item.Properties().stacksTo(1)));
+
+	public static final DeferredHolder<Item, GreenprintAndQuillItem> GREENPRINT_AND_QUILL =
+		ITEMS.register("greenprint_and_quill", () -> new GreenprintAndQuillItem(new Item.Properties().stacksTo(1)));
 
 	public static final DeferredHolder<Item, GreenprintItem> GREENPRINT = ITEMS.register("greenprint",
 		() -> new GreenprintItem(new Item.Properties().stacksTo(1)));

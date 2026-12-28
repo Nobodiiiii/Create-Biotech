@@ -1,5 +1,8 @@
 package com.nobodiiiii.createbiotech.network;
 
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintOpenPacket;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintPromptScreen;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintTableMenu;
 import com.nobodiiiii.createbiotech.content.surgery.stats.BionicStatsPacket;
 
 import com.nobodiiiii.createbiotech.client.BionicTraitDonorIndex;
@@ -42,7 +45,11 @@ final class CBClientPacketHandlers {
 	private CBClientPacketHandlers() {}
 
 	static void handle(Object packet, LocalPlayer player) {
-		if (packet instanceof PowerBeltEntityAnimationPacket powerBeltAnimation) {
+		if (packet instanceof GreenprintOpenPacket greenprint) {
+			GreenprintPromptScreen.open(greenprint);
+		} else if (packet instanceof GreenprintTableMenu.SlotPreview preview) {
+			preview.handle(player);
+		} else if (packet instanceof PowerBeltEntityAnimationPacket powerBeltAnimation) {
 			powerBeltAnimation.handle(player);
 		} else if (packet instanceof BioPackagerContraptionAnimationPacket bioPackagerAnimation) {
 			bioPackagerAnimation.handle(player);

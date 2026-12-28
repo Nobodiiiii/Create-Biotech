@@ -25,6 +25,7 @@ import org.joml.Vector4f;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import com.nobodiiiii.createbiotech.compat.iris.IrisRenderGroups;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicHandler;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicCubeGeometry;
 import com.nobodiiiii.createbiotech.content.slimemimic.client.SlimeMimicDeathClient;
@@ -102,6 +103,9 @@ public final class SurgicalCapturedRenderPlan {
 	private final List<SourceBatch> extras;
 	private final BitSet woolCubes = new BitSet();
 	private final Map<SurgicalCapturedRenderPlan, List<Component>> equipmentLayers = new IdentityHashMap<>();
+	// Render-thread only. Geometry queries never need the material passes.
+	@Nullable private MaterialDraw[] sourceDraws;
+	@Nullable private MaterialDraw[] slimeDraws;
 
 	SurgicalCapturedRenderPlan(List<Component> components, List<SourceBatch> extras) {
 		this(components, components, extras, false);
@@ -211,7 +215,7 @@ public final class SurgicalCapturedRenderPlan {
 		for (Component layer : layers) {
 			if (SurgicalMaterialBinding.isHeadEquipment(layer)) continue;
 			for (SourceBatch batch : layer.batches)
-				batch.renderSource(poseStack, buffer, light, offset, rotation, center, true, hurt);
+				batch.renderSource(poseStack, buffer, light, offset, rotation, center, hurt);
 		}
 		poseStack.popPose();
 	}
@@ -222,7 +226,7 @@ public final class SurgicalCapturedRenderPlan {
 		PoseStack poseStack, MultiBufferSource buffer, int light, @Nullable Boolean hurt) {
 		for (Component layer : equipmentLayers(equipped)) {
 			if (!SurgicalMaterialBinding.isHeadEquipment(layer) || !isPresent(layer.id, expectedCubeCount, presentCubes)) continue;
-			layer.renderSource(poseStack, buffer, light, cubeOffsets.get(layer.id), cubeRotations.get(layer.id), true, hurt);
+			layer.renderSource(poseStack, buffer, light, cubeOffsets.get(layer.id), cubeRotations.get(layer.id), hurt);
 		}
 	}
 
@@ -501,9 +505,68 @@ public final class SurgicalCapturedRenderPlan {
 			renderSourceGeometry, shadowPass, hurtOverlay, extras);
 	}
 
+	private record MaterialDraw(Component owner, SourceBatch batch, RenderType material) {}
+	private static final MaterialDraw[] NO_DRAWS = new MaterialDraw[0];
+	private static final Comparator<MaterialDraw> CAPTURE_ORDER =
+		Comparator.comparingInt(draw -> draw.batch.streamId);
+
+	/**
+	 * Recovery binds overlays to individual cubes for editing. Replaying them cube by cube would
+	 * submit base, overlay, base again and give Iris contradictory ordering edges. Recover the
+	 * original stream order once, retaining references to the cubes for their live transforms.
+	 */
+	private MaterialDraw[] materialDraws(boolean source) {
+		MaterialDraw[] cached = source ? sourceDraws : slimeDraws;
+		if (cached != null)
+			return cached;
+
+		List<MaterialDraw> draws = null;
+		boolean ordered = true;
+		int lastStream = -1;
+		for (Component component : appearanceComponents) {
+			List<SourceBatch> batches = source || component.preserveSource ? component.batches : component.surfaceOverlays;
+			if (batches.isEmpty())
+				continue;
+			if (draws == null)
+				draws = new ArrayList<>();
+			for (SourceBatch batch : batches) {
+				ordered &= lastStream <= batch.streamId;
+				lastStream = batch.streamId;
+				draws.add(new MaterialDraw(component, batch, batch.material(source)));
+			}
+		}
+		if (draws != null && !ordered)
+			draws.sort(CAPTURE_ORDER);
+		MaterialDraw[] result = draws == null ? NO_DRAWS : draws.toArray(MaterialDraw[]::new);
+		if (source)
+			sourceDraws = result;
+		else
+			slimeDraws = result;
+		return result;
+	}
+
 	private void draw(PoseStack poseStack, MultiBufferSource buffer, int packedLight, int expectedCubeCount,
 		BitSet presentCubes, Map<Integer, Vec3> cubeOffsets, Map<Integer, SurgicalCubeRotation> cubeRotations,
 		boolean renderSourceGeometry, boolean shadowPass, @Nullable Boolean hurtOverlay, List<SourceBatch> extraBatches) {
+		MaterialDraw[] draws = materialDraws(renderSourceGeometry);
+		// Stream ids are sorted. Slime form also has a core and, outside shadow passes, a shell.
+		boolean multipleStreams = draws.length > 1 && draws[0].batch.streamId != draws[draws.length - 1].batch.streamId;
+		boolean layered = multipleStreams || !extraBatches.isEmpty()
+			|| !renderSourceGeometry && (draws.length > 0 || !shadowPass);
+		boolean startedGroup = layered && IrisRenderGroups.maybeStartGroup(buffer);
+		try {
+			drawMaterials(poseStack, buffer, packedLight, expectedCubeCount, presentCubes, cubeOffsets, cubeRotations,
+				renderSourceGeometry, shadowPass, hurtOverlay, extraBatches, draws);
+		} finally {
+			if (startedGroup)
+				IrisRenderGroups.endGroup(buffer);
+		}
+	}
+
+	private void drawMaterials(PoseStack poseStack, MultiBufferSource buffer, int packedLight, int expectedCubeCount,
+		BitSet presentCubes, Map<Integer, Vec3> cubeOffsets, Map<Integer, SurgicalCubeRotation> cubeRotations,
+		boolean renderSourceGeometry, boolean shadowPass, @Nullable Boolean hurtOverlay, List<SourceBatch> extraBatches,
+		MaterialDraw[] draws) {
 		// Only a full-body bake requests separate streams. Appearance cubes can share a surgical
 		// id, and two donors can reuse the same cached plan, so scope the mapping to this draw.
 		Map<Component, MultiBufferSource> parts = null;
@@ -513,30 +576,23 @@ public final class SurgicalCapturedRenderPlan {
 				if (isPresent(component.id, expectedCubeCount, presentCubes))
 					parts.put(component, capture.nextComponent());
 		}
-		if (renderSourceGeometry) {
-			for (Component component : appearanceComponents)
-				if (isPresent(component.id, expectedCubeCount, presentCubes))
-					component.renderSource(poseStack, parts == null ? buffer : parts.get(component), packedLight,
-						cubeOffsets.get(component.id), cubeRotations.get(component.id), true, hurtOverlay);
-		} else {
-			for (Component component : appearanceComponents) {
-				if (!isPresent(component.id, expectedCubeCount, presentCubes))
-					continue;
-				MultiBufferSource target = parts == null ? buffer : parts.get(component);
-				if (component.preserveSource)
-					component.renderSource(poseStack, target, packedLight, cubeOffsets.get(component.id),
-						cubeRotations.get(component.id), false, hurtOverlay);
-				else
-					component.renderSlime(poseStack, target, packedLight, cubeOffsets.get(component.id),
-						cubeRotations.get(component.id), false, hurtOverlay);
+		if (!renderSourceGeometry)
+			drawSlimePass(poseStack, buffer, parts, packedLight, expectedCubeCount, presentCubes, cubeOffsets,
+				cubeRotations, false, hurtOverlay);
+
+		// Consecutive quads of the same material share one consumer, except when baking part ids.
+		RenderType previous = null;
+		VertexConsumer consumer = null;
+		for (MaterialDraw draw : draws) {
+			Component component = draw.owner;
+			if (!isPresent(component.id, expectedCubeCount, presentCubes))
+				continue;
+			if (parts != null || previous != draw.material) {
+				consumer = SlimeShellRenderType.buffer(parts == null ? buffer : parts.get(component), draw.material);
+				previous = draw.material;
 			}
-			// Villager professions, emissive eyes and similar layers intentionally redraw the
-			// same model cube with another material. Keep those pixels attached to the one
-			// surgical component instead of admitting duplicate topology or discarding them.
-			for (Component component : appearanceComponents)
-				if (!component.preserveSource && isPresent(component.id, expectedCubeCount, presentCubes))
-					component.renderSurfaceOverlays(poseStack, parts == null ? buffer : parts.get(component), packedLight,
-						cubeOffsets.get(component.id), cubeRotations.get(component.id), hurtOverlay);
+			draw.batch.emit(poseStack, consumer, packedLight, cubeOffsets.get(component.id),
+				cubeRotations.get(component.id), component.rotationCenter, hurtOverlay);
 		}
 
 		// Lines, text, beams and genuinely non-cuboid meshes are visual effects rather than
@@ -546,10 +602,25 @@ public final class SurgicalCapturedRenderPlan {
 
 		// Blend against the finished core and donor layers. Only the core casts a gel part's shadow.
 		if (!renderSourceGeometry && !shadowPass)
-			for (Component component : appearanceComponents)
-				if (!component.preserveSource && isPresent(component.id, expectedCubeCount, presentCubes))
-					component.renderSlime(poseStack, parts == null ? buffer : parts.get(component), packedLight,
-						cubeOffsets.get(component.id), cubeRotations.get(component.id), true, hurtOverlay);
+			drawSlimePass(poseStack, buffer, parts, packedLight, expectedCubeCount, presentCubes, cubeOffsets,
+				cubeRotations, true, hurtOverlay);
+	}
+
+	private void drawSlimePass(PoseStack poseStack, MultiBufferSource buffer,
+		@Nullable Map<Component, MultiBufferSource> parts, int packedLight, int expectedCubeCount,
+		BitSet presentCubes, Map<Integer, Vec3> cubeOffsets, Map<Integer, SurgicalCubeRotation> cubeRotations,
+		boolean outer, @Nullable Boolean hurtOverlay) {
+		VertexConsumer consumer = null;
+		for (Component component : appearanceComponents) {
+			if (component.preserveSource || !isPresent(component.id, expectedCubeCount, presentCubes))
+				continue;
+			if (consumer == null || parts != null) {
+				MultiBufferSource target = parts == null ? buffer : parts.get(component);
+				consumer = outer ? SlimeShellRenderType.buffer(target) : target.getBuffer(INNER_RENDER_TYPE);
+			}
+			component.renderSlime(poseStack, consumer, packedLight, cubeOffsets.get(component.id),
+				cubeRotations.get(component.id), outer, hurtOverlay);
+		}
 	}
 
 	SurgicalModelRenderContext.Snapshot renderSingleCube(PoseStack poseStack, MultiBufferSource buffer,
@@ -750,19 +821,19 @@ public final class SurgicalCapturedRenderPlan {
 			}
 		}
 
-		void addVisibleBatch(RenderType renderType, List<SurgicalRenderCapture.CapturedVertex> vertices) {
+		void addVisibleBatch(int streamId, RenderType renderType, List<SurgicalRenderCapture.CapturedVertex> vertices) {
 			preserveMaterial |= SurgicalMaterialBinding.isMushroomMaterial(renderType, vertices);
 			boolean surfaceOverlay = primaryRenderType != renderType;
 			if (topology && faceGrids.isEmpty())
 				faceGrids = SurgicalMeshRecovery.recoverFaceGrids(cuboid, renderType, vertices);
-			SourceBatch batch = new SourceBatch(renderType, List.copyOf(vertices), surfaceOverlay);
+			SourceBatch batch = new SourceBatch(streamId, renderType, List.copyOf(vertices), surfaceOverlay);
 			batches.add(batch);
 			if (surfaceOverlay)
 				surfaceOverlays.add(batch);
 		}
 
-		void addSurfaceOverlayBatch(RenderType renderType, List<SurgicalRenderCapture.CapturedVertex> vertices) {
-			SourceBatch batch = new SourceBatch(renderType, List.copyOf(vertices), true);
+		void addSurfaceOverlayBatch(int streamId, RenderType renderType, List<SurgicalRenderCapture.CapturedVertex> vertices) {
+			SourceBatch batch = new SourceBatch(streamId, renderType, List.copyOf(vertices), true);
 			batches.add(batch);
 			surfaceOverlays.add(batch);
 		}
@@ -898,22 +969,12 @@ public final class SurgicalCapturedRenderPlan {
 		}
 
 		private void renderSource(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
-			@Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation,
-			boolean offsetSurfaceOverlays, @Nullable Boolean hurtOverlay) {
+			@Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation, @Nullable Boolean hurtOverlay) {
 			for (SourceBatch batch : batches)
-				batch.renderSource(poseStack, buffer, packedLight, offset, rotation, rotationCenter,
-					offsetSurfaceOverlays, hurtOverlay);
+				batch.renderSource(poseStack, buffer, packedLight, offset, rotation, rotationCenter, hurtOverlay);
 		}
 
-		private void renderSurfaceOverlays(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
-			@Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation,
-			@Nullable Boolean hurtOverlay) {
-			for (SourceBatch batch : surfaceOverlays)
-				batch.renderSurfaceOverlay(poseStack, buffer, packedLight, offset, rotation, rotationCenter,
-					hurtOverlay);
-		}
-
-		private void renderSlime(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
+		private void renderSlime(PoseStack poseStack, VertexConsumer consumer, int packedLight,
 			@Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation, boolean outer,
 			@Nullable Boolean hurtOverlay) {
 			PoseStack cubePose = new PoseStack();
@@ -947,8 +1008,6 @@ public final class SurgicalCapturedRenderPlan {
 				? OverlayTexture.NO_OVERLAY
 				: packed(batches.getFirst().vertices.getFirst().overlayU(),
 					overlayV(batches.getFirst().vertices.getFirst(), hurtOverlay));
-			VertexConsumer consumer = outer ? SlimeShellRenderType.buffer(buffer)
-				: buffer.getBuffer(INNER_RENDER_TYPE);
 			(outer ? outerCube() : innerCube()).render(cubePose, consumer, packedLight, overlay, 0xFFFFFFFF);
 		}
 
@@ -996,47 +1055,32 @@ public final class SurgicalCapturedRenderPlan {
 		}
 	}
 
-	record SourceBatch(RenderType renderType, List<SurgicalRenderCapture.CapturedVertex> vertices, boolean surfaceOverlay) {
+	record SourceBatch(int streamId, RenderType renderType, List<SurgicalRenderCapture.CapturedVertex> vertices,
+		boolean surfaceOverlay) {
 		private void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
 			@Nullable Vec3 offset, @Nullable Boolean hurtOverlay) {
-			render(poseStack, buffer, packedLight, offset, SurgicalCubeRotation.IDENTITY,
-				new Vector3f(), renderType, hurtOverlay);
+			emit(poseStack, SlimeShellRenderType.buffer(buffer, renderType), packedLight, offset,
+				SurgicalCubeRotation.IDENTITY, new Vector3f(), hurtOverlay);
 		}
 
 		private void renderSource(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
 			@Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation, Vector3f center,
-			boolean offsetSurfaceOverlay, @Nullable Boolean hurtOverlay) {
-			if (surfaceOverlay)
-				renderSurfaceOverlay(poseStack, buffer, packedLight, offset, rotation, center,
-					offsetSurfaceOverlay, hurtOverlay);
-			else
-				render(poseStack, buffer, packedLight, offset, rotation, center, renderType, hurtOverlay);
-		}
-
-		private void renderSurfaceOverlay(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
-			@Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation, Vector3f center,
 			@Nullable Boolean hurtOverlay) {
-			renderSurfaceOverlay(poseStack, buffer, packedLight, offset, rotation, center, false, hurtOverlay);
+			emit(poseStack, SlimeShellRenderType.buffer(buffer, material(true)), packedLight,
+				offset, rotation, center, hurtOverlay);
 		}
 
-		private void renderSurfaceOverlay(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
-			@Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation, Vector3f center,
-			boolean depthOffset, @Nullable Boolean hurtOverlay) {
-			RenderType effectiveRenderType = renderType;
+		private RenderType material(boolean projected) {
+			if (!projected || !surfaceOverlay)
+				return renderType;
+			// Projected overlays share vertices with the source instead of sitting above an inset core.
 			ResourceLocation texture = SurgicalMaterialBinding.renderTypeTexture(renderType);
-			// Villager type, profession and level layers redraw the exact source-model vertices.
-			// The projected source has no inset slime shell to separate those coplanar fragments,
-			// so retain the original material but use vanilla's view-space Z offset for cutout layers.
-			if (depthOffset && texture != null && renderType == RenderType.entityCutoutNoCull(texture))
-				effectiveRenderType = RenderType.entityCutoutNoCullZOffset(texture);
-			render(poseStack, buffer, packedLight, offset, rotation, center, effectiveRenderType,
-				hurtOverlay);
+			return texture != null && renderType == RenderType.entityCutoutNoCull(texture)
+				? RenderType.entityCutoutNoCullZOffset(texture) : renderType;
 		}
 
-		private void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, @Nullable Vec3 offset,
-			@Nullable SurgicalCubeRotation rotation, Vector3f center, RenderType effectiveRenderType,
-			@Nullable Boolean hurtOverlay) {
-			VertexConsumer consumer = SlimeShellRenderType.buffer(buffer, effectiveRenderType);
+		private void emit(PoseStack poseStack, VertexConsumer consumer, int packedLight, @Nullable Vec3 offset,
+			@Nullable SurgicalCubeRotation rotation, Vector3f center, @Nullable Boolean hurtOverlay) {
 			Matrix4f pose = poseStack.last().pose();
 			Matrix3f normal = poseStack.last().normal();
 			float offsetX = offset == null ? 0.0f : (float) offset.x;

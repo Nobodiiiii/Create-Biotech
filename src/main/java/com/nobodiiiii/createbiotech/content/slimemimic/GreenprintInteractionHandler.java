@@ -35,10 +35,10 @@ public final class GreenprintInteractionHandler {
 	}
 
 	private static InteractionResult record(PlayerInteractEvent event, Entity target) {
-		if (!(event.getItemStack().getItem() instanceof GreenprintItem item))
+		if (event.getItemStack().getItem() instanceof GreenprintItem)
+			return GreenprintItem.preview(event.getEntity(), event.getHand());
+		if (!(event.getItemStack().getItem() instanceof GreenprintAndQuillItem item))
 			return InteractionResult.PASS;
-		if (event.getEntity().isShiftKeyDown())
-			return item.clearBinding(event.getItemStack(), event.getEntity());
 		if (target instanceof PartEntity<?> part)
 			target = part.getParent();
 		// Intercept before trading, mounting or entity-specific interaction consumes the click.

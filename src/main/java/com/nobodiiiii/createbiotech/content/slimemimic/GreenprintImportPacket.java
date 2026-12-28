@@ -1,45 +1,30 @@
 package com.nobodiiiii.createbiotech.content.slimemimic;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtAccounter;
-import net.minecraft.nbt.NbtIo;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
-/** Transfers the selected client file without sending its filename or writing it to the server. */
-public record GreenprintImportPacket(int containerId, byte[] compressed) {
-	static final int MAX_FILE_BYTES = 512 * 1024;
-	static final long MAX_NBT_BYTES = 2 * 1024 * 1024;
+/** The first chunk requires the open menu. Remaining chunks belong to that player's table upload. */
+public record GreenprintImportPacket(BlockPos pos, int containerId, String name, int total, int offset, byte[] data) {
+	static final int MAX_CHUNK = 30 * 1024;
 
 	public GreenprintImportPacket(FriendlyByteBuf buffer) {
-		this(buffer.readVarInt(), buffer.readByteArray(MAX_FILE_BYTES));
+		this(buffer.readBlockPos(), buffer.readVarInt(), buffer.readUtf(GreenprintFiles.MAX_NAME),
+			buffer.readVarInt(), buffer.readVarInt(), buffer.readByteArray(MAX_CHUNK));
 	}
 
 	public void write(FriendlyByteBuf buffer) {
+		buffer.writeBlockPos(pos);
 		buffer.writeVarInt(containerId);
-		buffer.writeByteArray(compressed);
-	}
-
-	static CompoundTag decode(byte[] data) throws IOException {
-		return NbtIo.readCompressed(new ByteArrayInputStream(data), NbtAccounter.create(MAX_NBT_BYTES));
+		buffer.writeUtf(name, GreenprintFiles.MAX_NAME);
+		buffer.writeVarInt(total);
+		buffer.writeVarInt(offset);
+		buffer.writeByteArray(data);
 	}
 
 	public void handle(ServerPlayer player) {
-		if (!(player.containerMenu instanceof GreenprintTableMenu menu) || menu.containerId != containerId
-			|| !menu.canReceive(player))
-			return;
-		boolean imported;
-		try {
-			var file = decode(compressed);
-			imported = menu.importFile(player, file);
-		} catch (IOException | RuntimeException exception) {
-			imported = false;
-		}
-		if (!imported)
-			player.displayClientMessage(Component.translatable("message.create_biotech.greenprint_table.invalid_file"), false);
+		if (!player.isSpectator() && player.level().isLoaded(pos)
+			&& player.level().getBlockEntity(pos) instanceof GreenprintTableBlockEntity table)
+			table.receive(player, this);
 	}
 }

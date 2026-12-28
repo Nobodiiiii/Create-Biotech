@@ -1,0 +1,12 @@
+{
+  "sources": [
+    {
+      "type": "paletted_permutations",
+      "textures": ["create:gui/schematics", "create:gui/widgets", "create:gui/schematics_2"],
+      "palette_key": "create_biotech:color_palettes/schematic_table",
+      "permutations": {
+        "greenprint": "create_biotech:color_palettes/greenprint_table"
+      }
+    }
+  ]
+}

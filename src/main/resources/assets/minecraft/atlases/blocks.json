@@ -1,6 +1,14 @@
 {
   "sources": [
     {
+      "type": "paletted_permutations",
+      "textures": ["create:block/schematic_table_side"],
+      "palette_key": "create_biotech:color_palettes/schematic_table",
+      "permutations": {
+        "greenprint": "create_biotech:color_palettes/greenprint_table"
+      }
+    },
+    {
       "type": "directory",
       "source": "entity/villager",
       "prefix": "entity/villager/"

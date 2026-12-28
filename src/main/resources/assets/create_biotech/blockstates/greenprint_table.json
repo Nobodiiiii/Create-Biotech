@@ -1,5 +1,8 @@
 {
   "variants": {
-    "": { "model": "create_biotech:block/greenprint_table" }
+    "facing=east": { "model": "create_biotech:block/greenprint_table", "y": 270 },
+    "facing=north": { "model": "create_biotech:block/greenprint_table", "y": 180 },
+    "facing=south": { "model": "create_biotech:block/greenprint_table" },
+    "facing=west": { "model": "create_biotech:block/greenprint_table", "y": 90 }
   }
 }

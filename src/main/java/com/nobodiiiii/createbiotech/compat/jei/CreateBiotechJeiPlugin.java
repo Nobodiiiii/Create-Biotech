@@ -8,7 +8,6 @@ import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.client.BionicTraitDonorIndex;
 import com.nobodiiiii.createbiotech.client.CBItemSearchAliases;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ComputerScratchScreen;
-import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintTableScreen;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.content.creeperblastchamber.CreeperBlastChamberHighPressureRecipe;
 import com.nobodiiiii.createbiotech.content.endermanstockkeeper.EndermanStockKeeperRequestMenu;
@@ -131,12 +130,6 @@ public class CreateBiotechJeiPlugin implements IModPlugin {
 
 	@Override
 	public void registerGuiHandlers(IGuiHandlerRegistration registration) {
-		registration.addGuiContainerHandler(GreenprintTableScreen.class, new IGuiContainerHandler<GreenprintTableScreen>() {
-			@Override
-			public List<Rect2i> getGuiExtraAreas(GreenprintTableScreen screen) {
-				return screen.getExtraAreas();
-			}
-		});
 		registration.addGhostIngredientHandler(ComputerScratchScreen.class, new ComputerGhostIngredientHandler());
 		registration.addGuiContainerHandler(ComputerScratchScreen.class, new IGuiContainerHandler<ComputerScratchScreen>() {
 			@Override

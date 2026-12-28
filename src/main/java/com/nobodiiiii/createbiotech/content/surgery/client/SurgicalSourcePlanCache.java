@@ -12,6 +12,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalProfiler;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
@@ -96,6 +97,9 @@ final class SurgicalSourcePlanCache {
 	static SurgicalModelRenderContext.Snapshot geometryDeferred(LivingEntity preview, int cubeCount,
 		BitSet presentCubes, Map<Integer, Vec3> offsets, Map<Integer, SurgicalCubeRotation> rotations,
 		PoseStack poseStack, float yaw, @Nullable Vec3 cameraPosition) {
+		// Client ticks can precede the first world frame. Even an offscreen capture checks
+		// name visibility against the dispatcher camera, so let the caller retry once it's ready.
+		if (Minecraft.getInstance().getEntityRenderDispatcher().camera == null) return null;
 		SurgicalSourceModelRenderer.preparePreview(preview, yaw);
 		EntityRenderer<LivingEntity> renderer = SurgicalSourceModelRenderer.renderer(preview);
 		MimicProfile profile = SurgicalSourceModelRenderer.PREVIEW_PROFILES.get(preview);

@@ -61,7 +61,10 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableShovelPacket;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableTileShovelPacket;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableSymmetryPacket;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicAttackActionPacket;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintAndQuillItem;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintImportPacket;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintOpenPacket;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintTableMenu;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicDeathGeometryPacket;
 
 import net.createmod.catnip.annotations.ClientOnly;
@@ -84,7 +87,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 public final class CBPackets {
 
-	private static final String NETWORK_VERSION = "84";
+	private static final String NETWORK_VERSION = "86";
 	private static final List<ServerRegistration<?>> SERVERBOUND = new ArrayList<>();
 	private static final List<ClientRegistration<?>> CLIENTBOUND = new ArrayList<>();
 	private static final Map<Class<?>, Integer> SERVERBOUND_IDS = new HashMap<>();
@@ -159,6 +162,8 @@ public final class CBPackets {
 			SurgicalJointSelectionPacket::write, SurgicalJointSelectionPacket::handle);
 		registerServer(GreenprintImportPacket.class, GreenprintImportPacket::new,
 			GreenprintImportPacket::write, GreenprintImportPacket::handle);
+		registerServer(GreenprintAndQuillItem.Finish.class, GreenprintAndQuillItem.Finish::new,
+			GreenprintAndQuillItem.Finish::write, GreenprintAndQuillItem.Finish::handle);
 
 		registerServer(DevouredBodyMeasurementPacket.class, DevouredBodyMeasurementPacket::new,
 			DevouredBodyMeasurementPacket::write, DevouredBodyMeasurementPacket::handle);
@@ -167,6 +172,9 @@ public final class CBPackets {
 		registerServer(ComputerLeverPacket.class, ComputerLeverPacket::new,
 			ComputerLeverPacket::write, ComputerLeverPacket::handle);
 
+		registerClient(GreenprintOpenPacket.class, GreenprintOpenPacket::new, GreenprintOpenPacket::write);
+		registerClient(GreenprintTableMenu.SlotPreview.class, GreenprintTableMenu.SlotPreview::new,
+			GreenprintTableMenu.SlotPreview::write);
 		registerClient(PowerBeltEntityAnimationPacket.class, PowerBeltEntityAnimationPacket::new,
 			PowerBeltEntityAnimationPacket::write);
 		registerClient(BioPackagerContraptionAnimationPacket.class, BioPackagerContraptionAnimationPacket::new,

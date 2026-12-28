@@ -46,7 +46,7 @@ final class SurgicalMeshRecovery {
 			List<SurgicalRenderCapture.CapturedVertex> vertices = stream.vertices;
 			if (stream.preserveSource || stream.renderType.mode() != VertexFormat.Mode.QUADS) {
 				if (!vertices.isEmpty())
-					extras.add(new SurgicalCapturedRenderPlan.SourceBatch(stream.renderType, List.copyOf(vertices), false));
+					extras.add(new SurgicalCapturedRenderPlan.SourceBatch(stream.id, stream.renderType, List.copyOf(vertices), false));
 				continue;
 			}
 
@@ -80,11 +80,11 @@ final class SurgicalMeshRecovery {
 				if (topology) builder.observeNames(candidateVertices);
 				builder.observeMaterial(stream.renderType);
 				if (SurgicalMaterialBinding.hasVisibleQuad(stream.renderType, candidateVertices))
-					builder.addVisibleBatch(stream.renderType, candidateVertices);
+					builder.addVisibleBatch(stream.id, stream.renderType, candidateVertices);
 				cursor += candidateVertices.size();
 			}
 			if (cursor < vertices.size())
-				extras.add(new SurgicalCapturedRenderPlan.SourceBatch(stream.renderType,
+				extras.add(new SurgicalCapturedRenderPlan.SourceBatch(stream.id, stream.renderType,
 					List.copyOf(vertices.subList(cursor, vertices.size())), false));
 		}
 
@@ -94,14 +94,14 @@ final class SurgicalMeshRecovery {
 		for (SurgicalCapturedRenderPlan.PendingMesh mesh : connectedPendingMeshes(pendingQuads)) {
 			SurgicalCapturedRenderPlan.ComponentBuilder overlayOwner = SurgicalMaterialBinding.surfaceOverlayOwner(mesh.vertices(), recoveredBuilders);
 			if (overlayOwner != null) {
-				overlayOwner.addSurfaceOverlayBatch(mesh.renderType(), mesh.vertices());
+				overlayOwner.addSurfaceOverlayBatch(mesh.streamId(), mesh.renderType(), mesh.vertices());
 				continue;
 			}
 
 			SurgicalCapturedRenderPlan.RecoveredCuboid bounds = syntheticBounds(mesh.vertices());
 			if (bounds == null || isFlat(bounds) && !sharesCapturedTexture(mesh.renderType(), recoveredBuilders)
 				&& !SurgicalMaterialBinding.isMushroomMaterial(mesh.renderType(), mesh.vertices())) {
-				extras.add(new SurgicalCapturedRenderPlan.SourceBatch(mesh.renderType(), mesh.vertices(), false));
+				extras.add(new SurgicalCapturedRenderPlan.SourceBatch(mesh.streamId(), mesh.renderType(), mesh.vertices(), false));
 				continue;
 			}
 
@@ -120,7 +120,7 @@ final class SurgicalMeshRecovery {
 			builder.captureStreams.set(mesh.streamId());
 			if (topology) builder.observeNames(mesh.vertices());
 			builder.observeMaterial(mesh.renderType());
-			builder.addVisibleBatch(mesh.renderType(), mesh.vertices());
+			builder.addVisibleBatch(mesh.streamId(), mesh.renderType(), mesh.vertices());
 		}
 
 		List<SurgicalCapturedRenderPlan.ComponentBuilder> visible = recovered.values().stream()

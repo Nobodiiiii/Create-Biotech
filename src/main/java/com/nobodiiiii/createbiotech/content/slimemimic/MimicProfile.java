@@ -149,6 +149,12 @@ public final class MimicProfile {
 		return POOL.intern(new MimicProfile(entityTypeId, stableData, sanitizePreviewData(completeData), baby));
 	}
 
+	static MimicProfile fromGreenprint(EntityType<?> type, CompoundTag entity) {
+		Boolean baby = entity.contains("IsBaby", Tag.TAG_BYTE) ? entity.getBoolean("IsBaby") : null;
+		return POOL.intern(new MimicProfile(BuiltInRegistries.ENTITY_TYPE.getKey(type),
+			sanitizeSavedData(type, entity), new CompoundTag(), baby));
+	}
+
 	@Nullable
 	public static MimicProfile load(CompoundTag tag) {
 		int version = tag.getInt(VERSION_TAG);

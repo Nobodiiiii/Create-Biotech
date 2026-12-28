@@ -5,26 +5,22 @@ import org.jetbrains.annotations.Nullable;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
-import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
-import com.nobodiiiii.createbiotech.foundation.item.CBItemData;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintData;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.CustomData;
 
-/** The table and paper show the source form. The chamber grows the full 3D mimic. */
+/** The chamber paper shows the source form. The chamber grows the full 3D mimic. */
 public final class GreenprintPreview {
 	private static final GreenprintPreview EMPTY = new GreenprintPreview(null);
-	private static final LoadingCache<CustomData, GreenprintPreview> PREVIEWS = CacheBuilder.newBuilder()
+	private static final LoadingCache<CompoundTag, GreenprintPreview> PREVIEWS = CacheBuilder.newBuilder()
 		.weakKeys().maximumSize(32)
-		.build(CacheLoader.from(data -> fromBinding(CBItemData.readOnlySnapshot(data))));
+		.build(CacheLoader.from(GreenprintPreview::fromBinding));
 
 	@Nullable
 	private final CapturedEntityBoxHelper.CapturedEntityRenderData data;
@@ -35,13 +31,38 @@ public final class GreenprintPreview {
 		this.data = data;
 	}
 
-	public static GreenprintPreview of(ItemStack stack) {
-		CustomData component = CBItemData.getReadOnlyComponent(stack);
-		return component == null || !stack.is(CBItems.GREENPRINT.get()) ? EMPTY : PREVIEWS.getUnchecked(component);
+	public static GreenprintPreview of(@Nullable CompoundTag file) {
+		return file == null ? EMPTY : PREVIEWS.getUnchecked(file);
 	}
 
-	public static GreenprintPreview fromBinding(CompoundTag binding) {
-		CompoundTag entity = GreenprintItem.previewEntity(binding);
+	@Nullable
+	public static GreenprintPreview forDisplay(CompoundTag file) {
+		CompoundTag entity = GreenprintData.specimen(file);
+		if (entity == null)
+			return null;
+		entity.remove("Invisible");
+		var renderData = renderData(entity);
+		return renderData == null ? null : new GreenprintPreview(renderData);
+	}
+
+	public void renderInTable(GuiGraphics graphics, int x, int y, int size) {
+		if (data == null)
+			return;
+		var icon = CapturedEntityRenderManager.getOrSchedule(data, true, CapturedEntityRenderManager.RequestPriority.GUI);
+		if (icon != null && !icon.isEmpty())
+			CapturedEntityBoxIconRenderer.renderGuiIcon(graphics, icon, x, y, size);
+	}
+
+	public void renderModel(GuiGraphics graphics, int x, int y, float size, float yawOffset, float pitchOffset) {
+		if (data == null)
+			return;
+		var model = CapturedEntityRenderManager.getOrScheduleBody(data, CapturedEntityRenderManager.RequestPriority.GUI);
+		if (model != null && !model.parts().isEmpty())
+			CapturedEntityBoxIconRenderer.renderGuiBody(graphics, model, x, y, size, yawOffset, pitchOffset);
+	}
+
+	private static GreenprintPreview fromBinding(CompoundTag binding) {
+		CompoundTag entity = GreenprintData.previewEntity(binding);
 		if (entity == null)
 			return EMPTY;
 		return new GreenprintPreview(renderData(entity));
@@ -57,35 +78,19 @@ public final class GreenprintPreview {
 	}
 
 	@Nullable
-	public static BakedCapturedEntityIcon growingBody(ItemStack greenprint) {
+	public static BakedCapturedEntityIcon growingBody(@Nullable CompoundTag greenprint) {
 		GreenprintPreview preview = of(greenprint);
 		if (preview.data == null)
 			return null;
 		if (preview.body == null) {
-			CompoundTag snapshot = GreenprintItem.cultivationEntity(greenprint);
+			CompoundTag snapshot = GreenprintData.cultivationEntity(greenprint);
 			if (snapshot == null)
 				return null;
 			snapshot.remove("Invisible");
 			preview.body = renderData(snapshot);
 		}
-		return preview.body == null ? null : CapturedEntityRenderManager.getOrScheduleBody(preview.body);
-	}
-
-	public void renderInTable(GuiGraphics graphics, int x, int y, int size) {
-		if (data == null)
-			return;
-		graphics.flush();
-		Lighting.setupFor3DItems();
-		PoseStack pose = graphics.pose();
-		pose.pushPose();
-		try {
-			pose.translate(x, y, 120);
-			pose.scale(size, -size, size);
-			render(pose, graphics.bufferSource(), LightTexture.FULL_BRIGHT, CapturedEntityRenderManager.RequestPriority.GUI);
-			graphics.flush();
-		} finally {
-			pose.popPose();
-		}
+		return preview.body == null ? null
+			: CapturedEntityRenderManager.getOrScheduleBody(preview.body, CapturedEntityRenderManager.RequestPriority.WORLD);
 	}
 
 	public void renderOnPaper(PoseStack pose, MultiBufferSource buffer, int light) {

@@ -60,7 +60,7 @@ public final class SlimeCultureChamberRenderer implements BlockEntityRenderer<Sl
 			pose.mulPose(Axis.XP.rotationDegrees(-22.5f));
 			pose.translate(0, 4 / 16f, 1 / 16f + 1 / 1024f);
 			pose.scale(.7f, .7f, .7f);
-			GreenprintPreview.of(be.greenprint()).renderOnPaper(pose, buffer, light);
+			GreenprintPreview.of(be.specimen()).renderOnPaper(pose, buffer, light);
 		} finally {
 			pose.popPose();
 		}

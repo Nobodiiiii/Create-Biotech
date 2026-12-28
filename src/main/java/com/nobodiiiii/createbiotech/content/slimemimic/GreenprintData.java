@@ -1,0 +1,173 @@
+package com.nobodiiiii.createbiotech.content.slimemimic;
+
+import java.io.IOException;
+import java.util.List;
+
+import org.jetbrains.annotations.Nullable;
+
+import com.mojang.authlib.GameProfile;
+import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
+import com.nobodiiiii.createbiotech.entity.PlayerMimicEntity;
+import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
+import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
+
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+
+/** A file contains one specimen. Item stacks only identify the file. */
+public final class GreenprintData {
+	private static final String ENTITY_DATA = "MimicEntity";
+
+	private GreenprintData() {}
+
+	static CompoundTag capture(LivingEntity target) throws IOException {
+		CompoundTag snapshot = snapshot(target);
+		if (snapshot == null)
+			throw new IOException("No recordable body");
+		CompoundTag file = new CompoundTag();
+		file.put(ENTITY_DATA, snapshot);
+		return file;
+	}
+
+	/** Rebuild uploaded bodies from biological fields or a validated assembly. Never load arbitrary mob NBT. */
+	static CompoundTag fromUpload(CompoundTag file, ServerLevel level) throws IOException {
+		CompoundTag source = file.getCompound(ENTITY_DATA);
+		EntityType<?> type = EntityType.byString(source.getString("id")).orElseThrow(IOException::new);
+		LivingEntity body;
+		if (type == CBEntityTypes.SLIME_BIONIC.get()) {
+			SurgicalAssembly assembly = SurgicalAssembly.load(source.getCompound("SurgicalAssembly"));
+			if (assembly == null || !assembly.isReadyForEntity())
+				throw new IOException("Incomplete assembly");
+			SlimeBionicEntity bionic = CBEntityTypes.SLIME_BIONIC.get().create(level);
+			if (bionic == null)
+				throw new IOException("Unknown bionic entity");
+			bionic.setAssembly(assembly);
+			body = bionic;
+		} else if (type == CBEntityTypes.PLAYER_MIMIC.get()) {
+			GameProfile profile = PlayerMimicEntity.decodePlayerProfile(source.getCompound("ImitatedPlayer"));
+			PlayerMimicEntity mimic = CBEntityTypes.PLAYER_MIMIC.get().create(level);
+			if (profile == null || mimic == null)
+				throw new IOException("Invalid player profile");
+			mimic.setImitatedPlayer(profile);
+			body = mimic;
+		} else {
+			body = MimicProfile.fromGreenprint(type, source).createBiologicalEntity(level);
+			if (!(body instanceof Mob))
+				throw new IOException("Not a mob");
+		}
+		SlimeMimicHandler.setSlimeMimic(body, source.getBoolean(SlimeMimicHandler.SLIME_MIMIC_TAG));
+		return capture(body);
+	}
+
+	@Nullable
+	public static CompoundTag readForChamber(ItemStack stack) {
+		try {
+			CompoundTag file = GreenprintFiles.decode(GreenprintFiles.readUploaded(stack));
+			CompoundTag entity = file.getCompound(ENTITY_DATA);
+			EntityType<?> type = EntityType.byString(entity.getString("id")).orElse(null);
+			if (type == null || type == EntityType.PLAYER)
+				return null;
+			boolean body = entity.getBoolean(SlimeMimicHandler.SLIME_MIMIC_TAG)
+				|| entity.contains("SurgicalAssembly", Tag.TAG_COMPOUND);
+			return body || SlimeMimicHandler.canBecomeSlimeMimic(type) ? file : null;
+		} catch (IOException | RuntimeException e) {
+			return null;
+		}
+	}
+
+	@Nullable
+	public static CompoundTag cultivationEntity(@Nullable CompoundTag file) {
+		CompoundTag entity = specimen(file);
+		if (entity == null)
+			return null;
+		entity.putBoolean(SlimeMimicHandler.SLIME_MIMIC_TAG, true);
+		entity.getCompound("NeoForgeData").remove(SlimeMimicHandler.HAUNTED_MIMIC_TAG);
+		if (entity.contains("SurgicalAssembly", Tag.TAG_COMPOUND))
+			entity.putBoolean("BionicSourceForm", false);
+		return entity;
+	}
+
+	@Nullable
+	public static CompoundTag specimen(@Nullable CompoundTag file) {
+		if (file == null || !file.contains(ENTITY_DATA, Tag.TAG_COMPOUND))
+			return null;
+		CompoundTag entity = file.getCompound(ENTITY_DATA).copy();
+		prepareCopy(entity);
+		entity.remove("Team");
+		return entity;
+	}
+
+	@Nullable
+	public static CompoundTag previewEntity(CompoundTag file) {
+		CompoundTag entity = specimen(file);
+		if (entity == null)
+			return null;
+		entity.putBoolean(SlimeMimicHandler.SLIME_MIMIC_TAG, false);
+		if (entity.contains("SurgicalAssembly", Tag.TAG_COMPOUND))
+			entity.putBoolean("BionicSourceForm", true);
+		return entity;
+	}
+
+	static boolean canRecord(LivingEntity entity) {
+		if (!entity.isAlive() || entity.isSpectator())
+			return false;
+		// As in the dish, Mob excludes living utility entities such as Create packages.
+		return isRecordedBody(entity) || entity instanceof Player
+			|| entity instanceof Mob && !(entity instanceof SlimeBionicEntity);
+	}
+
+	@Nullable
+	private static CompoundTag snapshot(LivingEntity source) {
+		LivingEntity body = isRecordedBody(source) ? source : biologicalTemplate(source);
+		CompoundTag tag = new CompoundTag();
+		if (body == null || !body.saveAsPassenger(tag))
+			return null;
+		// A fresh Devourer defaults to a mimic, even when the recorded donor was cured.
+		if (body != source)
+			tag.putBoolean(SlimeMimicHandler.SLIME_MIMIC_TAG, false);
+		prepareCopy(tag);
+		return tag;
+	}
+
+	@Nullable
+	private static LivingEntity biologicalTemplate(LivingEntity source) {
+		// Never serialize a player's entity data or copy a donor's inventory and ownership.
+		GameProfile player;
+		if (source instanceof Player target)
+			player = target.getGameProfile();
+		else if (source instanceof PlayerMimicEntity target)
+			player = target.getImitatedPlayer();
+		else {
+			MimicProfile profile = MimicProfile.capture(source);
+			return profile == null ? null : profile.createBiologicalEntity(source.level());
+		}
+		if (player == null)
+			return null;
+		PlayerMimicEntity mimic = CBEntityTypes.PLAYER_MIMIC.get().create(source.level());
+		if (mimic == null)
+			return null;
+		mimic.setImitatedPlayer(player);
+		return mimic.getImitatedPlayer() == null ? null : mimic;
+	}
+
+	private static boolean isRecordedBody(LivingEntity entity) {
+		if (entity instanceof Player)
+			return false;
+		// Curing changes a bionic body's mimic flag, but preserves its assembly and source form.
+		return entity instanceof SlimeBionicEntity bionic
+			? bionic.getAssembly() != null : SlimeMimicHandler.isSlimeMimic(entity);
+	}
+
+	private static void prepareCopy(CompoundTag data) {
+		// Identity and world links belong to the original. The snapshot represents only the clicked creature.
+		for (String field : List.of("UUID", "Pos", "Motion", "Passengers", "Leash", "FallDistance",
+			"OnGround", "PortalCooldown"))
+			data.remove(field);
+	}
+}

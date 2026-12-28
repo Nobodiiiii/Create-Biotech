@@ -5,7 +5,7 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
-import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintData;
 import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation;
@@ -42,6 +42,9 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	@Nullable
 	private final ChamberGrowthPulse pulse;
 	private ItemStack greenprint = ItemStack.EMPTY;
+	// Resolve the file once on insertion/load. Never persist a second copy or read files in render/tick.
+	@Nullable
+	private CompoundTag specimen;
 	private int releaseTicks;
 	private boolean syncGreenprint;
 
@@ -91,7 +94,8 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		if (feed == null || ChamberAssembly.built(getBlockState()))
 			CBMultiBlockLifecycle.scheduleValidation(level, worldPosition, getBlockState().getBlock());
 		if (feed != null) {
-			if (level instanceof ServerLevel server && !greenprint.isEmpty() && feed.required() == 0) {
+			if (level instanceof ServerLevel server && !greenprint.isEmpty() && specimen == null) {
+				specimen = GreenprintData.readForChamber(greenprint);
 				feed.bind(server);
 				sendData();
 			}
@@ -126,10 +130,21 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		return greenprint;
 	}
 
+	@Nullable
+	CompoundTag specimen() {
+		return specimen;
+	}
+
 	void exchangeGreenprint(Player player, InteractionHand hand) {
 		if (inventory == null || !(level instanceof ServerLevel server) || releasing())
 			return;
 		ItemStack held = player.getItemInHand(hand);
+		CompoundTag file = held.isEmpty() ? null : GreenprintData.readForChamber(held);
+		if (!held.isEmpty() && file == null) {
+			player.displayClientMessage(Component.translatable("message.create_biotech.greenprint.invalid_target"), true);
+			return;
+		}
+		specimen = file;
 		ItemStack previous = greenprint;
 		greenprint = held.copyWithCount(1);
 		if (!player.isCreative() && !held.isEmpty())
@@ -182,7 +197,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	}
 
 	ItemStack boxMimic(ItemStack input) {
-		CompoundTag body = GreenprintItem.cultivationEntity(greenprint);
+		CompoundTag body = GreenprintData.cultivationEntity(specimen);
 		return body == null ? ItemStack.EMPTY : CapturedEntityBoxHelper.boxSnapshot(input, body, feed.maxHealth());
 	}
 
@@ -255,6 +270,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 			return;
 		drop(greenprint);
 		greenprint = ItemStack.EMPTY;
+		specimen = null;
 		inventory.dropContents();
 	}
 
@@ -281,14 +297,18 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		if (inventory == null)
 			return;
 		greenprint = ItemStack.parseOptional(registries, tag.getCompound("Greenprint"));
+		specimen = null;
 		inventory.load(tag, registries);
 		feed.load(tag);
 		pulse.read(tag, feed.consumed(), false);
 		releaseTicks = hasPackage() ? Mth.clamp(tag.getInt("ReleaseTicks"), 0, RELEASE_TICKS) : 0;
 		// Contraptions may restore NBT onto an already placed controller in a watched chunk.
 		syncGreenprint = true;
-		if (level instanceof ServerLevel server)
+		if (level instanceof ServerLevel server) {
+			if (!greenprint.isEmpty())
+				specimen = GreenprintData.readForChamber(greenprint);
 			feed.bind(server);
+		}
 	}
 
 	private CompoundTag writeProgress(CompoundTag tag) {
@@ -307,6 +327,8 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	public CompoundTag writeClient(CompoundTag tag, HolderLookup.Provider registries) {
 		if (inventory != null)
 			tag.put("Greenprint", greenprint.saveOptional(registries));
+		if (specimen != null)
+			tag.put("Specimen", specimen);
 		return writeProgress(tag);
 	}
 
@@ -324,8 +346,10 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	public void readClient(CompoundTag tag, HolderLookup.Provider registries) {
 		if (feed == null)
 			return;
-		if (tag.contains("Greenprint"))
+		if (tag.contains("Greenprint")) {
 			greenprint = ItemStack.parseOptional(registries, tag.getCompound("Greenprint"));
+			specimen = tag.contains("Specimen") ? tag.getCompound("Specimen") : null;
+		}
 		feed.readClient(tag);
 		pulse.read(tag, feed.consumed(), !tag.contains("Greenprint"));
 		releaseTicks = tag.getInt("ReleaseTicks");

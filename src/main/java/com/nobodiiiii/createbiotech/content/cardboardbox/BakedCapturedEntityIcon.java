@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.logging.LogUtils;
+import com.nobodiiiii.createbiotech.compat.iris.IrisRenderGroups;
 import com.nobodiiiii.createbiotech.foundation.render.ComponentBufferSource;
 import com.nobodiiiii.createbiotech.foundation.render.EntityGeometry;
 import com.nobodiiiii.createbiotech.foundation.render.EntityRenderHelper;
@@ -194,6 +195,18 @@ public final class BakedCapturedEntityIcon {
 		if (isEmpty())
 			return;
 
+		// Both flattened icons and deformable bodies replay materials in capture order.
+		boolean startedGroup = renderTypes.length > 1 && IrisRenderGroups.maybeStartGroup(buffer);
+		try {
+			replay(poseStack, buffer, packedLight, deformation);
+		} finally {
+			if (startedGroup)
+				IrisRenderGroups.endGroup(buffer);
+		}
+	}
+
+	private void replay(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
+		@Nullable Deformation deformation) {
 		PoseStack.Pose pose = poseStack.last();
 		Matrix4f matrix = pose.pose();
 		int vertex = 0;

@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    { "item": "create:schematic_table" },
+    { "tag": "c:dyes/green" }
+  ],
+  "result": { "id": "create_biotech:greenprint_table" }
+}

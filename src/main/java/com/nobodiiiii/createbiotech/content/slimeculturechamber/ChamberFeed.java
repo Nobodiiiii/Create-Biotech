@@ -1,6 +1,6 @@
 package com.nobodiiiii.createbiotech.content.slimeculturechamber;
 
-import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintData;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
 import com.nobodiiiii.createbiotech.registry.CBFluids;
@@ -32,7 +32,7 @@ final class ChamberFeed implements IFluidHandler {
 	void bind(ServerLevel level) {
 		maxHealth = 0;
 		required = 0;
-		CompoundTag tag = GreenprintItem.cultivationEntity(owner.greenprint());
+		CompoundTag tag = GreenprintData.cultivationEntity(owner.specimen());
 		if (tag == null)
 			return;
 		Entity entity = EntityType.loadEntityRecursive(tag, level, e -> e);

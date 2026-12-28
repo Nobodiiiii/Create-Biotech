@@ -66,21 +66,56 @@ public final class CapturedEntityBoxIconRenderer {
 		if (icon == null || icon.isEmpty())
 			return false;
 
-		// Reuse the box-face mesh with its face turned toward the screen and sized to the slot.
-		float scale = STOCK_SLOT_ICON_SIZE / (face.itemScale() * ICON_FRAME_FILL);
-		graphics.flush();
-		Lighting.setupFor3DItems();
-		PoseStack pose = graphics.pose();
-		pose.pushPose();
+		renderGuiIcon(graphics, icon, face, 8, 8, STOCK_SLOT_ICON_SIZE);
+		return true;
+	}
+
+	static void renderGuiIcon(GuiGraphics graphics, BakedCapturedEntityIcon icon, int x, int y, float size) {
+		renderGuiIcon(graphics, icon, FaceBounds.LARGE, x, y, size);
+	}
+
+	private static void renderGuiIcon(GuiGraphics graphics, BakedCapturedEntityIcon icon, FaceBounds face,
+		int x, int y, float size) {
+		float scale = size / (face.itemScale() * ICON_FRAME_FILL);
+		PoseStack pose = beginGuiPreview(graphics, x, y);
 		try {
-			pose.translate(8.0f, 8.0f, 150.0f);
-			pose.scale(scale, -scale, scale);
+			pose.scale(scale, scale, scale);
 			renderCentered(icon, face, pose, graphics.bufferSource(), LightTexture.FULL_BRIGHT);
 			graphics.flush();
 		} finally {
 			pose.popPose();
 		}
-		return true;
+	}
+
+	private static PoseStack beginGuiPreview(GuiGraphics graphics, int x, int y) {
+		graphics.flush();
+		Lighting.setupFor3DItems();
+		PoseStack pose = graphics.pose();
+		pose.pushPose();
+		pose.translate(x, y, 150);
+		pose.scale(1, -1, 1);
+		return pose;
+	}
+
+	/** Keep the box camera and normals, but retain depth so dragging reveals the other sides. */
+	static void renderGuiBody(GuiGraphics graphics, BakedCapturedEntityIcon body, int x, int y, float size,
+		float yawOffset, float pitchOffset) {
+		PoseStack pose = beginGuiPreview(graphics, x, y);
+		try {
+			pose.mulPose(Axis.XP.rotationDegrees(pitchOffset));
+			applyGuiCamera(pose);
+			pose.mulPose(Axis.YP.rotationDegrees(GuiEntityItemElement.baseYRotation(ItemDisplayContext.GUI) + yawOffset));
+			// Fit the complete rotation envelope without changing magnification as the model turns.
+			float diagonal = Mth.sqrt(2 * body.span() * body.span() + body.height() * body.height());
+			float unit = pose.last().pose().transformDirection(1, 0, 0, new Vector3f()).length();
+			float scale = size / Math.max(.001f, diagonal * unit);
+			pose.scale(scale, scale, scale);
+			pose.translate(0, -body.height() / 2, 0);
+			body.render(pose, graphics.bufferSource(), LightTexture.FULL_BRIGHT);
+			graphics.flush();
+		} finally {
+			pose.popPose();
+		}
 	}
 
 	static void renderCentered(BakedCapturedEntityIcon icon, PoseStack pose, MultiBufferSource buffer, int light) {
@@ -263,16 +298,19 @@ public final class CapturedEntityBoxIconRenderer {
 	}
 
 	private static void applyEntityItemTransform(PoseStack poseStack, FaceBounds face) {
-		Minecraft minecraft = Minecraft.getInstance();
-		BakedModel model = minecraft.getItemRenderer()
-			.getModel(ENTITY_ITEM_TRANSFORM, minecraft.level, minecraft.player, 0);
-
 		poseStack.translate(face.x + FACE_OFFSET, face.centerY(), face.centerZ());
 		poseStack.mulPose(Axis.YP.rotationDegrees(ITEM_PLANE_TO_FACE_Y_ROT));
 		float scale = face.itemScale();
 		poseStack.scale(scale, scale, scale);
-		ClientHooks.handleCameraTransforms(poseStack, model, ItemDisplayContext.GUI, false);
+		applyGuiCamera(poseStack);
 		poseStack.translate(-0.5f, -0.5f, -0.5f);
+	}
+
+	private static void applyGuiCamera(PoseStack poseStack) {
+		Minecraft minecraft = Minecraft.getInstance();
+		BakedModel model = minecraft.getItemRenderer()
+			.getModel(ENTITY_ITEM_TRANSFORM, minecraft.level, minecraft.player, 0);
+		ClientHooks.handleCameraTransforms(poseStack, model, ItemDisplayContext.GUI, false);
 	}
 
 	private static float itemPlaneToFaceYRot(Direction face) {

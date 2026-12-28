@@ -82,8 +82,9 @@ public final class CapturedEntityRenderManager {
 
 	/** Full models share the box renderer's entity cache, preparation budget and reload lifetime. */
 	@Nullable
-	static BakedCapturedEntityIcon getOrScheduleBody(CapturedEntityBoxHelper.CapturedEntityRenderData data) {
-		return getOrSchedule(data, Target.BODY, RequestPriority.WORLD);
+	static BakedCapturedEntityIcon getOrScheduleBody(CapturedEntityBoxHelper.CapturedEntityRenderData data,
+		RequestPriority priority) {
+		return getOrSchedule(data, Target.BODY, priority);
 	}
 
 	@Nullable

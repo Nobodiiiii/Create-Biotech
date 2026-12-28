@@ -257,7 +257,8 @@ public class CBCreativeModeTabs {
 			visible(CBItems.DING_DONG_CHICKEN_SPAWN_EGG.get())));
 
 		sections.add(section(CBCreativeTabSection.WORK_IN_PROGRESS,
-			visible(CBItems.GREENPRINT.get()),
+			visible(CBItems.EMPTY_GREENPRINT.get()),
+			visible(CBItems.GREENPRINT_AND_QUILL.get()),
 			visible(CBItems.GREENPRINT_TABLE.get())));
 
 		return sections;

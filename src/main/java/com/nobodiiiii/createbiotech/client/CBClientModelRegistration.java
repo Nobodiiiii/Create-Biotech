@@ -21,6 +21,7 @@ import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogBeltExtension;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogVariant;
 import com.nobodiiiii.createbiotech.content.slimeculturechamber.ChamberHatch;
 import com.nobodiiiii.createbiotech.content.slimeculturechamber.SlimeCultureChamberRenderer;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTableModel;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalKitItemModel;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalKitItem;
@@ -236,6 +237,11 @@ final class CBClientModelRegistration {
 			(stack, level, entity, seed) -> CapturedEntityBoxHelper.hasCapturedEntity(stack) ? 1.0f : 0.0f);
 		ItemProperties.register(CBItems.LARGE_CARDBOARD_BOX.get(), CreateBiotech.asResource("captured"),
 			(stack, level, entity, seed) -> CapturedEntityBoxHelper.hasCapturedEntity(stack) ? 1.0f : 0.0f);
+	}
+
+	static void registerGreenprintModelProperties() {
+		ItemProperties.register(CBItems.GREENPRINT.get(), CreateBiotech.asResource("bound"),
+			(stack, level, entity, seed) -> GreenprintItem.isBound(stack) ? 1.0f : 0.0f);
 	}
 
 	static void registerSurgicalKitModelProperties() {
