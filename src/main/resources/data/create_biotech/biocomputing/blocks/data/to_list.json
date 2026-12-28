@@ -1,6 +1,5 @@
 {
   "category": "create_biotech:data",
-  "color": "#C4C4C4",
   "library": "create_biotech:collections",
   "order": 110,
   "compact": true,

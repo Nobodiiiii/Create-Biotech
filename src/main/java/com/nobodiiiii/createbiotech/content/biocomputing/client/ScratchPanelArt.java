@@ -12,6 +12,7 @@ import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.math.Axis;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.biocomputing.client.ScratchCanvas.Rect;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
@@ -208,6 +209,28 @@ final class ScratchPanelArt {
 	}
 
 	/** Track geometry is in local pixels. The list position can be in rows or pixels. */
+	// Rotate the existing palette artwork, keeping the track's length and drag coordinate on the X axis.
+	record HorizontalScrollbar(int top, Scrollbar track) {
+		HorizontalScrollbar(int x, int y, int width, int visible, int total, int position) {
+			this(y, new Scrollbar(0, x, width, visible, total, position));
+		}
+
+		void renderOnPalette(GuiGraphics graphics, double mouseX, double mouseY) {
+			if (track.limit() == 0)
+				return;
+			graphics.pose().pushPose();
+			graphics.pose().translate(0, top + Scrollbar.WIDTH, 0);
+			graphics.pose().mulPose(Axis.ZN.rotationDegrees(90));
+			track.renderOnPalette(graphics, mouseY - top, mouseX);
+			graphics.pose().popPose();
+		}
+
+		@Nullable
+		DoubleConsumer startDrag(double mouseX, double mouseY, IntConsumer setPosition) {
+			return track.startDrag(mouseY - top, mouseX, setPosition);
+		}
+	}
+
 	record Scrollbar(int x, int y, int height, int visible, int total, int position) {
 		static final int WIDTH = 5;
 		private static final Finish TRACK = new Finish(0xff303030, 0xff202020, 0xff202020, 0xff6f6f6f);

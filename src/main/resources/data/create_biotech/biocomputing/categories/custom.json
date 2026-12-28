@@ -6,7 +6,7 @@
     "translate": "create_biotech.biocomputing.scratch.category.custom.short"
   },
   "icon": "minecraft:enchanted_book",
-  "color": "#7B6094",
+  "color": "#90748D",
   "order": 500,
   "sections": [
     {

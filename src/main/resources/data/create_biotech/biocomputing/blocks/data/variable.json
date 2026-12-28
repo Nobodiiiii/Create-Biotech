@@ -3,7 +3,6 @@
   "library": "create_biotech:core",
   "order": 20,
   "compact": true,
-  "color": "#90748D",
   "name": {
     "translate": "create_biotech.biocomputing.scratch.palette.variable"
   },

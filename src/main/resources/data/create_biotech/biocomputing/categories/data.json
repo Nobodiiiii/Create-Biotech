@@ -6,7 +6,7 @@
     "translate": "create_biotech.biocomputing.scratch.category.data.short"
   },
   "icon": "create:clipboard",
-  "color": "#486854",
+  "color": "#D9CFBD",
   "order": 200,
   "literals": [
     "number",

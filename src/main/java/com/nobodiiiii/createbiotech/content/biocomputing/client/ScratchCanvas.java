@@ -59,6 +59,7 @@ final class ScratchCanvas {
 	// The final glyph's advance already supplies one pixel of the right inset.
 	private static final int LITERAL_TEXT_PADDING = 2 * DATA_TEXT_INSET_X - GLYPH_SPACING;
 	private static final int MIN_LITERAL_WIDTH = 17;
+	private static final int MIN_PALETTE_WIDTH = ScratchBlockArt.COMMAND_WIDTH;
 	private static final int MAX_LITERAL_WIDTH = 180;
 	private static final int DROPDOWN_ARROW_WIDTH = 9;
 	private static final Pattern HEADER_MARKER = Pattern.compile("\\{([0-9]+|mode)\\}");
@@ -920,6 +921,11 @@ final class ScratchCanvas {
 			return edge.bottom();
 		}
 
+		private static int blockInk(int tint) {
+			int brightness = 299 * (tint >> 16 & 255) + 587 * (tint >> 8 & 255) + 114 * (tint & 255);
+			return brightness >= 170_000 ? VALUE_INK : BLOCK_INK;
+		}
+
 		private Sprite header(Tile tile, @Nullable Location from, Rect bounds, Header header, Outline outline) {
 			int tint = tile.definition.color();
 			Sprite face = tile.definition.shape() == Shape.COMMAND
@@ -938,9 +944,7 @@ final class ScratchCanvas {
 			}
 			int left = bounds.x + header.inset;
 			Rect row = tile.definition.isDeclaration() ? hatRow(bounds) : bounds;
-			// Light reporter backgrounds need dark lettering, including the conversion blocks.
-			int brightness = 299 * (tint >> 16 & 255) + 587 * (tint >> 8 & 255) + 114 * (tint & 255);
-			int ink = brightness >= 170_000 ? VALUE_INK : BLOCK_INK;
+			int ink = blockInk(tint);
 			for (int i = 0; i < header.spans.size(); i++) {
 				String span = header.spans.get(i);
 				if (!span.isEmpty())
@@ -980,7 +984,8 @@ final class ScratchCanvas {
 		private Rect element(Element element, @Nullable Location from, int x, int y) {
 			if (element instanceof Tile tile) {
 				Header header = measure(tile, null);
-				Rect bounds = header.boundsAt(x, y);
+				int width = palettePreview ? Math.max(MIN_PALETTE_WIDTH, header.width) : header.width;
+				Rect bounds = new Rect(x, y, width, header.height);
 				header(tile, from, bounds, header, Outline.NONE);
 				return bounds;
 			}
@@ -1097,7 +1102,8 @@ final class ScratchCanvas {
 			ScratchValueShape itemShape = itemList || itemMap ? ScratchValueShape.ITEM : ScratchValueShape.ANY;
 			ScratchValueShape quantityShape = itemMap ? ScratchValueShape.NUMBER : ScratchValueShape.ANY;
 			Rect title = new Rect(bounds.x, bounds.y, bounds.width, BLOCK_HEIGHT);
-			label(header.spans.getFirst(), x, title, BLOCK_INK);
+			int ink = blockInk(tile.definition.color());
+			label(header.spans.getFirst(), x, title, ink);
 			if (tile.fields.size() < tile.op().maxInputs())
 				rowControl(tile, -1, controlX, title.centeredY(ROW_CONTROL_SIZE));
 			int rowSize = tile.definition.slots().size();
@@ -1105,7 +1111,7 @@ final class ScratchCanvas {
 				Rect item = header.socketAt(index, bounds);
 				input(tile, tile.fields.get(index), item, depth, itemShape, coloredItems, itemTagsAllowed);
 				if (map) {
-					label(header.spans.get(1), item.right() + SLOT_MARGIN, item, BLOCK_INK);
+					label(header.spans.get(1), item.right() + SLOT_MARGIN, item, ink);
 					input(tile, tile.fields.get(index + 1), header.socketAt(index + 1, bounds), depth, quantityShape, false, false);
 				}
 				rowControl(tile, index / rowSize, controlX, item.centeredY(ROW_CONTROL_SIZE));
@@ -1118,7 +1124,7 @@ final class ScratchCanvas {
 			controlArt(tile, bounds, Region.ROW_BUTTON);
 			int centerX = x + ROW_CONTROL_SIZE / 2;
 			int centerY = y + ROW_CONTROL_SIZE / 2;
-			int ink = color(BLOCK_INK);
+			int ink = color(blockInk(tile.definition.color()));
 			layer.pieces.add(new Drawing(bounds, graphics -> {
 				graphics.pose().pushPose();
 				graphics.pose().translate(centerX, centerY, 0);

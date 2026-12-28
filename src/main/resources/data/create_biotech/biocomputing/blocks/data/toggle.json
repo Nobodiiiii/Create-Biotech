@@ -1,7 +1,7 @@
 {
-  "category": "create_biotech:custom",
+  "category": "create_biotech:operators",
   "library": "create_biotech:signal",
-  "order": 50,
+  "order": 190,
   "color": "#829669",
   "name": {
     "translate": "create_biotech.biocomputing.scratch.palette.toggle"
@@ -18,5 +18,5 @@
       "socket": "variable_name"
     }
   ],
-  "section": "variables"
+  "section": "logic"
 }

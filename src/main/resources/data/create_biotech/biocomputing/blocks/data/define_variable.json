@@ -2,7 +2,6 @@
   "category": "create_biotech:custom",
   "library": "create_biotech:core",
   "order": 10,
-  "color": "#90748D",
   "name": {
     "translate": "create_biotech.biocomputing.scratch.palette.define_variable"
   },

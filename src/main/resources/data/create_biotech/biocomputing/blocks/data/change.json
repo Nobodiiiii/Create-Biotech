@@ -1,7 +1,7 @@
 {
-  "category": "create_biotech:custom",
+  "category": "create_biotech:operators",
   "library": "create_biotech:core",
-  "order": 40,
+  "order": 160,
   "color": "#829669",
   "name": {
     "translate": "create_biotech.biocomputing.scratch.palette.change"
@@ -23,5 +23,5 @@
       "default": 1
     }
   ],
-  "section": "variables"
+  "section": "math"
 }
