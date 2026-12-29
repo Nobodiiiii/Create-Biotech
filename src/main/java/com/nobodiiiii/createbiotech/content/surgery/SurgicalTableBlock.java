@@ -5,7 +5,10 @@ import java.util.function.Predicate;
 
 import com.mojang.serialization.MapCodec;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticLinks;
 import com.nobodiiiii.createbiotech.foundation.block.CBWrenchHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.simibubi.create.AllShapes;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
@@ -105,6 +108,14 @@ public class SurgicalTableBlock extends Block
 		boolean powered = level.hasNeighborSignal(pos);
 		if (state.getValue(POWERED) != powered)
 			level.setBlock(pos, state.setValue(POWERED, powered), Block.UPDATE_CLIENTS);
+	}
+
+	@Override
+	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+		if (player instanceof ServerPlayer server && player.getMainHandItem().isEmpty()
+			&& ProstheticLinks.place(server, pos, hit))
+			return InteractionResult.CONSUME;
+		return super.useWithoutItem(state, level, pos, player, hit);
 	}
 
 	@Override

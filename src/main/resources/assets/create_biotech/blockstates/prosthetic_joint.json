@@ -1,0 +1,16 @@
+{
+  "multipart": [
+    {"when": {"facing": "up", "power": "0"}, "apply": {"model": "create_biotech:block/prosthetic_joint"}},
+    {"when": {"facing": "up", "power": "!0"}, "apply": {"model": "create_biotech:block/prosthetic_joint_on"}},
+    {"when": {"facing": "down", "power": "0"}, "apply": {"model": "create_biotech:block/prosthetic_joint", "x": 180}},
+    {"when": {"facing": "down", "power": "!0"}, "apply": {"model": "create_biotech:block/prosthetic_joint_on", "x": 180}},
+    {"when": {"facing": "north", "power": "0"}, "apply": {"model": "create_biotech:block/prosthetic_joint", "x": 90}},
+    {"when": {"facing": "north", "power": "!0"}, "apply": {"model": "create_biotech:block/prosthetic_joint_on", "x": 90}},
+    {"when": {"facing": "east", "power": "0"}, "apply": {"model": "create_biotech:block/prosthetic_joint", "x": 90, "y": 90}},
+    {"when": {"facing": "east", "power": "!0"}, "apply": {"model": "create_biotech:block/prosthetic_joint_on", "x": 90, "y": 90}},
+    {"when": {"facing": "south", "power": "0"}, "apply": {"model": "create_biotech:block/prosthetic_joint", "x": 90, "y": 180}},
+    {"when": {"facing": "south", "power": "!0"}, "apply": {"model": "create_biotech:block/prosthetic_joint_on", "x": 90, "y": 180}},
+    {"when": {"facing": "west", "power": "0"}, "apply": {"model": "create_biotech:block/prosthetic_joint", "x": 90, "y": 270}},
+    {"when": {"facing": "west", "power": "!0"}, "apply": {"model": "create_biotech:block/prosthetic_joint_on", "x": 90, "y": 270}}
+  ]
+}

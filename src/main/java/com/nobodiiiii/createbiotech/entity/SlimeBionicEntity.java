@@ -31,6 +31,8 @@ import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicAccess;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicCarriedDrops;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicHandler;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticLinks;
+import com.nobodiiiii.createbiotech.entity.animation.ProstheticRig;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCombatCalibration;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalGait;
@@ -165,6 +167,7 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	private CompoundTag cachedAssemblyData;
 	@Nullable
 	private SurgicalAssembly cachedAssembly;
+	@Nullable private ProstheticRig prosthetics;
 	private boolean installingAssembly;
 	@Nullable
 	private SurgicalAssembly traitAssembly;
@@ -739,7 +742,8 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 				assembly = pending;
 		}
 		for (var source : assembly.sources())
-			consumer.accept(source.profile().entityTypeId());
+			if (!source.profile().isProsthetic())
+				consumer.accept(source.profile().entityTypeId());
 		if (tag.contains(QUEUED_PREY_TAG, Tag.TAG_LIST))
 			DevourGrowthQueue.load(tag.getList(QUEUED_PREY_TAG, Tag.TAG_COMPOUND)).forEachDonorType(consumer);
 	}
@@ -811,6 +815,10 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		CompoundTag encoded = preparedData == null ? assembly.save() : preparedData;
 		cachedAssemblyData = encoded;
 		cachedAssembly = assembly;
+		if (!level().isClientSide) {
+			if (prosthetics != null) prosthetics.stop();
+			prosthetics = ProstheticRig.create(assembly);
+		}
 		// Publishing synchronously invokes onSyncedDataUpdated. The assembly is already
 		// decoded here; do not load it again or refresh its geometry halfway through installation.
 		installingAssembly = true;
@@ -1525,6 +1533,8 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		super.aiStep();
 		if (bodyFlightEnabled)
 			BionicMeleeController.applyCombatFacing(this);
+		// Sample the same action tick as the goal's contact check, before either clock advances.
+		if (prosthetics != null && isAlive()) prosthetics.tick(this);
 		if (attackAnimationTick > 0)
 			attackAnimationTick--;
 		if (attackActionTick > 0)
@@ -1555,8 +1565,22 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			selected.arm(), selected.aim(), selected.left(), selected.slot());
 	}
 
+	SurgicalAssembly.ArmAttackGeometry attackRange(SurgicalAssembly.ArmAttackGeometry arm) {
+		return prosthetics == null ? arm : prosthetics.range(arm);
+	}
+
+	boolean attackContact(SurgicalAssembly.ArmAttackGeometry arm, AABB target, float yaw, Vec3 aim) {
+		boolean nativeHit = SlimeBionicCombat.intersects(target, position(), yaw, aim, arm);
+		return prosthetics == null ? nativeHit : prosthetics.contact(arm, target, nativeHit);
+	}
+
 	@Override
 	public void remove(Entity.RemovalReason reason) {
+		if (prosthetics != null) {
+			prosthetics.stop();
+			if (reason == Entity.RemovalReason.KILLED && level() instanceof ServerLevel server)
+				ProstheticLinks.onDeath(server, this);
+		}
 		if (growthQueue != null) growthQueue.invalidate();
 		if (extensionBehaviors != null && !level().isClientSide) extensionBehaviors.clear();
 		super.remove(reason);

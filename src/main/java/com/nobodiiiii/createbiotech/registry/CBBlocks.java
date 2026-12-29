@@ -45,6 +45,7 @@ import com.nobodiiiii.createbiotech.content.honeycombgauge.HoneycombGaugeCluster
 import com.nobodiiiii.createbiotech.content.magmabelt.MagmaBeltBlock;
 import com.nobodiiiii.createbiotech.content.magmacubeburner.MagmaCubeBurnerBlock;
 import com.nobodiiiii.createbiotech.content.petridish.PetriDishBlock;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticJointBlock;
 import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltBlock;
 import com.nobodiiiii.createbiotech.content.slimebelt.SlimeBeltBlock;
 import com.nobodiiiii.createbiotech.content.slimeclutch.SlimeClutchBlock;
@@ -220,6 +221,12 @@ public class CBBlocks {
 		() -> new GreenprintTableBlock(CBSharedProperties.createWooden()
 			.mapColor(MapColor.COLOR_GREEN)
 			.noOcclusion()));
+
+	public static final DeferredHolder<Block, ProstheticJointBlock> PROSTHETIC_JOINT =
+		BLOCKS.register("prosthetic_joint",
+			() -> new ProstheticJointBlock(CBSharedProperties.createSoftMetal()
+				.mapColor(MapColor.METAL)
+				.noOcclusion()));
 
 	public static final DeferredHolder<Block, UniversalJointBlock> UNIVERSAL_JOINT = BLOCKS.register("universal_joint",
 		() -> new UniversalJointBlock(CBSharedProperties.createStone()

@@ -46,6 +46,10 @@ final class SurgicalPackingOperations {
 			return false;
 		var anchor = SurgicalTableConnections.packingAnchor(operationOwner, group);
 		SurgicalAssembly assembly = SurgicalTableConnections.packedAssembly(operationOwner, group, anchor);
+		if (assembly != null && assembly.sources().stream().allMatch(source -> source.profile().isProsthetic())) {
+			player.displayClientMessage(net.minecraft.network.chat.Component.translatable("create_biotech.prosthetic_joint.no_tissue"), true);
+			return false;
+		}
 		SlimeBionicEntity bionic = assembly == null ? null : SurgicalPackingOperations.measuredBionic(operationOwner, assembly, bodyBounds, bodyVolume,
 			hitboxGeometry, attackGeometry, packingAlignment);
 		if (bionic == null || !CapturedEntityBoxHelper.captureEntityFromPlayerStack(boxes, player, bionic))
@@ -171,6 +175,11 @@ final class SurgicalPackingOperations {
 			return null;
 		SurgicalAssembly beforeAlignment = null;
 		boolean validArms = attackGeometry != null && attackGeometry.armCount() == limbCount(assembly, SurgicalLimbType.SHOULDER);
+		// A missing socket frame is not recoverable from the entity renderer on a dedicated server.
+		for (int i = 0; i < assembly.sources().size(); i++)
+			if (assembly.sources().get(i).profile().isProsthetic()
+				&& (!validArms || !attackGeometry.carrierCubes().containsKey(new SurgicalAssembly.CombinationMember(i, 0))))
+				return null;
 		if (packingAlignment != null) {
 			if (!validArms) return null;
 			beforeAlignment = assembly.withAttackGeometry(attackGeometry);

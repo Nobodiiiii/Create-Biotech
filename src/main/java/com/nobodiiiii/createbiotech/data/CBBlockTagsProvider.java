@@ -74,6 +74,7 @@ public class CBBlockTagsProvider extends BlockTagsProvider {
 			CBBlocks.COMPUTER.get(),
 			CBBlocks.CREATIVE_COMPUTER.get(),
 			CBBlocks.SURGICAL_TABLE.get(),
+			CBBlocks.PROSTHETIC_JOINT.get(),
 			CBBlocks.UNIVERSAL_JOINT.get(),
 			CBBlocks.HALF_SHAFT.get(),
 			CBBlocks.SLIME_CLUTCH.get(),

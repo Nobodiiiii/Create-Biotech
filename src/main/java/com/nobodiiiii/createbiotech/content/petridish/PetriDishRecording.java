@@ -49,7 +49,7 @@ final class PetriDishRecording {
 		void apply(SlimeBionicEntity body) {
 			if (wildDevourer)
 				body.getPersistentData().putBoolean("WildDevourer", true);
-			body.setAssembly(assembly);
+			body.setAssembly(assembly.unlinkedProsthetics());
 			body.setHealth(body.getMaxHealth());
 		}
 	}

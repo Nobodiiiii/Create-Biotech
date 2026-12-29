@@ -332,8 +332,7 @@ final class BionicGoalSet {
 			}
 			if (!pendingImpactApplied && SlimeBionicCombat.isContactTick(pendingAttackElapsed,
 				pendingContactStartTick)
-				&& SlimeBionicCombat.intersects(target.getBoundingBox(), bionic.position(), pendingBodyYaw,
-					pendingAim, pendingArmGeometry)
+				&& bionic.attackContact(pendingArmGeometry, target.getBoundingBox(), pendingBodyYaw, pendingAim)
 				&& BionicMeleeController.hasAttackLineOfSight(bionic, target, pendingArmGeometry, pendingBodyYaw)) {
 				// Contact consumes the swing even when a shield, hurt immunity or an event blocks damage.
 				pendingImpactApplied = true;

@@ -17,7 +17,8 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly.Source;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalPonderActors.Model;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalPonderActors.PlacedCube;
-import com.nobodiiiii.createbiotech.entity.client.SlimeBionicAnimator;
+import com.nobodiiiii.createbiotech.entity.animation.BionicAnimatorClient;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.NbtAccounter;
@@ -94,7 +95,7 @@ record SurgicalPonderGreenprint(SurgicalAssembly assembly, List<SourcePose> sour
             var geometry = saved.presentCubes().stream().mapToObj(cube ->
                 model.cube(cube).withCorners(restPart(cube, frame).worldCorners())).toList();
             var snapshot = new SurgicalModelRenderContext.Snapshot(model.count(), geometry);
-            return new SlimeBionicAnimator.SourceState(SlimeBionicAnimator.measure(snapshot), offsets, rotations);
+            return new SlimeBionicAnimator.SourceState(BionicAnimatorClient.measure(snapshot), offsets, rotations);
         }
     }
 }

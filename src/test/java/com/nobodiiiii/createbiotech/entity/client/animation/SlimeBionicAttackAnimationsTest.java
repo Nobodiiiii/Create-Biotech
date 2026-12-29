@@ -1,10 +1,8 @@
-package com.nobodiiiii.createbiotech.entity.client.animation;
+package com.nobodiiiii.createbiotech.entity.animation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
-
-import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAttackTiming;
 
 class SlimeBionicAttackAnimationsTest {
 	private static final float EPSILON = 1.0e-5f;

@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " J ",
+    "EBE",
+    " P "
+  ],
+  "key": {
+    "J": { "item": "create_biotech:surgical_joint" },
+    "E": { "item": "create:electron_tube" },
+    "B": { "item": "create_biotech:bionic_mechanism" },
+    "P": { "item": "create:brass_sheet" }
+  },
+  "result": { "id": "create_biotech:prosthetic_joint" }
+}

@@ -170,6 +170,9 @@ public class CBItems {
 	public static final DeferredHolder<Item, SurgicalJointItem> SURGICAL_JOINT = ITEMS.register("surgical_joint",
 		() -> new SurgicalJointItem(new Item.Properties()));
 
+	public static final DeferredHolder<Item, Item> PROSTHETIC_JOINT = ITEMS.register("prosthetic_joint",
+		() -> new BlockItem(CBBlocks.PROSTHETIC_JOINT.get(), new Item.Properties()));
+
 	// Command-only diagnostic tool: deliberately absent from creative tabs and recipes.
 	public static final DeferredHolder<Item, MimicDebugStickItem> MIMIC_DEBUG_STICK =
 		ITEMS.register("mimic_debug_stick", () -> new MimicDebugStickItem(new Item.Properties().stacksTo(1)));

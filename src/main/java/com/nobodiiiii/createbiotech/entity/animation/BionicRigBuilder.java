@@ -1,4 +1,4 @@
-package com.nobodiiiii.createbiotech.entity.client;
+package com.nobodiiiii.createbiotech.entity.animation;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -10,9 +10,9 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalConnectionGraph;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.Arm;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.Bone;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.LegStyle;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Arm;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Bone;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.LegStyle;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 

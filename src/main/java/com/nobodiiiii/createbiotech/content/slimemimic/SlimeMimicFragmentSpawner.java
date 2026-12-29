@@ -29,8 +29,10 @@ public final class SlimeMimicFragmentSpawner {
 
 	public static boolean spawn(ServerLevel level, MimicProfile profile, int cube, List<Vec3> corners,
 		@Nullable java.util.UUID owner, boolean livestock) {
+		if (level == null || profile == null || profile.isProsthetic() || cube < 0)
+			return false;
 		Measure measure = measure(corners);
-		if (level == null || profile == null || cube < 0 || measure == null)
+		if (measure == null)
 			return false;
 		SlimeMimicCubeEntity fragment = SlimeMimicCubeEntity.create(level, profile, cube, measure.center,
 			(float) measure.width, (float) measure.height, (float) measure.depth,

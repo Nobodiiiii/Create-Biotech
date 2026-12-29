@@ -67,6 +67,7 @@ final class CBClientTooltipRegistration {
 		registerCreateStyleTooltip(CBItems.CREATIVE_COMPUTER.get());
 		registerCreateStyleTooltip(CBItems.SURGICAL_KIT.get());
 		registerCreateStyleTooltip(CBItems.SURGICAL_JOINT.get());
+		registerCreateStyleTooltip(CBItems.PROSTHETIC_JOINT.get());
 		registerCreateStyleTooltip(CBItems.CREATIVE_SURGICAL_KIT.get());
 		registerCreateStyleTooltip(CBItems.SURGICAL_TABLE.get());
 		registerCreateStyleTooltip(CBItems.ALLAY_PORT.get());

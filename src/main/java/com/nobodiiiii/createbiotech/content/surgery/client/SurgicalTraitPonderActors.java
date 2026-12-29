@@ -26,7 +26,8 @@ import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalPonderActors.
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalPonderActors.PlacedCube;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalPonderGreenprint.SourcePose;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
-import com.nobodiiiii.createbiotech.entity.client.SlimeBionicAnimator;
+import com.nobodiiiii.createbiotech.entity.animation.BionicAnimatorClient;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTraitSet;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
 
@@ -270,7 +271,7 @@ public final class SurgicalTraitPonderActors extends PonderElementBase implement
         entity.setNoAi(true);
         entity.setSilent(true);
         entity.setAssembly(assembly);
-        return new Body(entity, SlimeBionicAnimator.rig(assembly, rest), upright, origin);
+        return new Body(entity, BionicAnimatorClient.rig(assembly, rest), upright, origin);
     }
 
     private boolean isWing(int cube) {

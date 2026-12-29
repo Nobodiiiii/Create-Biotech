@@ -29,6 +29,7 @@ import com.nobodiiiii.createbiotech.content.spiderassemblytable.SpiderAssemblyTa
 import com.nobodiiiii.createbiotech.content.magmabelt.MagmaBeltBlockEntity;
 import com.nobodiiiii.createbiotech.content.magmacubeburner.MagmaCubeBurnerBlockEntity;
 import com.nobodiiiii.createbiotech.content.petridish.PetriDishBlockEntity;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticJointBlockEntity;
 import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltBlockEntity;
 import com.nobodiiiii.createbiotech.content.slimebelt.SlimeBeltBlockEntity;
 import com.nobodiiiii.createbiotech.content.slimeclutch.SlimeClutchBlockEntity;
@@ -185,6 +186,11 @@ public class CBBlockEntityTypes {
 		BLOCK_ENTITY_TYPES.register("surgical_kit",
 			() -> BlockEntityType.Builder.of(SurgicalKitBlockEntity::new, CBBlocks.SURGICAL_KIT.get(),
 				CBBlocks.CREATIVE_SURGICAL_KIT.get()).build(null));
+
+	public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ProstheticJointBlockEntity>> PROSTHETIC_JOINT =
+		BLOCK_ENTITY_TYPES.register("prosthetic_joint",
+			() -> BlockEntityType.Builder.of(ProstheticJointBlockEntity::new, CBBlocks.PROSTHETIC_JOINT.get())
+				.build(null));
 
 	public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<UniversalJointBlockEntity>> UNIVERSAL_JOINT =
 		BLOCK_ENTITY_TYPES.register("universal_joint",

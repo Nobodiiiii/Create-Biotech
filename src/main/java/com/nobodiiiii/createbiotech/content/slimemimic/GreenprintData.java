@@ -77,10 +77,14 @@ public final class GreenprintData {
 		// A donor can supply many parts, and several donors can belong to one species.
 		var donors = new LinkedHashSet<EntityType<?>>();
 		for (var part : assembly.sources()) {
+			// Mechanical sockets have no donor species and cannot be supplied in a capture box.
+			if (part.profile().isProsthetic()) continue;
 			var donor = BuiltInRegistries.ENTITY_TYPE.getOptional(part.profile().entityTypeId())
 				.orElseThrow(() -> new IOException("Unknown Greenprint donor"));
 			donors.add(donor);
 		}
+		if (donors.isEmpty())
+			throw new IOException("Missing biological Greenprint donor");
 		return new Specimen(source, type, assembly, List.copyOf(donors));
 	}
 
@@ -94,7 +98,7 @@ public final class GreenprintData {
 			SlimeBionicEntity bionic = CBEntityTypes.SLIME_BIONIC.get().create(level);
 			if (bionic == null)
 				throw new IOException("Unknown bionic entity");
-			bionic.setAssembly(specimen.assembly());
+			bionic.setAssembly(specimen.assembly().unlinkedProsthetics());
 			body = bionic;
 		} else if (type == CBEntityTypes.PLAYER_MIMIC.get()) {
 			GameProfile profile = PlayerMimicEntity.decodePlayerProfile(source.getCompound("ImitatedPlayer"));

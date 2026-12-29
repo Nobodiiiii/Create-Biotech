@@ -1,4 +1,4 @@
-package com.nobodiiiii.createbiotech.entity.client;
+package com.nobodiiiii.createbiotech.entity.animation;
 
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalGait;
 import java.util.ArrayList;
@@ -10,7 +10,7 @@ import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalVolumeSampler;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.Bone;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Bone;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 

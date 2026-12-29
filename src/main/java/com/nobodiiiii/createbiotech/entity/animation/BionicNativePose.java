@@ -1,4 +1,4 @@
-package com.nobodiiiii.createbiotech.entity.client;
+package com.nobodiiiii.createbiotech.entity.animation;
 
 import java.util.HashMap;
 import java.util.List;
@@ -19,9 +19,9 @@ import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalNativeAnimati
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalNativeAnimations.SourcePose;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTablePoseResolver;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
-import com.nobodiiiii.createbiotech.entity.client.SlimeBionicAnimator.Member;
-import com.nobodiiiii.createbiotech.entity.client.SlimeBionicAnimator.ResolvedLimb;
-import com.nobodiiiii.createbiotech.entity.client.SlimeBionicAnimator.Transform;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator.Member;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator.ResolvedLimb;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator.Transform;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTrait;
 
 import net.minecraft.client.animation.KeyframeAnimations;
@@ -76,7 +76,7 @@ final class BionicNativePose {
 		}
 	}
 
-	private final SlimeBionicAnimator.Rig rig;
+	private final BionicAnimatorClient.ClientRig rig;
 	private final Map<Integer, SourcePose> nativePoses;
 	private final Map<Integer, Map<Integer, Vec3>> offsets;
 	private final Map<Integer, Map<Integer, SurgicalCubeRotation>> rotations;
@@ -85,7 +85,7 @@ final class BionicNativePose {
 	private final Map<Member, Transform> corrections = new HashMap<>();
 	private final Map<Long, ShoulderPose> sonicPoses = new HashMap<>();
 
-	private BionicNativePose(SlimeBionicAnimator.Rig rig, Map<Integer, SourcePose> nativePoses,
+	private BionicNativePose(BionicAnimatorClient.ClientRig rig, Map<Integer, SourcePose> nativePoses,
 		Map<Integer, Map<Integer, Vec3>> offsets, Map<Integer, Map<Integer, SurgicalCubeRotation>> rotations,
 		Set<CombinationMember> sonicCarriers) {
 		this.rig = rig;
@@ -95,7 +95,7 @@ final class BionicNativePose {
 		this.sonicCarriers = sonicCarriers;
 	}
 
-	static void apply(SlimeBionicEntity entity, float partialTick, SlimeBionicAnimator.Rig rig,
+	static void apply(SlimeBionicEntity entity, float partialTick, BionicAnimatorClient.ClientRig rig,
 		Map<Integer, Map<Integer, Vec3>> offsets, Map<Integer, Map<Integer, SurgicalCubeRotation>> rotations) {
 		if (rig.nativeAttachments.parents().isEmpty()) return;
 		Map<Integer, SourcePose> nativePoses = SurgicalNativeAnimations.poses(entity, partialTick);

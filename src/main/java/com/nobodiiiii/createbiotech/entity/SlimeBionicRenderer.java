@@ -39,7 +39,8 @@ import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalClientExecuto
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalModelRenderContext;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalSourceModelRenderer;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTablePoseResolver;
-import com.nobodiiiii.createbiotech.entity.client.SlimeBionicAnimator;
+import com.nobodiiiii.createbiotech.entity.animation.BionicAnimatorClient;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator;
 import com.nobodiiiii.createbiotech.entity.client.BionicGuardianBeamRenderer;
 import com.nobodiiiii.createbiotech.entity.client.SlimeBionicAttackRangeRenderer;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTrait;
@@ -84,8 +85,8 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 		FIRST_PERSON_ARMS.clear();
 		SHARED_GEOMETRY.invalidateAll();
 		SHARED_COMPOSITE_GEOMETRY.invalidateAll();
-		SlimeBionicAnimator.clearCache();
-		com.nobodiiiii.createbiotech.entity.client.BionicWingAnimation.clear();
+		BionicAnimatorClient.clearCache();
+		com.nobodiiiii.createbiotech.entity.animation.BionicWingAnimation.clear();
 		SlimeBionicAttackRangeRenderer.clearCache();
 	}
 
@@ -477,7 +478,7 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 		EntityGeometry.Bounds bounds = geometry.bounds();
 		List<SlimeBionicAnimator.SourceState> frozenSources = List.copyOf(sources);
 		CompositeCachedGeometry measured = new CompositeCachedGeometry(assembly, slimeForm,
-			frozenSources, SlimeBionicAnimator.rig(assembly, frozenSources),
+			frozenSources, BionicAnimatorClient.rig(assembly, frozenSources),
 			new BodyMeasurement(assembly, bounds, frozenSources));
 		SHARED_COMPOSITE_GEOMETRY.put(key, measured);
 		return measured;
@@ -650,7 +651,7 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 			}
 			if (restStates != null)
 				restStates.add(new SlimeBionicAnimator.SourceState(
-					SlimeBionicAnimator.measure(snapshot), offsets, rotations));
+					BionicAnimatorClient.measure(snapshot), offsets, rotations));
 			poseStack.popPose();
 		}
 		poseStack.popPose();
@@ -709,13 +710,13 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 				new PoseStack(), measuringBuffer, packedLight, 0.0f, partialTick, true, null, !slimeForm));
 		EntityGeometry.Bounds bounds = bodyGeometry.bounds();
 		Map<Integer, SlimeBionicAnimator.CubeBox> restBoxes = restPose[0] == null ? Map.of()
-			: SlimeBionicAnimator.measure(restPose[0]);
+			: BionicAnimatorClient.measure(restPose[0]);
 		// Built once and kept, so the per-frame animator gets a stable list identity to cache its
 		// limb solve against; all three arguments are already fixed for this cache entry's lifetime.
 		List<SlimeBionicAnimator.SourceState> sourceStates =
 			List.of(new SlimeBionicAnimator.SourceState(restBoxes, offsets, assembly.cubeRotations()));
 		CachedGeometry measured = new CachedGeometry(assembly, slimeForm, presentCubes,
-			sourceStates, SlimeBionicAnimator.rig(assembly, sourceStates),
+			sourceStates, BionicAnimatorClient.rig(assembly, sourceStates),
 			new BodyMeasurement(assembly, bounds, sourceStates));
 		SHARED_GEOMETRY.put(key, measured);
 		return measured;

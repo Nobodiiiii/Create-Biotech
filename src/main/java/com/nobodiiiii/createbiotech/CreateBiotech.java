@@ -11,6 +11,7 @@ import com.nobodiiiii.createbiotech.content.bufferpad.BufferPadMovementBehaviour
 import com.nobodiiiii.createbiotech.content.experience.ExperienceOpenPipeEffectHandler;
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultCompat;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStemDuctBehaviour;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticPhysics;
 import com.nobodiiiii.createbiotech.content.frogportal.FrogStomachSecretionSpreading;
 import com.nobodiiiii.createbiotech.content.giantfrog.FrogPackageContentsReloadListener;
 import com.nobodiiiii.createbiotech.content.ghasthotairballoon.GhastBalloonRopeShearsInteraction;
@@ -136,6 +137,7 @@ public class CreateBiotech {
 				(level, pos, state, side, items, context, simulate) ->
 					level.getBlockEntity(pos) instanceof SpiderAssemblyTableBlockEntity table && table.unpack(items, simulate));
 			FrogStemDuctBehaviour.registerPropulsion();
+			ProstheticPhysics.register();
 			BlockStressValues.IMPACTS.register(CBBlocks.EXPERIENCE_PUMP.get(), () -> 4.0d);
 			BlockStressValues.IMPACTS.register(CBBlocks.POWERED_CAPTURE_NET.get(),
 				() -> BlockStressValues.getImpact(AllBlocks.MECHANICAL_ARM.get()));

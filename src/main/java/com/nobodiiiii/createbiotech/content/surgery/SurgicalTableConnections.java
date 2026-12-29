@@ -278,10 +278,15 @@ final class SurgicalTableConnections {
 		return combinations;
 	}
 
-	/** Restored sources keep their table order. The first retained source defines the packed body's upright frame. */
+	/** A connector laid flat before its donor must not define the upright frame of the entire body. */
 	static SurgicalSubject packingAnchor(SurgicalTableBlockEntity table, SurgicalTableBlockEntity.ComponentGroup group) {
-		return table.subjects.stream().filter(s -> group.components().containsKey(s.persistentId()))
-			.findFirst().orElseThrow();
+		SurgicalSubject first = null;
+		for (var subject : table.subjects) {
+			if (!group.components().containsKey(subject.persistentId())) continue;
+			if (!subject.profile().isProsthetic()) return subject;
+			if (first == null) first = subject;
+		}
+		return java.util.Objects.requireNonNull(first);
 	}
 
 	/**

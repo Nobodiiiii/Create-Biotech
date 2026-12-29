@@ -734,7 +734,7 @@ final class SurgicalSelectionResolver {
 		return selection;
 	}
 
-	/** Measures the exact visible cuboids in the same server-authoritative connectivity group. */
+	/** Measure only tissue for the shovel, keeping the full connectivity group for removal. */
 	static double connectedComponentVolume(ClientLevel level, @Nullable CubeHit hit) {
 		if (hit == null
 			|| !(level.getBlockEntity(hit.tablePos) instanceof SurgicalTableBlockEntity table))
@@ -746,6 +746,8 @@ final class SurgicalSelectionResolver {
 		List<List<Vec3>> cuboids = new ArrayList<>();
 		for (Map.Entry<Integer, BitSet> entry : components.entrySet()) {
 			SurgicalSubject subject = table.getSubject(entry.getKey());
+			if (subject != null && subject.profile().isProsthetic())
+				continue;
 			SurgicalGeometryStore.TableGeometry geometry = SurgicalGeometryStore.TABLES.get(new SurgicalGeometryStore.SubjectKey(hit.tablePos, entry.getKey()));
 			if (subject == null || !SurgicalGeometryStore.geometryReadyForUse(table, subject, geometry)
 				|| !subject.matchesObservedTopology(geometry.observedCubeCount, geometry.seams))
@@ -758,7 +760,7 @@ final class SurgicalSelectionResolver {
 				cuboids.add(cubeGeometry.corners());
 			}
 		}
-		return cuboids.isEmpty() ? Double.NaN : SurgicalVolumeSampler.unionVolume(cuboids);
+		return cuboids.isEmpty() ? 0.0d : SurgicalVolumeSampler.unionVolume(cuboids);
 	}
 
 	/**
@@ -798,7 +800,7 @@ final class SurgicalSelectionResolver {
 		boolean usedProjectionFallback = false;
 		for (Map.Entry<Integer, BitSet> entry : selected.entrySet()) {
 			SurgicalSubject subject = table.getSubject(entry.getKey());
-			if (subject == null)
+			if (subject == null || subject.profile().isProsthetic())
 				continue;
 			SurgicalGeometryStore.ReservedSubject reserved = SurgicalGeometryStore.RESERVED_SUBJECTS.get(subject.persistentId());
 			if (reserved != null && reserved.storedCubeCount() == subject.cubeCount()) {

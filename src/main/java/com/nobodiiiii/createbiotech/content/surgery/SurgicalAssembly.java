@@ -292,6 +292,15 @@ public final class SurgicalAssembly {
 	public List<Joint> joints() { return joints; }
 	public List<Combination> combinations() { return combinations; }
 	public List<Limb> limbs() { return limbs; }
+
+	/** Replication preserves the passive socket but must never resolve the original machine. */
+	public SurgicalAssembly unlinkedProsthetics() {
+		if (sources.stream().noneMatch(source -> source.profile.isProsthetic())) return this;
+		var copies = sources.stream().map(source -> source.profile.isProsthetic()
+			? source.withDonorId(UUID.randomUUID()) : source).toList();
+		return new SurgicalAssembly(copies, joints, combinations, limbs, preserveLayout, layoutFacing,
+			layoutLayPose, bodyBounds, bodyVolume, hitboxGeometry, attackGeometry, blockAttachmentCarrier);
+	}
 	/** Cubes connected to the largest assembled body island through uncut seams and attachments. */
 	public Set<CombinationMember> connectedMembers() {
 		List<SurgicalConnectionGraph.Body<Integer>> bodies = new ArrayList<>(sources.size());
@@ -1559,7 +1568,7 @@ public final class SurgicalAssembly {
 		}
 
 		private boolean valid() {
-			if (profile == null || !validTopology(cubeCount, seams) || presentCubes.isEmpty()
+			if (profile == null || profile.isProsthetic() && cubeCount != 1 || !validTopology(cubeCount, seams) || presentCubes.isEmpty()
 				|| layPose == null || !layPose.valid() || !SurgicalAssemblyPersistence.finiteVector(originOffset))
 				return false;
 			for (Map.Entry<Integer, Vec3> entry : cubeOffsets.entrySet())
@@ -1572,6 +1581,10 @@ public final class SurgicalAssembly {
 		}
 
 		private Source copy() {
+			return withDonorId(donorId);
+		}
+
+		private Source withDonorId(UUID donorId) {
 			return new Source(profile, donorId, cubeCount, presentCubes, anatomy, seams, cutSeams, cutOrder, facing, layPose,
 				originOffset, cubeOffsets, cubeRotations);
 		}

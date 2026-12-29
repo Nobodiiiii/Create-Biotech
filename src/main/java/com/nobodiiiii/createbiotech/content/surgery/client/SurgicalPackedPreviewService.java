@@ -27,7 +27,8 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTraitResolver;
 import com.nobodiiiii.createbiotech.entity.trait.BionicBlockAttachment;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTraitSet;
-import com.nobodiiiii.createbiotech.entity.client.SlimeBionicAnimator;
+import com.nobodiiiii.createbiotech.entity.animation.BionicAnimatorClient;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -195,9 +196,9 @@ final class SurgicalPackedPreviewService {
 		Vec3 bodyOrigin = new Vec3((visible.minX() + visible.maxX()) * 0.5d + bodyBounds.centerX(),
 			visible.minY(), (visible.minZ() + visible.maxZ()) * 0.5d + bodyBounds.centerZ());
 		SurgicalAssembly.AttackGeometry attackGeometry = originalGeometry == null ? null
-			: SlimeBionicAnimator.rebaseAttackGeometry(originalGeometry, bodyOrigin);
+			: BionicAnimatorClient.rebaseAttackGeometry(originalGeometry, bodyOrigin);
 		if (attackGeometry == null)
-			attackGeometry = SlimeBionicAnimator.bakeAttackGeometry(preview, measured.sources(), bodyOrigin, donors);
+			attackGeometry = BionicAnimatorClient.bakeAttackGeometry(preview, measured.sources(), bodyOrigin, donors);
 		List<Map<Integer, List<Vec3>>> hitboxCubes = measured.sources().stream()
 			.map(source -> source.boxes().entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
 				Map.Entry::getKey, entry -> entry.getValue().points())))
@@ -242,7 +243,7 @@ final class SurgicalPackedPreviewService {
 					AABB bounds = SurgicalSelectionResolver.logicalBounds(snapshot.cubes(), Map.of());
 					if (bounds == null) { invalid = true; return null; }
 					envelope = envelope == null ? bounds : envelope.minmax(bounds);
-					sources.add(new SlimeBionicAnimator.SourceState(SlimeBionicAnimator.measure(snapshot), offsets, rotations));
+					sources.add(new SlimeBionicAnimator.SourceState(BionicAnimatorClient.measure(snapshot), offsets, rotations));
 					donors.add(donor);
 				} finally { SurgicalPreparationBudget.end(); }
 			}
@@ -299,7 +300,7 @@ final class SurgicalPackedPreviewService {
 				var frozen = measured;
 				var donors = List.copyOf(capture.donors);
 				originalGeometry = new SurgicalClientJob<>("attackGeometry(async)",
-					() -> SlimeBionicAnimator.bakeAttackGeometry(original, frozen.sources(), Vec3.ZERO, donors));
+					() -> BionicAnimatorClient.bakeAttackGeometry(original, frozen.sources(), Vec3.ZERO, donors));
 			}
 			var geometry = originalGeometry.poll();
 			if (!originalGeometry.finished()) return null;
