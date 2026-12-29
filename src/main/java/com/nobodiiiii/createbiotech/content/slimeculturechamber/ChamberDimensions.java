@@ -1,0 +1,152 @@
+package com.nobodiiiii.createbiotech.content.slimeculturechamber;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+
+/** Local +Z faces the greenprint, +X runs along the front. The hatch occupies one whole floor cell. */
+record ChamberDimensions(int width, int height, int depth, int centerX) {
+	static final ChamberDimensions STANDARD = new ChamberDimensions(3, 4, 3, 1);
+	static final int MAX = 32;
+
+	// Model roles, not absolute cell indices. Keep all 36 original roles for saved chambers and the item.
+	static final int FLOOR_FILL = 36;
+	static final int WALL_FILL = 45;
+	static final int CAP = 54;
+	static final int LAST_PART = CAP + 14;
+
+	static boolean centered(int index, int span) {
+		return index == span / 2 || index == (span - 1) / 2;
+	}
+
+	static ChamberDimensions read(CompoundTag tag) {
+		int[] size = tag.getIntArray("ChamberSize");
+		if (size.length != 4 || size[0] < 3 || size[0] > MAX || size[1] < 4 || size[1] > MAX
+			|| size[2] < 3 || size[2] > MAX || !centered(size[3], size[0]))
+			return STANDARD;
+		return new ChamberDimensions(size[0], size[1], size[2], size[3]);
+	}
+
+	void write(CompoundTag tag) {
+		tag.putIntArray("ChamberSize", new int[] { width, height, depth, centerX });
+	}
+
+	// For even depth the hatch uses the central row nearer the stand.
+	int centerZ() {
+		return depth / 2;
+	}
+
+	float centerOffsetX() {
+		return (width - 1) * .5f - centerX;
+	}
+
+	float centerOffsetZ() {
+		return (depth - 1) * .5f - centerZ();
+	}
+
+	int layer() {
+		return width * depth;
+	}
+
+	int volume() {
+		return layer() * height;
+	}
+
+	int frontDistance() {
+		return depth - 1 - centerZ();
+	}
+
+	BlockPos port(BlockPos anchor, Direction facing, Direction side) {
+		int distance = side == facing.getOpposite() ? centerZ()
+			: side == facing.getClockWise() ? centerX : width - 1 - centerX;
+		return anchor.relative(side, distance);
+	}
+
+	BlockPos position(BlockPos anchor, Direction facing, int index) {
+		int x = index % width - centerX;
+		int z = index / width % depth - centerZ();
+		return anchor.offset(facing.getStepZ() * x + facing.getStepX() * z, index / layer(),
+			-facing.getStepX() * x + facing.getStepZ() * z);
+	}
+
+	AABB bounds(BlockPos anchor, Direction facing) {
+		return AABB.encapsulatingFullBlocks(position(anchor, facing, 0), position(anchor, facing, volume() - 1));
+	}
+
+	boolean loaded(Level level, BlockPos anchor, Direction facing) {
+		BlockPos a = position(anchor, facing, 0);
+		BlockPos b = position(anchor, facing, volume() - 1);
+		int maxChunkX = Math.max(a.getX(), b.getX()) >> 4;
+		int maxChunkZ = Math.max(a.getZ(), b.getZ()) >> 4;
+		for (int x = Math.min(a.getX(), b.getX()) >> 4; x <= maxChunkX; x++)
+			for (int z = Math.min(a.getZ(), b.getZ()) >> 4; z <= maxChunkZ; z++)
+				if (!level.getChunkSource().hasChunk(x, z))
+					return false;
+		return true;
+	}
+
+	boolean matches(BlockPos anchor, Direction facing, BlockPos pos, int part) {
+		int dx = pos.getX() - anchor.getX(), dz = pos.getZ() - anchor.getZ();
+		int x = centerX + facing.getStepZ() * dx - facing.getStepX() * dz;
+		int z = centerZ() + facing.getStepX() * dx + facing.getStepZ() * dz;
+		int y = pos.getY() - anchor.getY();
+		return x >= 0 && x < width && z >= 0 && z < depth && y >= 0 && y < height && part(x, y, z) == part;
+	}
+
+	int part(int index) {
+		return part(index % width, index / layer(), index / width % depth);
+	}
+
+	private int part(int x, int y, int z) {
+		int tileX = x == 0 ? 0 : x == width - 1 ? 2 : 1;
+		int tileZ = z == 0 ? 0 : z == depth - 1 ? 2 : 1;
+		int tile = tileZ * 3 + tileX;
+		if (y == 0) {
+			// Only the central row and column have a port, stand or hatch.
+			boolean plain = tileX == 1 && x != centerX || tileZ == 1 && z != centerZ();
+			return plain ? FLOOR_FILL + tile : tile;
+		}
+		if (y == height - 1) {
+			if (tile != 4)
+				return 27 + tile;
+			// The raised cap has a rim only at the outer edges of the roof infill.
+			int edges = (x == 1 ? 1 : 0) | (x == width - 2 ? 2 : 0)
+				| (z == 1 ? 4 : 0) | (z == depth - 2 ? 8 : 0);
+			return edges == 15 ? 31 : CAP + edges;
+		}
+		return (y == 1 ? 9 : y == height - 2 ? 18 : WALL_FILL) + tile;
+	}
+
+	static boolean floor(int part) {
+		return part < 9 || part >= FLOOR_FILL && part < WALL_FILL;
+	}
+
+	static boolean roof(int part) {
+		return part >= 27 && part < FLOOR_FILL || part >= CAP;
+	}
+
+	static boolean hollow(int part) {
+		return part == 13 || part == 22 || part == WALL_FILL + 4;
+	}
+
+	static int mirror(int part) {
+		if (part < CAP)
+			return part + 2 - 2 * (part % 3);
+		int mask = part - CAP;
+		return CAP + ((mask & 12) | (mask & 1) << 1 | (mask & 2) >> 1);
+	}
+
+	static boolean boundary(int part, Direction facing, Direction side) {
+		if (side == Direction.UP)
+			return roof(part);
+		if (side == Direction.DOWN)
+			return floor(part);
+		if (part >= CAP)
+			return false;
+		if (side.getAxis() == facing.getAxis())
+			return part / 3 % 3 == (side == facing ? 2 : 0);
+		return part % 3 == (side == facing.getCounterClockWise() ? 2 : 0);
+	}
+}

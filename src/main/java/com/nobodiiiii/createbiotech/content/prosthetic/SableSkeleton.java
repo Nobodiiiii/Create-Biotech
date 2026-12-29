@@ -37,7 +37,8 @@ import net.minecraft.world.phys.Vec3;
 final class SableSkeleton {
 	final SlimeBionicEntity host;
 	final SkeletonPlan plan;
-	final Map<Link, ServerSubLevel> machines;
+	final Map<Link, ServerSubLevel> machines = new IdentityHashMap<>();
+	List<Link> requested = List.of();
 	final PhysicsPipeline pipeline;
 	final BoxPhysicsObject[] bodies;
 	final SkeletonJoint[] organic;
@@ -46,7 +47,9 @@ final class SableSkeleton {
 	private final SubLevelPhysicsSystem system;
 	private final Map<ProstheticJointBlockEntity, SkeletonJoint> endpoints = new IdentityHashMap<>();
 	private final Map<ServerSubLevel, SkeletonJoint> plots = new IdentityHashMap<>();
+	private final Map<Integer, SkeletonJoint> bySource = new HashMap<>();
 	private final List<PhysicsConstraintHandle> exclusions = new ArrayList<>();
+	private final Map<Link, List<PhysicsConstraintHandle>> machineExclusions = new IdentityHashMap<>();
 	private final int boneCount;
 	private int frame;
 	private long renewed;
@@ -54,11 +57,10 @@ final class SableSkeleton {
 	private Vec3 lastFeet, lastVelocity;
 	private SkeletonPose solved;
 
-	SableSkeleton(SubLevelPhysicsSystem system, SlimeBionicEntity host, SkeletonPlan plan, Map<Link, ServerSubLevel> machines) {
+	SableSkeleton(SubLevelPhysicsSystem system, SlimeBionicEntity host, SkeletonPlan plan) {
 		this.host = host;
 		this.system = system;
 		this.plan = plan;
-		this.machines = machines;
 		this.pipeline = system.getPipeline();
 		bodies = new BoxPhysicsObject[plan.bodies().size()];
 		organic = new SkeletonJoint[bodies.length];
@@ -103,40 +105,67 @@ final class SableSkeleton {
 			// contacts against other creatures or the environment.
 			for (int i = 0; i < part.id(); i++)
 				if (i != part.parent() && plan.bodies().get(i).bounds().intersects(bounds))
-					exclude(bodies[i], box, Vec3.ZERO);
-		}
-		for (var socket : plan.sockets()) {
-			Link link = machines.keySet().stream().filter(l -> l.socket() == socket).findFirst().orElse(null);
-			if (link == null) continue;
-			var plot = machines.get(link);
-			var joint = new SkeletonJoint(pipeline, bodies[socket.parent()], plan.bodies().get(socket.parent()),
-				plot, null, link);
-			edges.add(joint);
-			endpoints.put(link.joint(), joint);
-			plots.put(plot, joint);
-			// Ignore this machine against all tissue belonging to this host, including
-			// a sibling limb crossed by the swing. Outside bodies still exchange momentum.
-			for (int i = 0; i < bodies.length; i++)
-				if (i != socket.parent()) exclude(bodies[i], plot, link.joint().localAnchor());
+					exclusions.add(exclude(bodies[i], box, Vec3.ZERO));
 		}
 		renewed = system.getLevel().getGameTime();
-		return !endpoints.isEmpty() && endpoints.size() == machines.size();
+		return true;
 	}
 
-	private void exclude(PhysicsPipelineBody a, PhysicsPipelineBody b, Vec3 point) {
+	/** A split replaces a single machine. Keep the torso, every organic body and all
+	 * unaffected motors alive with their current velocities and constraint handles. */
+	void attach(Link link, ServerSubLevel plot) {
+		var socket = link.socket();
+		PhysicsPipelineBody parent = link.parent() == null ? bodies[socket.parent()] : machines.get(link.parent());
+		if (parent == null || parent == plot) throw new IllegalStateException("Missing physical parent");
+		var edge = new SkeletonJoint(pipeline, parent, plan.bodies().get(socket.parent()), plot, null, link);
+		var filters = new ArrayList<PhysicsConstraintHandle>();
+		try {
+			for (int i = 0; i < bodies.length; i++)
+				if (bodies[i] != parent) filters.add(exclude(bodies[i], plot, link.joint().localAnchor()));
+		} catch (RuntimeException failure) {
+			filters.forEach(PhysicsConstraintHandle::remove);
+			edge.handle.remove();
+			throw failure;
+		}
+		machineExclusions.put(link, filters);
+		machines.put(link, plot);
+		edges.add(edge);
+		endpoints.put(link.joint(), edge);
+		plots.put(plot, edge);
+		bySource.put(socket.source(), edge);
+		mountsChanged = true;
+	}
+
+	void detach(Link link) {
+		var plot = machines.remove(link);
+		if (plot == null) return;
+		var edge = endpoints.remove(link.joint());
+		plots.remove(plot);
+		bySource.remove(link.socket().source(), edge);
+		edges.remove(edge);
+		machineExclusions.remove(link).forEach(PhysicsConstraintHandle::remove);
+		edge.handle.remove();
+		mountsChanged = true;
+	}
+
+	private PhysicsConstraintHandle exclude(PhysicsPipelineBody a, PhysicsPipelineBody b, Vec3 point) {
 		var handle = pipeline.addConstraint(a, b, new FreeConstraintConfiguration(new Vector3d(), vector(point), new Quaterniond()));
 		if (handle == null) throw new IllegalStateException("Physics engine rejected collision exclusion");
-		exclusions.add(handle);
 		handle.setContactsEnabled(false);
+		return handle;
 	}
 
-	boolean matches(SkeletonPlan next, List<Link> links) {
-		if (plan != next || machines.size() != links.size() || !valid()) return false;
-		for (Link link : links) {
-			var plot = machines.get(link);
-			if (plot == null || SubLevelCompat.getContaining(host.level(), link.joint().getBlockPos()) != plot) return false;
-		}
-		return true;
+	Link linkOf(ProstheticJointBlockEntity joint) {
+		var edge = endpoints.get(joint);
+		return edge == null ? null : edge.link;
+	}
+
+	boolean intact(Link link) {
+		var plot = machines.get(link);
+		var edge = endpoints.get(link.joint());
+		return plot != null && usable(plot) && link.matches(host) && edge != null && edge.link == link
+			&& edge.child == plot && edge.runtimeId == plot.getRuntimeId() && edge.handle.isValid()
+			&& SubLevelCompat.getContaining(host.level(), link.joint().getBlockPos()) == plot;
 	}
 
 	boolean valid() {
@@ -144,11 +173,6 @@ final class SableSkeleton {
 			|| host.level() != system.getLevel() || host.level().getGameTime() - renewed > 1
 			|| host.position().distanceToSqr(lastFeet) > 0.01) return false;
 		for (var body : bodies) if (!body.isActive()) return false;
-		for (var entry : machines.entrySet()) {
-			var joint = entry.getKey().joint();
-			if (joint.isRemoved() || !usable(entry.getValue()) || !host.getUUID().equals(joint.hostId())
-				|| !entry.getKey().socket().donor().equals(joint.bindingId())) return false;
-		}
 		return true;
 	}
 
@@ -168,11 +192,11 @@ final class SableSkeleton {
 		}
 		for (var target : targets) {
 			var edge = endpoints.get(target.link().joint());
-			if (edge == null) continue;
+			if (edge == null || edge.link != target.link() || !target.link().matches(host)) continue;
 			edge.target = target.output().mode() == JointProgram.Mode.POSE && target.output().blend() > 0
 				? steer(edge, target.rotation(), steering) : target.rotation();
 			edge.output = target.output();
-			edge.weldRequested = !target.link().socket().articulated() && target.power() > 0
+			edge.weldRequested = edge.type == null && target.power() > 0
 				&& target.link().joint().program().commands().isEmpty();
 			edge.stance = target.stance();
 		}
@@ -234,14 +258,14 @@ final class SableSkeleton {
 			var translation = vec(new Vector3d(pose.position())).subtract(rotation.rotate(part.bounds().getCenter()));
 			bones[part.limbIndex() + 1] = new Bone(rotation, translation);
 		}
+		// The socket is the fixed half of the joint. Only its carrier can move it.
+		// A physical parent can still carry the socket while the child is unloaded.
 		for (var socket : plan.sockets()) {
-			if (!socket.articulated()) continue;
-			var parent = plan.bodies().get(socket.parent());
-			bones[socket.limbIndex() + 1] = bones[parent.limbIndex() + 1];
+			var carrier = socket.parentSource() < 0 ? null : bySource.get(socket.parentSource());
+			bones[socket.limbIndex() + 1] = carrier != null && seated(carrier.link)
+				? carrier.socketAtTip(socket)
+				: bones[plan.bodies().get(socket.parent()).limbIndex() + 1];
 		}
-		for (var joint : endpoints.values())
-			if (joint.attached && joint.link.socket().articulated())
-				bones[joint.link.socket().limbIndex() + 1] = joint.machineBone();
 		solved = new SkeletonPose(Arrays.asList(bones));
 		solved.publish(host);
 	}
@@ -251,14 +275,28 @@ final class SableSkeleton {
 		if (joint != null && !plot.isRemoved()) joint.contact(other, records, index, magnitude, frame);
 	}
 
+	private static int drivenParent(Link link) {
+		for (var parent = link.parent(); parent != null; parent = parent.parent())
+			if (parent.role() != ProstheticRole.ATTACH) return parent.socket().source();
+		return -1;
+	}
+
+	private boolean seated(Link link) {
+		for (var cursor = link; cursor != null; cursor = cursor.parent()) {
+			var edge = endpoints.get(cursor.joint());
+			if (edge == null || !edge.attached) return false;
+		}
+		return true;
+	}
+
 	void follow() {
 		renewed = host.level().getGameTime();
 		if (mountsChanged) {
 			Map<UUID, ProstheticMounts.Mount> mounts = new HashMap<>();
 			machines.forEach((link, plot) -> {
 				var s = link.socket();
-				mounts.put(plot.getUniqueId(), new ProstheticMounts.Mount(s.source(), s.donor(),
-					link.joint().localAnchor(), s.contact().subtract(s.center()), endpoints.get(link.joint()).attached));
+				mounts.put(plot.getUniqueId(), new ProstheticMounts.Mount(s.source(), s.donor(), link.jointId(),
+					link.joint().localAnchor(), seated(link), link.role().type(), drivenParent(link), link.direction()));
 			});
 			host.setProstheticSpaces(mounts);
 			mountsChanged = false;
@@ -287,6 +325,7 @@ final class SableSkeleton {
 		closed = true;
 		// Native joints must disappear before the bodies. A chunk ticket can already
 		// have removed a box; its handle must never be passed to native code again.
+		for (var filters : machineExclusions.values()) filters.forEach(PhysicsConstraintHandle::remove);
 		for (var handle : exclusions) handle.remove();
 		for (var edge : edges) edge.handle.remove();
 		for (var box : bodies) if (box != null && box.isActive()) system.removeObject(box);

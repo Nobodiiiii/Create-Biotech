@@ -26,8 +26,10 @@ import net.minecraft.world.phys.Vec3;
  * Plot anchors are absolute plot coordinates, while box anchors are COM-relative. */
 final class SkeletonJoint {
 	final PhysicsPipeline pipeline;
-	final BoxPhysicsObject parent;
+	final PhysicsPipelineBody parent;
+	private final Quaterniond parentRest;
 	final PhysicsPipelineBody child;
+	final int runtimeId;
 	final @Nullable Link link;
 	final @Nullable SurgicalLimbType type;
 	final boolean hinge;
@@ -56,30 +58,27 @@ final class SkeletonJoint {
 	SurgicalCubeRotation target = SurgicalCubeRotation.IDENTITY;
 	JointProgram.Output output = JointProgram.NATIVE;
 
-	SkeletonJoint(PhysicsPipeline pipeline, BoxPhysicsObject parent, Body parentBody, PhysicsPipelineBody child,
+	SkeletonJoint(PhysicsPipeline pipeline, PhysicsPipelineBody parent, Body parentBody, PhysicsPipelineBody child,
 		@Nullable Body segment, @Nullable Link link) {
 		this.pipeline = pipeline;
 		this.parent = parent;
 		this.child = child;
+		this.runtimeId = child.getRuntimeId();
 		this.link = link;
 		var socket = link == null ? null : link.socket();
 		sweep = link == null ? null : new ProstheticSweep();
-		type = socket == null ? segment.type() : socket.articulated() ? socket.type() : null;
+		type = socket == null ? segment.type() : link.role().type();
 		hinge = type != null && type.secondary();
-		var channel = socket == null ? type : socket.type();
-		leg = channel == SurgicalLimbType.HIP || channel == SurgicalLimbType.KNEE;
-		hingeFrame = !hinge ? SurgicalCubeRotation.IDENTITY : socket == null ? segment.hingeFrame() : socket.hingeFrame();
+		leg = type == SurgicalLimbType.HIP || type == SurgicalLimbType.KNEE;
+		hingeFrame = !hinge ? SurgicalCubeRotation.IDENTITY : socket == null ? segment.hingeFrame() : link.hingeFrame();
 		inverseRest = link == null ? SurgicalCubeRotation.IDENTITY : BionicRiding.inverse(link.rest());
-		pivot = socket == null ? segment.pivot() : socket.pivot();
-		center = parentBody.bounds().getCenter();
-		Vec3 anchor = pivot.subtract(center);
-		Vec3 local = link == null ? Vec3.ZERO : link.joint().localAnchor();
-		pad = vector(local);
-		localPivot = vector(link == null ? pivot.subtract(segment.bounds().getCenter())
-			: local.add(inverseRest.rotate(pivot.subtract(socket.contact()))));
-		// Starting with a hard joint metres apart would inject a large correction impulse.
-		// Use three force-limited linear motors until the two pivots meet, then lock them.
-		attached = link == null || gap() < LATCH_DISTANCE;
+		var carrier = link == null ? null : link.parent();
+		parentRest = carrier == null ? new Quaterniond() : quaternion(carrier.rest());
+		pivot = socket == null ? segment.pivot() : socket.contact();
+		center = carrier == null ? parentBody.bounds().getCenter() : pivot.subtract(carrier.direction());
+		Vec3 anchor = carrier == null ? pivot.subtract(center) : carrier.tip();
+		pad = vector(link == null ? Vec3.ZERO : link.joint().localAnchor());
+		localPivot = link == null ? vector(pivot.subtract(segment.bounds().getCenter())) : new Vector3d(pad);
 		var locks = EnumSet.noneOf(ConstraintJointAxis.class);
 		locks.addAll(java.util.List.of(ConstraintJointAxis.LINEAR));
 		if (hinge) {
@@ -87,11 +86,16 @@ final class SkeletonJoint {
 			locks.add(ConstraintJointAxis.ANGULAR_Z);
 		}
 		capacity = (type == SurgicalLimbType.NECK ? 36 : hinge ? 110 : 165)
-			* Math.clamp(Math.sqrt(parentBody.mass()), 0.6, 4);
-		// Child pose at rest is parent * link.rest. Thus its local joint frame is
-		// inverse(link.rest) * hingeFrame, including sideways or upside-down sockets.
-		seatedFrame = new GenericConstraintConfiguration(vector(anchor), localPivot, quaternion(hingeFrame),
+			* Math.clamp(Math.sqrt(carrier == null ? parentBody.mass() : parent.getMassTracker().getMass()), 0.6, 4);
+		// Convert the common flexion axis into each plot's own installed frame.
+		// Tissue already lives in rest coordinates, so its parentRest is identity.
+		seatedFrame = new GenericConstraintConfiguration(vector(anchor), localPivot,
+			parentRest.conjugate(new Quaterniond()).mul(quaternion(hingeFrame)),
 			quaternion(hingeFrame.then(inverseRest)), java.util.Set.copyOf(locks));
+		// Measure the same two anchors used by the constraint. Until they meet, use
+		// force-limited motors instead of applying a sudden positional correction.
+		attached = link == null || parentPose().transformPosition(anchor)
+			.distanceTo(pose().transformPosition(vec(localPivot))) < LATCH_DISTANCE;
 		if (!attached) locks.removeAll(java.util.List.of(ConstraintJointAxis.LINEAR));
 		handle = pipeline.addConstraint(parent, child, attached ? seatedFrame : new GenericConstraintConfiguration(
 			seatedFrame.pos1(), localPivot, seatedFrame.orientation1(), seatedFrame.orientation2(), locks));
@@ -138,22 +142,23 @@ final class SkeletonJoint {
 		return child instanceof ServerSubLevel plot ? plot.logicalPose() : ((BoxPhysicsObject) child).getPose();
 	}
 
-	private double gap() {
-		Vec3 a = parent.getPose().transformPosition(pivot.subtract(center));
-		return a.distanceTo(pose().transformPosition(vec(localPivot)));
+	private Pose3dc parentPose() {
+		return parent instanceof ServerSubLevel plot ? plot.logicalPose() : ((BoxPhysicsObject) parent).getPose();
 	}
 
-	SkeletonPose.Bone machineBone() {
+	/** A downstream socket is bolted to this machine's distal anchor. Its own
+	 * actuator has no influence on the socket's orientation or translation. */
+	SkeletonPose.Bone socketAtTip(SkeletonPlan.Socket socket) {
 		var rotation = inverseRest.then(rotation(pose()));
-		Vec3 point = pose().transformPosition(vec(pad));
-		return new SkeletonPose.Bone(rotation, point.subtract(rotation.rotate(link.socket().contact())));
+		return SkeletonPose.Bone.atContact(socket, rotation, pose().transformPosition(link.tip()));
 	}
 
 	private void sampleAngles() {
 		// Output and telemetry are rest-relative in the parent's axes. Only the
 		// actual hinge controller converts to its canonical positive flexion axis.
-		var body = parent.getPose().orientation();
+		var body = parentPose().orientation();
 		body.difference(pose().orientation(), q).mul(inverseRest.x(), inverseRest.y(), inverseRest.z(), inverseRest.w());
+		q.premul(parentRest);
 		q.getEulerAnglesZYX(angles);
 		if (hinge) {
 			var frame = quaternion(hingeFrame);
@@ -161,12 +166,13 @@ final class SkeletonJoint {
 		} else localAngles.set(angles);
 		pipeline.getAngularVelocity(child, rates).sub(pipeline.getAngularVelocity(parent, scratch));
 		body.transformInverse(rates);
+		parentRest.transform(rates);
 	}
 
 	/** Limit closing speed even when picking up several metres away. A weak spring
 	 * stalls well short of the stop when the machine is already bearing the torso. */
 	private boolean approach() {
-		var frame = parent.getPose();
+		var frame = parentPose();
 		pose().transformPosition(localPivot, scratch);
 		frame.transformPosition(seatedFrame.pos1(), demand);
 		scratch.sub(demand);
@@ -242,6 +248,7 @@ final class SkeletonJoint {
 		for (int i = 0; i < (hinge ? 1 : 3); i++)
 			handle.setMotor(ConstraintJointAxis.ANGULAR[i], 0, 0, 0, true, 0);
 		demand.set(output.pitchRate(), output.yawRate(), output.rollRate()).mul(Math.PI / 180).sub(rates);
+		parentRest.transformInverse(demand);
 		if (hinge) {
 			seatedFrame.orientation1().transformInverse(demand);
 			demand.y = demand.z = 0;
@@ -251,11 +258,14 @@ final class SkeletonJoint {
 		effort = 0;
 		if (error < 1e-5 || torque <= 0) return;
 		demand.div(error);
-		var half = parent.getHalfExtents();
-		double xx = half.x() * half.x(), yy = half.y() * half.y(), zz = half.z() * half.z();
-		double inverseInertia = 3 / parent.getMass() * (demand.x * demand.x / (yy + zz)
-			+ demand.y * demand.y / (xx + zz) + demand.z * demand.z / (xx + yy));
-		parent.getPose().orientation().transform(demand, scratch);
+		double inverseInertia;
+		if (parent instanceof BoxPhysicsObject box) {
+			var half = box.getHalfExtents();
+			double xx = half.x() * half.x(), yy = half.y() * half.y(), zz = half.z() * half.z();
+			inverseInertia = 3 / box.getMass() * (demand.x * demand.x / (yy + zz)
+				+ demand.y * demand.y / (xx + zz) + demand.z * demand.z / (xx + yy));
+		} else inverseInertia = demand.dot(parent.getMassTracker().getInverseInertiaTensor().transform(demand, localAngles));
+		parentPose().orientation().transform(demand, scratch);
 		pose().orientation().transformInverse(scratch);
 		inverseInertia += scratch.dot(child.getMassTracker().getInverseInertiaTensor().transform(scratch, localAngles));
 		if (!(inverseInertia > 0) || !Double.isFinite(inverseInertia)) return;

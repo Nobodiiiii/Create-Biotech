@@ -30,21 +30,21 @@ final class BionicMeleeController {
 
 	/** A body with no attacking arms, including wing-only bodies, fights by slime-like contact. */
 	static boolean usesContactAttack(SlimeBionicEntity operationOwner) {
-		SurgicalAssembly assembly = operationOwner.getAssembly();
-		SurgicalAssembly.AttackGeometry geometry = assembly == null ? null : assembly.attackGeometry();
-		return geometry == null || geometry.arms().stream().allMatch(operationOwner::isBionicWing);
+		for (var channel : operationOwner.attackArms().channels)
+			if (!operationOwner.isBionicWing(channel.arm())) return false;
+		return true;
 	}
 
 	static boolean withinCombatEnvelope(SlimeBionicEntity operationOwner, AABB targetBounds) {
 		if (BionicMeleeController.usesContactAttack(operationOwner))
 			return operationOwner.bionicAttackBoundingBox().intersects(targetBounds);
-		SurgicalAssembly assembly = operationOwner.getAssembly();
-		SurgicalAssembly.AttackGeometry geometry = assembly == null ? null : assembly.attackGeometry();
 		float yaw = combatBodyYaw(operationOwner);
-		for (SurgicalAssembly.ArmAttackGeometry arm : geometry.arms())
+		for (var channel : operationOwner.attackArms().channels) {
+			var arm = channel.arm();
 			if (!operationOwner.isBionicWing(arm) && SlimeBionicCombat.withinStartEnvelope(targetBounds,
 				attackBase(operationOwner, arm, yaw), yaw, operationOwner.attackRange(arm)))
 				return true;
+		}
 		return false;
 	}
 
@@ -83,7 +83,7 @@ final class BionicMeleeController {
 	}
 
 	static @Nullable
-	SlimeBionicEntity.ArmSelection selectArm(SlimeBionicEntity operationOwner, LivingEntity target, SurgicalAssembly.AttackGeometry geometry,
+	SlimeBionicEntity.ArmSelection selectArm(SlimeBionicEntity operationOwner, LivingEntity target, List<BionicAttackArms.Channel> arms,
 		long[] rightRecovery, long[] leftRecovery, @Nullable SlimeBionicEntity.ArmUse lastArm) {
 		SlimeBionicEntity.ArmCandidate best = null;
 		int cadenceArms = 0;
@@ -95,11 +95,10 @@ final class BionicMeleeController {
 			ItemStack weapon = operationOwner.getMainHandItem();
 			double armedAttackDamage = SlimeBionicEntity.isAttackWeapon(weapon)
 				? SurgicalCombatCalibration.attackDamageWithWeapon(baseAttackDamage, weapon) : baseAttackDamage;
-			var arms = geometry.arms();
 			for (int index = 0; index < arms.size(); index++) {
-				var arm = arms.get(index);
+				var arm = arms.get(index).arm();
 				if (operationOwner.isBionicWing(arm)) continue;
-				var stats = SurgicalCombatCalibration.stats(arm, operationOwner.level());
+				var stats = combatStats(operationOwner, arm, arms.get(index).slot());
 				double attackDamage = arm == weaponArm ? armedAttackDamage : baseAttackDamage;
 				double dps = attackDamage * operationOwner.getBionicTraits().armDamageMultiplier(arm, stats.damageMultiplier())
 					* 20.0d / SurgicalCombatCalibration.armRecovery(stats, operationOwner.level());
@@ -108,49 +107,54 @@ final class BionicMeleeController {
 		}
 		long now = operationOwner.level().getGameTime();
 		float bodyYaw = BionicMeleeController.combatBodyYaw(operationOwner);
-		for (int side = 0; side < 2; side++) {
-			boolean left = side == 1;
-			List<SurgicalAssembly.ArmAttackGeometry> arms = left ? geometry.left() : geometry.right();
+		for (int armIndex = 0; armIndex < arms.size(); armIndex++) {
+			var channel = arms.get(armIndex);
+			boolean left = channel.left();
+			int slot = channel.slot();
 			long[] recovery = left ? leftRecovery : rightRecovery;
-			for (int slot = 0; slot < arms.size(); slot++) {
-				// A simple mind waits for its favourite, even when another arm could hit now.
-				int armIndex = left ? geometry.right().size() + slot : slot;
-				if (fixedArmIndex >= 0 && armIndex != fixedArmIndex)
-					continue;
-				if (slot >= recovery.length || recovery[slot] > now)
-					continue;
-				SurgicalAssembly.ArmAttackGeometry arm = arms.get(slot);
-				if (operationOwner.isBionicWing(arm)) continue;
-				var range = operationOwner.attackRange(arm);
-				Vec3 base = attackBase(operationOwner, arm, bodyYaw);
-				if (!SlimeBionicCombat.withinStartEnvelope(target.getBoundingBox(), base, bodyYaw, range)
-					|| !BionicMeleeController.hasAttackLineOfSight(operationOwner, target, arm, bodyYaw))
-					continue;
-				// Count coordination before posture filtering, preserving the existing attack cadence.
-				if (SlimeBionicCombat.contributesToCadence(target.getBoundingBox(), base, bodyYaw, range))
-					cadenceArms++;
-				if (!SlimeBionicCombat.canStart(target.getBoundingBox(), base, bodyYaw, range))
-					continue;
-				Vec3 origin = SlimeBionicCombat.worldOrigin(base, bodyYaw, arm);
-				Vec3 aim = SlimeBionicCombat.constrainAim(
-					SlimeBionicCombat.aimAt(target.getBoundingBox(), origin, bodyYaw), bodyYaw, arm);
-				float relativeYaw = Mth.wrapDegrees(SlimeBionicCombat.yaw(aim) - bodyYaw);
-				boolean weapon = BionicMeleeController.armHasWeapon(operationOwner, left, slot);
-				Vec3 localTarget = target.getBoundingBox().getCenter().subtract(operationOwner.position())
-					.yRot(bodyYaw * Mth.DEG_TO_RAD);
-				boolean crossesBody = left ? localTarget.x < -0.05d : localTarget.x > 0.05d;
-				double score = Math.abs(relativeYaw)
-					+ Math.abs(SlimeBionicCombat.pitch(aim)) * 0.35d
-					+ SlimeBionicCombat.posturePreferencePenalty(aim, bodyYaw, arm)
-					+ (crossesBody ? 30.0d : 0.0d)
-					+ (lastArm != null && lastArm.left() == left && lastArm.slot() == slot ? 18.0d : 0.0d)
-					- (weapon ? 12.0d : 0.0d) + slot * 1.0e-3d;
-				SlimeBionicEntity.ArmCandidate candidate = new SlimeBionicEntity.ArmCandidate(left, slot, weapon, arm, aim, score);
-				if (best == null || candidate.score() < best.score())
-					best = candidate;
-			}
+			// A simple mind waits for its favourite, even when another arm could hit now.
+			if (fixedArmIndex >= 0 && armIndex != fixedArmIndex)
+				continue;
+			if (slot >= recovery.length || recovery[slot] > now)
+				continue;
+			SurgicalAssembly.ArmAttackGeometry arm = channel.arm();
+			if (operationOwner.isBionicWing(arm)) continue;
+			var range = operationOwner.attackRange(arm);
+			Vec3 base = attackBase(operationOwner, arm, bodyYaw);
+			if (!SlimeBionicCombat.withinStartEnvelope(target.getBoundingBox(), base, bodyYaw, range)
+				|| !BionicMeleeController.hasAttackLineOfSight(operationOwner, target, arm, bodyYaw))
+				continue;
+			// Count coordination before posture filtering, preserving the existing attack cadence.
+			if (SlimeBionicCombat.contributesToCadence(target.getBoundingBox(), base, bodyYaw, range))
+				cadenceArms++;
+			if (!SlimeBionicCombat.canStart(target.getBoundingBox(), base, bodyYaw, range))
+				continue;
+			Vec3 origin = SlimeBionicCombat.worldOrigin(base, bodyYaw, arm);
+			Vec3 aim = SlimeBionicCombat.constrainAim(
+				SlimeBionicCombat.aimAt(target.getBoundingBox(), origin, bodyYaw), bodyYaw, arm);
+			float relativeYaw = Mth.wrapDegrees(SlimeBionicCombat.yaw(aim) - bodyYaw);
+			boolean weapon = BionicMeleeController.armHasWeapon(operationOwner, left, slot);
+			Vec3 localTarget = target.getBoundingBox().getCenter().subtract(operationOwner.position())
+				.yRot(bodyYaw * Mth.DEG_TO_RAD);
+			boolean crossesBody = left ? localTarget.x < -0.05d : localTarget.x > 0.05d;
+			double score = Math.abs(relativeYaw)
+				+ Math.abs(SlimeBionicCombat.pitch(aim)) * 0.35d
+				+ SlimeBionicCombat.posturePreferencePenalty(aim, bodyYaw, arm)
+				+ (crossesBody ? 30.0d : 0.0d)
+				+ (lastArm != null && lastArm.left() == left && lastArm.slot() == slot ? 18.0d : 0.0d)
+				- (weapon ? 12.0d : 0.0d) + slot * 1.0e-3d;
+			SlimeBionicEntity.ArmCandidate candidate = new SlimeBionicEntity.ArmCandidate(left, slot, weapon, arm, aim, score);
+			if (best == null || candidate.score() < best.score())
+				best = candidate;
 		}
 		return best == null ? null : new SlimeBionicEntity.ArmSelection(best, Math.max(1, cadenceArms));
+	}
+
+	/** Longer machines can hit farther. The actuator's standard unarmed profile keeps
+	 * damage and timing independent of free blocks and changes to the bounding box. */
+	static SurgicalCombatCalibration.ArmCombatStats combatStats(SlimeBionicEntity host,
+		SurgicalAssembly.ArmAttackGeometry arm, int slot) {
+		return SurgicalCombatCalibration.stats(slot < BionicAttackArms.NATIVE_SLOTS ? arm : null, host.level());
 	}
 
 	static int startAttackAction(SlimeBionicEntity operationOwner, SlimeBionicEntity.ArmCandidate selected, int interval) {
@@ -158,7 +162,7 @@ final class BionicMeleeController {
 		operationOwner.attackActionLeft = selected.left();
 		operationOwner.attackActionArmSlot = selected.slot();
 		operationOwner.attackActionWeapon = selected.weapon();
-		operationOwner.attackActionHasElbow = selected.arm().hasElbow();
+		operationOwner.attackActionHasElbow = operationOwner.attackArms().hasElbow(selected.arm());
 		operationOwner.attackActionDuration = SlimeBionicCombat.duration(interval);
 		operationOwner.attackActionTick = operationOwner.attackActionDuration;
 		operationOwner.attackBodyYaw = BionicMeleeController.combatBodyYaw(operationOwner);
@@ -196,10 +200,10 @@ final class BionicMeleeController {
 	}
 
 	static boolean armHasWeapon(SlimeBionicEntity operationOwner, boolean left, int slot) {
-		SurgicalAssembly assembly = operationOwner.getAssembly();
+		if (slot >= BionicAttackArms.NATIVE_SLOTS) return false;
 		var mainHandArm = operationOwner.equipment.mainHandArm();
-		return SlimeBionicEntity.isAttackWeapon(operationOwner.getMainHandItem()) && assembly != null && assembly.attackGeometry() != null
-			&& mainHandArm != null && mainHandArm == assembly.attackGeometry().arm(left, slot);
+		return SlimeBionicEntity.isAttackWeapon(operationOwner.getMainHandItem())
+			&& mainHandArm != null && mainHandArm == operationOwner.attackArm(left, slot);
 	}
 
 	/** Applies one logical attack hit without touching its independent presentation clock. */

@@ -37,7 +37,8 @@ final class BionicAttackGeometryBaker {
 		if (assembly == null || sources == null || bodyOrigin == null
 			|| sources.size() != assembly.sources().size() || donors == null || donors.size() != sources.size())
 			return null;
-		List<SlimeBionicAnimator.ResolvedLimb> limbs = BionicRigBuilder.resolveLimbs(assembly, sources);
+		var tissue = BionicRigBuilder.tissue(assembly, sources);
+		List<SlimeBionicAnimator.ResolvedLimb> limbs = BionicRigBuilder.resolveLimbs(assembly, tissue);
 		List<SurgicalAssembly.ArmAttackGeometry> right = new ArrayList<>();
 		List<SurgicalAssembly.ArmAttackGeometry> left = new ArrayList<>();
 		List<Integer> shoulders = new ArrayList<>();
@@ -57,7 +58,7 @@ final class BionicAttackGeometryBaker {
 					elbowIndex = candidate;
 					break;
 				}
-			SurgicalAssembly.ArmAttackGeometry arm = bakeArm(limbs, sources, bodyOrigin,
+			SurgicalAssembly.ArmAttackGeometry arm = bakeArm(limbs, tissue, bodyOrigin,
 				shoulderIndex, elbowIndex);
 			if (arm == null)
 				continue;

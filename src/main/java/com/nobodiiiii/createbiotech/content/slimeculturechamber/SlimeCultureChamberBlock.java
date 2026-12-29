@@ -54,18 +54,20 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
-	implements EntityBlock, CBMultiBlockLifecycle.Part, IProxyHoveringInformation {
+	implements EntityBlock, CBMultiBlockLifecycle.ConnectedPart, IProxyHoveringInformation {
 
 	public static final MapCodec<SlimeCultureChamberBlock> CODEC = simpleCodec(SlimeCultureChamberBlock::new);
+	// The placeable item and the source model keep the original 3×4×3 grid.
 	static final int WIDTH = 3;
 	static final int HEIGHT = ChamberLayout.HEIGHT;
 	static final int PART_COUNT = WIDTH * WIDTH * HEIGHT;
 	static final int ANCHOR_PART = 4;
-	public static final IntegerProperty PART = IntegerProperty.create("part", 0, PART_COUNT - 1);
+	public static final IntegerProperty PART = IntegerProperty.create("part", 0, ChamberDimensions.LAST_PART);
 
 	static final EnumProperty<ChamberPort> PORT = EnumProperty.create("port", ChamberPort.class);
 	static final EnumProperty<Source> SOURCE = EnumProperty.create("source", Source.class);
 	private static final VoxelShape[] PART_SHAPES = makePartShapes();
+	private static final VoxelShape CAP_SHAPE = box(0, 6, 0, 16, 15, 16);
 
 	public SlimeCultureChamberBlock(Properties properties) {
 		super(properties);
@@ -108,14 +110,25 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 
 	@Override
 	public BlockPos getInformationSource(Level level, BlockPos pos, BlockState state) {
-		return getMultiBlockAnchor(pos, state);
+		SlimeCultureChamberBlockEntity be = controller(level, pos, state);
+		return be == null ? pos : be.getBlockPos();
 	}
 
 	@Nullable
 	static SlimeCultureChamberBlockEntity controller(Level level, BlockPos pos, BlockState state) {
-		BlockPos target = ((SlimeCultureChamberBlock) state.getBlock()).getMultiBlockAnchor(pos, state);
-		if (!level.isLoaded(target) || !(level.getBlockEntity(target) instanceof SlimeCultureChamberBlockEntity be)
-			|| be.isRemoved() || !ChamberAssembly.belongs(be.getBlockState(), state, ANCHOR_PART))
+		return controller(level, pos, state, false);
+	}
+
+	@Nullable
+	private static SlimeCultureChamberBlockEntity controller(Level level, BlockPos pos, BlockState state, boolean removing) {
+		if (!(state.getBlock() instanceof SlimeCultureChamberBlock))
+			return null;
+		BlockPos target = ChamberAssembly.built(state) ? ChamberAssembly.findAnchor(level, pos, state, removing)
+			: itemAnchor(pos, state);
+		if (target == null || !removing && !level.isLoaded(target)
+			|| !(level.getBlockEntity(target) instanceof SlimeCultureChamberBlockEntity be)
+			|| be.isRemoved() || !ChamberAssembly.belongs(be.getBlockState(), state, ANCHOR_PART)
+			|| !be.dimensions().matches(target, state.getValue(FACING), pos, state.getValue(PART)))
 			return null;
 		return be;
 	}
@@ -186,11 +199,18 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 			return state;
 		int part = state.getValue(PART);
 		return state.setValue(FACING, mirror.mirror(state.getValue(FACING)))
-			.setValue(PART, part - 2 * localX(part));
+			.setValue(PART, ChamberDimensions.mirror(part));
 	}
 
 	@Override
-	public BlockPos getMultiBlockAnchor(BlockPos pos, BlockState state) {
+	public boolean connectsTo(BlockPos pos, BlockState state, Direction direction, BlockState neighbour) {
+		Direction facing = state.getValue(FACING);
+		return ChamberAssembly.compatible(neighbour, state)
+			&& !ChamberDimensions.boundary(state.getValue(PART), facing, direction)
+			&& !ChamberDimensions.boundary(neighbour.getValue(PART), facing, direction.getOpposite());
+	}
+
+	private static BlockPos itemAnchor(BlockPos pos, BlockState state) {
 		BlockPos offset = partPos(BlockPos.ZERO, state.getValue(FACING), state.getValue(PART));
 		return pos.subtract(offset);
 	}
@@ -222,7 +242,10 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 	}
 
 	static VoxelShape partShape(int part, Direction facing) {
-		int rotated = part;
+		if (part == 31 || part >= ChamberDimensions.CAP)
+			return CAP_SHAPE;
+		int rotated = part >= ChamberDimensions.WALL_FILL ? part - ChamberDimensions.WALL_FILL + 18
+			: part >= ChamberDimensions.FLOOR_FILL ? part - ChamberDimensions.FLOOR_FILL : part;
 		for (Direction dir = Direction.SOUTH; dir != facing; dir = dir.getClockWise())
 			rotated = localY(rotated) * 9 + (localX(rotated) + 1) * 3 + 1 - localZ(rotated);
 		VoxelShape base = PART_SHAPES[rotated];
@@ -256,9 +279,9 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 		VoxelShape windowPosts = Shapes.or(
 			box(-11, 16, -11, -6.5, 54, -6.5), box(22.5, 16, -11, 27, 54, -6.5),
 			box(-11, 16, 22.5, -6.5, 54, 27), box(22.5, 16, 22.5, 27, 54, 27));
-		// The deck and lid share a 40-pixel footprint. Keep the raised center cap as one box.
+		// The deck and lid share a 40-pixel footprint. The raised cap is handled separately.
 		VoxelShape outline = Shapes.or(beveledPlate(24, 0, 6), beveledPlate(20, 6, 16),
-			glassWalls, windowPosts, beveledPlate(20, 54, 62), box(0, 62, 1, 16, 63, 15));
+			glassWalls, windowPosts, beveledPlate(20, 54, 62));
 		VoxelShape[] shapes = new VoxelShape[PART_COUNT];
 		for (int part = 0; part < PART_COUNT; part++) {
 			VoxelShape local = outline.move(-localX(part), -localY(part), -localZ(part));
@@ -272,7 +295,13 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 		super.onPlace(state, level, pos, oldState, isMoving);
 		if (oldState.is(this))
 			return;
-		BlockPos anchor = getMultiBlockAnchor(pos, state);
+		// Only the controller validates a hand-built volume. Ports also refresh their connections.
+		if (ChamberAssembly.built(state)) {
+			if (state.getValue(PART) == ANCHOR_PART || ChamberPort.outward(state) != null)
+				CBMultiBlockLifecycle.scheduleValidation(level, pos, this);
+			return;
+		}
+		BlockPos anchor = itemAnchor(pos, state);
 		BlockPos checkPos = CBMultiBlockLifecycle.isLoaded(level, anchor)
 			&& ChamberAssembly.belongs(level.getBlockState(anchor), state, ANCHOR_PART)
 			? anchor : pos;
@@ -300,27 +329,44 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 	@Override
 	protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
 		// Structure templates and contraptions restore parts individually. Validate after placement settles.
-		BlockPos anchor = getMultiBlockAnchor(pos, state);
+		boolean built = ChamberAssembly.built(state);
+		Direction facing = state.getValue(FACING);
 		Direction side = ChamberPort.outward(state);
 		if (side != null) {
-			if (level.isLoaded(anchor) && !ChamberAssembly.belongs(level.getBlockState(anchor), state, ANCHOR_PART))
+			if (!built && level.isLoaded(itemAnchor(pos, state)) && controller(level, pos, state) == null)
 				removePart(level, pos, state);
 			else
 				ChamberPort.refresh(level, pos, state, side);
 			return;
 		}
+		BlockPos anchor = built ? pos : itemAnchor(pos, state);
 		if (!level.isLoaded(anchor))
 			return;
-		// A ruptured chamber still needs its complete 3x3 floor, including all three ports.
-		int expected = level.getBlockEntity(anchor) instanceof SlimeCultureChamberBlockEntity be && be.ruptured()
-			? ChamberAssembly.LAYER : PART_COUNT;
-		Direction facing = state.getValue(FACING);
-		for (int part = 0; part < expected; part++) {
-			BlockPos partPos = partPos(anchor, facing, part);
-			if (!CBMultiBlockLifecycle.isLoaded(level, partPos))
-				continue;
-			if (!ChamberAssembly.belongs(level.getBlockState(partPos), state, part)) {
-				removePart(level, pos, state);
+		if (!(level.getBlockEntity(anchor) instanceof SlimeCultureChamberBlockEntity be)
+			|| !ChamberAssembly.belongs(be.getBlockState(), state, ANCHOR_PART)) {
+			removePart(level, pos, state);
+			return;
+		}
+		ChamberDimensions size = be.dimensions();
+		if (!size.loaded(level, anchor, facing)) {
+			level.scheduleTick(anchor, this, ChamberLayout.RECHECK_INTERVAL_TICKS);
+			return;
+		}
+		// Mirroring flips the two central columns on even-width floors, but leaves saved NBT unchanged.
+		if (size.width() % 2 == 0) {
+			Direction left = facing.getClockWise();
+			int mirrored = size.width() - 1 - size.centerX();
+			if (!ChamberAssembly.belongs(level.getBlockState(anchor.relative(left, size.centerX())), state, 3)
+				&& ChamberAssembly.belongs(level.getBlockState(anchor.relative(left, mirrored)), state, 3)) {
+				size = new ChamberDimensions(size.width(), size.height(), size.depth(), mirrored);
+				be.setDimensions(size);
+			}
+		}
+		int expected = be.ruptured() ? size.layer() : size.volume();
+		for (int i = 0; i < expected; i++) {
+			BlockPos cell = size.position(anchor, facing, i);
+			if (!ChamberAssembly.belongs(level.getBlockState(cell), state, size.part(i))) {
+				removePart(level, anchor, be.getBlockState());
 				return;
 			}
 		}
@@ -329,26 +375,25 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 	@Override
 	protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
 		boolean split = !newState.is(this) && !level.isClientSide && !isMoving && !level.restoringBlockSnapshots;
-		if (split && state.getValue(PART) == ANCHOR_PART
-			&& level.getBlockEntity(pos) instanceof SlimeCultureChamberBlockEntity be)
+		boolean anchor = state.getValue(PART) == ANCHOR_PART;
+		ChamberDimensions size = ChamberDimensions.STANDARD;
+		if (split && anchor && level.getBlockEntity(pos) instanceof SlimeCultureChamberBlockEntity be) {
+			size = be.dimensions();
 			be.dropContents();
+		}
 		super.onRemove(state, level, pos, newState, isMoving);
 		if (!split)
 			return;
 
-		BlockPos anchor = getMultiBlockAnchor(pos, state);
-		if (!pos.equals(anchor)) {
-			if (state.getValue(PART) >= ChamberAssembly.LAYER
-				&& level.getBlockEntity(anchor) instanceof SlimeCultureChamberBlockEntity be && be.ruptured())
-				return;
-			BlockState controller = level.getBlockState(anchor);
-			if (ChamberAssembly.belongs(controller, state, ANCHOR_PART))
-				removePart(level, anchor, controller);
+		if (!anchor) {
+			SlimeCultureChamberBlockEntity be = controller(level, pos, state, true);
+			if (be != null && (ChamberDimensions.floor(state.getValue(PART)) || !be.ruptured()))
+				removePart(level, be.getBlockPos(), be.getBlockState());
 			return;
 		}
 
 		if (ChamberAssembly.built(state)) {
-			ChamberAssembly.restoreShell(level, anchor, state);
+			ChamberAssembly.restoreShell(level, pos, state, size, 0);
 			return;
 		}
 
@@ -356,7 +401,7 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 		// removing the other parts cannot trigger another teardown.
 		Direction facing = state.getValue(FACING);
 		for (int part = 0; part < PART_COUNT; part++) {
-			BlockPos partPos = partPos(anchor, facing, part);
+			BlockPos partPos = partPos(pos, facing, part);
 			if (ChamberAssembly.belongs(level.getBlockState(partPos), state, part))
 				CBMultiBlockLifecycle.removeSilently(level, partPos);
 		}

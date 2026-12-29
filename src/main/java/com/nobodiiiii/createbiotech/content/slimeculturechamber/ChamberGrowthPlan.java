@@ -223,7 +223,7 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 		return (maxX - minX) + (top - bottom) + (maxZ - minZ);
 	}
 
-	void pose(float progress, float widthScale, float heightScale, float drop, float extension) {
+	void pose(float progress, float wallX, float ceiling, float wallZ, float drop, float extension) {
 		this.drop = drop;
 		this.extension = extension;
 		growing = progress < 1;
@@ -234,12 +234,10 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 			radiusZ = (float) Math.max(-fullBounds.minZ, fullBounds.maxZ);
 			height = (float) fullBounds.maxY;
 		}
-		// Include the instantaneous breathing and pulse scales, without fitting the entire model.
-		float wall = ChamberSpace.WALL / widthScale;
-		pressureX = ChamberSpace.pressure(radiusX, wall);
-		pressureZ = ChamberSpace.pressure(radiusZ, wall);
+		pressureX = ChamberSpace.pressure(radiusX, wallX);
+		pressureZ = ChamberSpace.pressure(radiusZ, wallZ);
 		float top = height * (1 - ChamberGrowthPulse.smooth(SINK_START + HEAD_DELAY, 1, drop));
-		pressureY = ChamberSpace.pressure(top, ChamberSpace.MAX_HEIGHT / heightScale);
+		pressureY = ChamberSpace.pressure(top, ceiling);
 	}
 
 	private void grow(float progress) {

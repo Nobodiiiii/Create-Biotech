@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 
 import net.minecraft.nbt.CompoundTag;
@@ -15,10 +16,13 @@ import net.minecraft.world.phys.Vec3;
 
 /** Live, server-verified pairings. This is tracking data, never part of a surgical save. */
 public final class ProstheticMounts {
-	public record Mount(int source, UUID donor, Vec3 plotPoint, Vec3 padOffset, boolean powered) {}
+	public record Mount(int source, UUID donor, UUID jointId, Vec3 plotPoint, boolean powered,
+		@Nullable SurgicalLimbType type, int parentSource, Vec3 direction) {}
 
 	private Map<UUID, Mount> bySpace = Map.of();
 	private Map<UUID, Mount> byDonor = Map.of();
+
+	public Map<UUID, Mount> snapshot() { return byDonor; }
 
 	public Set<UUID> donors() { return byDonor.keySet(); }
 
@@ -41,8 +45,11 @@ public final class ProstheticMounts {
 			tag.putUUID("Donor", mount.donor);
 			tag.putInt("Source", mount.source);
 			tag.putBoolean("Powered", mount.powered);
+			if (mount.type != null) tag.putString("Role", mount.type.id());
+			tag.putInt("Parent", mount.parentSource);
+			write(tag, "Tip", mount.direction);
 			write(tag, "Plot", mount.plotPoint);
-			write(tag, "Pad", mount.padOffset);
+			tag.putUUID("Joint", mount.jointId);
 			data.put(Integer.toString(data.size()), tag);
 		});
 		return data;
@@ -52,9 +59,10 @@ public final class ProstheticMounts {
 		var mounts = new HashMap<UUID, Mount>();
 		for (String key : data.getAllKeys()) {
 			var tag = data.getCompound(key);
-			if (!tag.hasUUID("Space") || !tag.hasUUID("Donor")) continue;
+			if (!tag.hasUUID("Space") || !tag.hasUUID("Donor") || !tag.hasUUID("Joint")) continue;
 			mounts.put(tag.getUUID("Space"), new Mount(tag.getInt("Source"), tag.getUUID("Donor"),
-				read(tag, "Plot"), read(tag, "Pad"), tag.getBoolean("Powered")));
+				tag.getUUID("Joint"), read(tag, "Plot"), tag.getBoolean("Powered"),
+				SurgicalLimbType.byId(tag.getString("Role")), tag.getInt("Parent"), read(tag, "Tip")));
 		}
 		replace(mounts);
 		if (mounts.isEmpty()) SkeletonPose.clear(host);

@@ -224,7 +224,7 @@ public class CBBlocks {
 
 	public static final DeferredHolder<Block, ProstheticJointBlock> PROSTHETIC_JOINT =
 		BLOCKS.register("prosthetic_joint",
-			() -> new ProstheticJointBlock(CBSharedProperties.createSoftMetal()
+			() -> ProstheticJointBlock.create(CBSharedProperties.createSoftMetal()
 				.mapColor(MapColor.METAL)
 				.noOcclusion()));
 

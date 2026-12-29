@@ -28,18 +28,19 @@ final class BionicPoseSolver {
 
 	/** Joint-space transforms shared by rendered cubes and physical sockets. Physics never builds render maps. */
 	record JointPose(SlimeBionicAnimator.Transform body, SlimeBionicAnimator.Transform swim,
-		SlimeBionicAnimator.Transform[] limbs, java.util.BitSet driven) {}
+		SlimeBionicAnimator.Transform[] limbs, java.util.BitSet driven, Context context, Pose sampled) {}
 
 	static JointPose solve(SlimeBionicEntity entity, SlimeBionicAnimator.Rig rig, float partialTick) {
-		var assembly = rig.assembly;
 		var sources = rig.sources;
-		var limbs = rig.walkingLimbs(entity.prostheticHips());
+		var limbs = rig.walkingLimbs(entity.extendedNativeHips());
 		AttackState attack = AttackState.of(entity);
-		Arm attackArm = BionicRigBuilder.attackArm(limbs, attack.left ? Arm.LEFT : Arm.RIGHT);
+		Arm side = attack.left ? Arm.LEFT : Arm.RIGHT;
+		Arm attackArm = attack.slot >= SurgicalLimbType.SHOULDER.maxPerBody() ? side
+			: BionicRigBuilder.attackArm(limbs, side);
 		SlimeBionicAnimator.AttackAnimationTarget attackTarget = attack.tick > 0
-			? attackAnimationTarget(entity, assembly, attack) : SlimeBionicAnimator.AttackAnimationTarget.NONE;
+			? attackAnimationTarget(entity, attack) : SlimeBionicAnimator.AttackAnimationTarget.NONE;
 		Context context = animationContext(entity, partialTick, rig, attack,
-			attackArm, attackArmHasElbow(limbs, attackArm, attack.slot),
+			attackArm, attack.tick > 0 ? entity.hasAttackActionElbow() : attackArmHasElbow(limbs, attackArm, attack.slot),
 			attack.weapon ? AttackStyle.WEAPON : AttackStyle.EMPTY_HAND, attackTarget);
 		Pose pose = rig.sample(context);
 
@@ -79,7 +80,7 @@ final class BionicPoseSolver {
 			driven.set(limbIndex);
 			resolveTransform(limbIndex, rig, limbs, pose, context, wingMembers, hasWings, bodyTransform, swimTransform, transforms);
 		}
-		return new JointPose(bodyTransform, swimTransform, transforms, driven);
+		return new JointPose(bodyTransform, swimTransform, transforms, driven, context, pose);
 	}
 
 	static List<SlimeBionicAnimator.Frame> resolve(SlimeBionicEntity entity, SlimeBionicAnimator.Rig rig, float partialTick) {
@@ -191,12 +192,10 @@ final class BionicPoseSolver {
 	}
 
 	private static SlimeBionicAnimator.AttackAnimationTarget attackAnimationTarget(SlimeBionicEntity entity,
-		SurgicalAssembly assembly, AttackState attack) {
+		AttackState attack) {
 		float aimYaw = entity.getAttackAimYaw();
 		float aimPitch = entity.getAttackAimPitch();
-		SurgicalAssembly.AttackGeometry geometry = assembly.attackGeometry();
-		SurgicalAssembly.ArmAttackGeometry arm = geometry == null ? null
-			: geometry.arm(attack.left, attack.slot);
+		SurgicalAssembly.ArmAttackGeometry arm = entity.attackArm(attack.left, attack.slot);
 		if (arm == null)
 			return new SlimeBionicAnimator.AttackAnimationTarget(aimYaw, aimPitch, 0.0f);
 

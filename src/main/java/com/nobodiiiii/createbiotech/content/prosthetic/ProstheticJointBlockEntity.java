@@ -9,6 +9,7 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalog;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramNbt;
 import com.nobodiiiii.createbiotech.content.biocomputing.JointPrograms;
+import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
 import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
@@ -17,6 +18,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -32,6 +35,7 @@ import net.minecraft.world.phys.Vec3;
 
 public final class ProstheticJointBlockEntity extends BlockEntity {
 	static final String PROGRAM = "Program";
+	static final String ROLE = "PhysicalRole";
 	private static final String JOINT_ID = "JointId";
 	private static final String BINDING = "BindingId";
 	private static final String HOST = "HostId";
@@ -43,6 +47,8 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	@Nullable private ComputerCatalog boundTo;
 	private boolean executable;
 	private long revision;
+	private ProstheticRole role = ProstheticRole.ATTACH;
+	private boolean legacyRole;
 	@Nullable private UUID jointId;
 	@Nullable private UUID bindingId;
 	@Nullable private UUID hostId;
@@ -58,11 +64,52 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	/** A fresh item placement may restore the script but never a copied claim on a creature. */
 	void placedFromItem(@Nullable UUID placingPlayer) {
 		owner = placingPlayer;
+		legacyRole = false;
 		jointId = UUID.randomUUID();
 		bindingId = null;
 		hostId = null;
 		setOutputSignal(0);
 		setChanged();
+		syncIdentity();
+	}
+
+	private void syncIdentity() {
+		if (level instanceof ServerLevel server)
+			server.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+	}
+
+	/** Rendering must never invent a block identity or request the editor's private data. */
+	public @Nullable UUID knownJointId() {
+		return jointId;
+	}
+
+	@Override
+	public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+		CompoundTag tag = new CompoundTag();
+		if (jointId != null) tag.putUUID(JOINT_ID, jointId);
+		return tag;
+	}
+
+	@Override
+	public ClientboundBlockEntityDataPacket getUpdatePacket() {
+		return ClientboundBlockEntityDataPacket.create(this);
+	}
+
+	@Override
+	public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider registries) {
+		jointId = tag.hasUUID(JOINT_ID) ? tag.getUUID(JOINT_ID) : null;
+	}
+
+	@Override
+	public void onDataPacket(Connection connection, ClientboundBlockEntityDataPacket packet, HolderLookup.Provider registries) {
+		handleUpdateTag(packet.getTag(), registries);
+	}
+
+	@Override
+	public void onLoad() {
+		super.onLoad();
+		if (level instanceof ServerLevel server && bindingId != null)
+			ProstheticLinks.restoreAddress(server, this);
 	}
 
 	/** Called on the server. Also covers /setblock and structures without an item placement. */
@@ -70,6 +117,7 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 		if (jointId == null) {
 			jointId = UUID.randomUUID();
 			setChanged();
+			syncIdentity();
 		}
 		return jointId;
 	}
@@ -93,6 +141,7 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 		}
 		actuator.release();
 		lastProgramTick = Long.MIN_VALUE;
+		if (binding == null) legacyRole = false;
 		bindingId = binding;
 		hostId = host;
 		setChanged();
@@ -158,9 +207,40 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 
 	long revision() { return revision; }
 
-	boolean setProgram(ComputerProgram replacement) {
-		if (!JointPrograms.valid(replacement)) return false;
-		if (program().equals(replacement)) return true;
+	public ProstheticRole role() { return role; }
+
+	/** An older machine has no explicit role. Import only its own old child endpoint once.
+	 * The surgical joint stays recoverable and cannot subsequently override an explicit choice. */
+	public ProstheticRole configuredRole(SurgicalAssembly assembly, int source) {
+		if (legacyRole && assembly.sources().get(source).donorId().equals(bindingId)) {
+			for (var limb : assembly.limbs()) {
+				if (limb.childSource() != source) continue;
+				role = ProstheticRole.of(limb.type());
+				break;
+			}
+			legacyRole = false;
+			revision++;
+			setChanged();
+		}
+		return role;
+	}
+
+	int allowedRoles() {
+		return bindingId == null || !(level instanceof ServerLevel server) ? ProstheticRole.ALL
+			: ProstheticTree.choices(server, bindingId, hostId);
+	}
+
+	boolean setProgram(ComputerProgram replacement, ProstheticRole selected) {
+		if (selected == null || !JointPrograms.valid(replacement)) return false;
+		if (role != selected && (allowedRoles() & selected.bit()) == 0) return false;
+		if (program().equals(replacement) && role == selected && !legacyRole) return true;
+		if (role != selected) {
+			actuator.release();
+			lastProgramTick = Long.MIN_VALUE;
+			setOutputSignal(0);
+		}
+		role = selected;
+		legacyRole = false;
 		program = replacement;
 		executable = true;
 		revision++;
@@ -251,6 +331,7 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	void copyProgramTo(ItemStack stack) {
 		CompoundTag data = new CompoundTag();
 		actuator.save(data);
+		if (role != ProstheticRole.ATTACH) data.putString(ROLE, role.id());
 		if (!program.equals(ComputerProgram.EMPTY)) data.put(PROGRAM, ComputerProgramNbt.write(program));
 		if (!data.isEmpty()) BlockItem.setBlockEntityData(stack, getType(), data);
 	}
@@ -259,6 +340,7 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.saveAdditional(tag, registries);
 		actuator.save(tag);
+		if (!legacyRole) tag.putString(ROLE, role.id());
 		if (jointId != null) tag.putUUID(JOINT_ID, jointId);
 		if (bindingId != null) tag.putUUID(BINDING, bindingId);
 		if (hostId != null) tag.putUUID(HOST, hostId);
@@ -276,6 +358,8 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 		hostId = bindingId != null && tag.hasUUID(HOST) ? tag.getUUID(HOST) : null;
 		owner = tag.hasUUID(OWNER) ? tag.getUUID(OWNER) : null;
 		revision = tag.getLong("ProgramRevision");
+		role = ProstheticRole.byId(tag.getString(ROLE));
+		legacyRole = bindingId != null && !tag.contains(ROLE);
 		var data = tag.getCompound(PROGRAM);
 		boundTo = ComputerCatalog.server();
 		var catalog = JointPrograms.catalog(boundTo);

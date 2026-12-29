@@ -20,9 +20,9 @@ import net.minecraft.server.level.ServerPlayer;
 /** Open the editor or acknowledge an edit. The client never needs live access to the sublevel's plot. */
 public record JointProgramOpenPacket(ResourceLocation dimension, BlockPos pos, @Nullable UUID spaceId,
 	UUID jointId, Result result, ComputerProgram program, int input, int output, LinkState link,
-	long revision, long catalogRevision, Status status) {
+	ProstheticRole role, int allowedRoles, long revision, long catalogRevision, Status status) {
 	public enum LinkState { STATIONARY, AVAILABLE, RESERVED, SUSPENDED, FIXED, NECK, SHOULDER, ELBOW, HIP, KNEE }
-	public enum Result { OPEN, SAVED, CONFLICT, UNAVAILABLE, INVALID, CATALOG_CHANGED, SAMPLE, OUT_OF_RANGE }
+	public enum Result { OPEN, SAVED, CONFLICT, UNAVAILABLE, INVALID, CATALOG_CHANGED, SAMPLE, OUT_OF_RANGE, ROLE_RESTRICTED }
 
 	public record Status(JointTelemetry physical, double energy, double wear, double effort,
 		boolean exhausted, JointProgram.Mode mode) {
@@ -46,11 +46,15 @@ public record JointProgramOpenPacket(ResourceLocation dimension, BlockPos pos, @
 	}
 
 	static void send(ServerPlayer player, ProstheticJointBlockEntity joint, Result result) {
+		send(player, joint, result, joint.allowedRoles());
+	}
+
+	static void send(ServerPlayer player, ProstheticJointBlockEntity joint, Result result, int choices) {
 		BlockPos pos = joint.getBlockPos();
 		CBPackets.sendToPlayer(new JointProgramOpenPacket(player.level().dimension().location(), pos,
 			SubLevelCompat.getSpaceId(player.level(), pos), joint.jointId(), result,
 			result == Result.SAMPLE ? ComputerProgram.EMPTY : joint.program(),
-			joint.inputSignal(), joint.outputSignal(), joint.linkState(),
+			joint.inputSignal(), joint.outputSignal(), joint.linkState(), joint.role(), choices,
 			joint.revision(), ComputerCatalog.server().revision(), joint.status()), player);
 	}
 
@@ -58,7 +62,7 @@ public record JointProgramOpenPacket(ResourceLocation dimension, BlockPos pos, @
 		this(buffer.readResourceLocation(), buffer.readBlockPos(), buffer.readNullable(b -> b.readUUID()),
 			buffer.readUUID(), buffer.readEnum(Result.class), ComputerProgramWire.read(buffer, JointPrograms.catalog(ComputerCatalog.client()), JointPrograms.MAX_NODES),
 			buffer.readUnsignedByte(), buffer.readUnsignedByte(), buffer.readEnum(LinkState.class),
-			buffer.readLong(), buffer.readLong(), new Status(buffer));
+			buffer.readEnum(ProstheticRole.class), buffer.readVarInt(), buffer.readLong(), buffer.readLong(), new Status(buffer));
 	}
 
 	public void write(RegistryFriendlyByteBuf buffer) {
@@ -71,6 +75,8 @@ public record JointProgramOpenPacket(ResourceLocation dimension, BlockPos pos, @
 		buffer.writeByte(input);
 		buffer.writeByte(output);
 		buffer.writeEnum(link);
+		buffer.writeEnum(role);
+		buffer.writeVarInt(allowedRoles);
 		buffer.writeLong(revision);
 		buffer.writeLong(catalogRevision);
 		status.write(buffer);

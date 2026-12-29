@@ -48,9 +48,7 @@ public final class SlimeBionicAttackRangeRenderer {
 			CACHE.remove(entity);
 			return;
 		}
-		SurgicalAssembly.ArmAttackGeometry arm = assembly.attackGeometry() == null
-			? null
-			: assembly.attackGeometry().arm(entity.isAttackActionLeft(), entity.getAttackActionArmSlot());
+		SurgicalAssembly.ArmAttackGeometry arm = entity.selectedAttackArm();
 		if (arm == null || entity.isBionicWing(arm))
 			return;
 		CachedMesh cached = CACHE.get(entity);

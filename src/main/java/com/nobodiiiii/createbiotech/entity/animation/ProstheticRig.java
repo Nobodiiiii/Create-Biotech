@@ -16,6 +16,8 @@ import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticJointBlock;
 import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticJointBlockEntity;
 import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticLinks;
 import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticPhysics;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticRole;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticTree;
 import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPlan;
 import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPlan.Body;
 import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPlan.Link;
@@ -33,17 +35,21 @@ import com.nobodiiiii.createbiotech.entity.BionicRiding;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicCombat;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.entity.animation.BionicPoseSolver.JointPose;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Bone;
 import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.LegStyle;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Rotation;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator.GaitChannel;
 import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator.CubeBox;
 import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator.ResolvedLimb;
 import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator.Rig;
 import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator.SourceState;
 
 import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** One cached native skeleton per equipped host. Only the endpoint bindings are mutable. */
+/** Tissue owns the native rig. Physical sockets have a separate parent-first set of drive channels. */
 public final class ProstheticRig {
 	private final Rig rig;
 	private final SkeletonPlan plan;
@@ -55,10 +61,41 @@ public final class ProstheticRig {
 	private ProstheticRig(Rig rig, SkeletonPlan plan) {
 		this.rig = rig;
 		this.plan = plan;
-		endpoints = plan.sockets().stream().map(socket -> {
-			var arm = socket.limbIndex() < 0 ? null : rig.limbs.get(socket.limbIndex()).arm();
-			return new Endpoint(socket, arm == null ? null : rig.assembly.attackGeometry().arm(arm.left(), arm.slot()));
-		}).toList();
+		var bySource = new HashMap<Integer, Endpoint>();
+		for (var socket : plan.sockets()) {
+			var carrier = plan.bodies().get(socket.parent());
+			bySource.put(socket.source(), new Endpoint(socket, bySource.get(socket.parentSource()),
+				carrier, socketArm(rig, socket, carrier.limbIndex())));
+		}
+		endpoints = plan.sockets().stream().map(s -> bySource.get(s.source())).toList();
+	}
+
+	/** The attack baker keys an arm by its distal cube. A shoulder socket and its
+	 * elbow tip must resolve to the same primary limb, independent of side ordering. */
+	@Nullable
+	private static ArmAttackGeometry socketArm(Rig rig, Socket socket, int carrier) {
+		if (carrier < 0) return null;
+		var assembly = rig.assembly;
+		var owner = assembly.primaryLimbOf(socket.source(), 0);
+		if (owner == null || owner.type() != SurgicalLimbType.SHOULDER) return null;
+		var geometry = assembly.attackGeometry();
+		for (var side : List.of(geometry.right(), geometry.left()))
+			for (var arm : side)
+				if (arm.sourceId() >= 0 && owner.equals(assembly.primaryLimbOf(arm.sourceId(), arm.cubeId())))
+					return arm;
+
+		// Older geometry lacks a donor cube. Only the original channel can identify it.
+		var channel = rig.limbs.get(carrier).arm();
+		if (channel == null) return null;
+		var legacy = exactArm(assembly, channel.left(), channel.slot());
+		return legacy != null && legacy.sourceId() < 0 ? legacy : null;
+	}
+
+	@Nullable
+	private static ArmAttackGeometry exactArm(SurgicalAssembly assembly, boolean left, int slot) {
+		var geometry = assembly.attackGeometry();
+		var side = left ? geometry.left() : geometry.right();
+		return slot >= 0 && slot < side.size() ? side.get(slot) : null;
 	}
 
 	public SkeletonPlan plan() { return plan; }
@@ -101,55 +138,39 @@ public final class ProstheticRig {
 	private static SkeletonPlan buildPlan(Rig rig, List<CombinationMember> members, int socketCount) {
 		Map<CombinationMember, Integer> owners = new HashMap<>();
 		int count = rig.limbs.size();
-		boolean[] hasChild = new boolean[count];
+		if (count + 1 + socketCount > SkeletonPlan.MAX_BODIES) return null;
 		for (int index : rig.applyOrder) {
 			var limb = rig.limbs.get(index);
-			if (limb.parentIndex() >= 0) hasChild[limb.parentIndex()] = true;
-			else if (limb.type().secondary()) return null;
+			if (limb.parentIndex() < 0 && limb.type().secondary()) return null;
 			for (var member : limb.members())
 				owners.put(new CombinationMember(member.source(), member.cube()), index);
 		}
-		// Slot zero holds every unassigned torso member. Slot i+1 belongs to native limb i.
+		// The native solver owns tissue only. A socket never steals a limb's index or mass.
 		List<List<CombinationMember>> groups = new ArrayList<>();
 		for (int i = 0; i <= count; i++) groups.add(new ArrayList<>());
-		var mountedHips = new HashSet<CombinationMember>();
-		for (var member : members) {
-			groups.get(owners.getOrDefault(member, -1) + 1).add(member);
-			if (!rig.assembly.sources().get(member.source()).profile().isProsthetic()) continue;
-			var root = rig.assembly.primaryLimbOf(member.source(), member.cube());
-			if (root != null && root.type() == SurgicalLimbType.HIP)
-				mountedHips.add(new CombinationMember(root.childSource(), root.childCube()));
-		}
-		// Resolve the same side as the native gait. An inward-facing organic spider limb
-		// retains its anatomical side, while a mounted one can face the opposite way.
-		var walking = rig.walkingLimbs(mountedHips);
+		for (var member : members)
+			if (!rig.assembly.sources().get(member.source()).profile().isProsthetic())
+				groups.get(owners.getOrDefault(member, -1) + 1).add(member);
 		List<Body> bodies = new ArrayList<>();
 		List<Socket> sockets = new ArrayList<>();
 		int[] bodyIds = new int[count + 1];
 		for (int n = -1; n < count; n++) {
 			int index = n < 0 ? -1 : rig.applyOrder[n];
-			var limb = index < 0 ? null : walking.get(index);
+			var limb = index < 0 ? null : rig.limbs.get(index);
 			var group = groups.get(index + 1);
 			if (group.isEmpty()) return null;
 			int parent = limb == null ? -1 : bodyIds[limb.parentIndex() + 1];
-			List<CombinationMember> tissue = group.stream()
-				.filter(key -> !rig.assembly.sources().get(key.source()).profile().isProsthetic()).toList();
-			// A lone terminal socket IS the moving body. Only a branched junction needs a
-			// small carrier before its children, so no empty intermediate mass can dangle.
-			boolean articulated = index >= 0 && tissue.isEmpty() && !hasChild[index] && group.size() == 1;
-			var frame = hingeFrame(limb);
-			if (!articulated) {
-				if (bodies.size() + socketCount >= SkeletonPlan.MAX_BODIES) return null;
-				var body = measure(rig, bodies.size(), parent, index, tissue.isEmpty() ? group : tissue, frame);
-				if (body == null) return null;
-				bodyIds[index + 1] = body.id();
-				bodies.add(body);
-				parent = body.id();
-			}
-			for (var member : group)
-				if (rig.assembly.sources().get(member.source()).profile().isProsthetic())
-					sockets.add(socket(rig, member, parent, index, articulated, frame));
+			var body = measure(rig, bodies.size(), parent, index, group, hingeFrame(limb));
+			if (body == null) return null;
+			bodyIds[index + 1] = body.id();
+			bodies.add(body);
 		}
+		for (var node : ProstheticTree.build(rig.assembly)) {
+			int parent = bodyIds[owners.getOrDefault(node.carrier(), -1) + 1];
+			sockets.add(socket(rig, new CombinationMember(node.source(), 0), parent,
+				count + sockets.size(), node.parentSource()));
+		}
+		if (sockets.isEmpty()) return null;
 		return new SkeletonPlan(bodies, sockets);
 	}
 
@@ -191,33 +212,21 @@ public final class ProstheticRig {
 		return new SurgicalCubeRotation(q.x, q.y, q.z, q.w);
 	}
 
-	private static Socket socket(Rig rig, CombinationMember key, int parent, int index,
-		boolean articulated, SurgicalCubeRotation frame) {
+	private static Socket socket(Rig rig, CombinationMember key, int parent, int index, int parentSource) {
 		SurgicalAssembly assembly = rig.assembly;
-		var limb = index < 0 ? null : rig.limbs.get(index);
 		Vec3 center = rig.sources.get(key.source()).boxes().get(key.cube()).center();
-		Vec3 origin = articulated ? limb.pivot() : fixedRoot(assembly, key.source());
-		Vec3 direction = center.subtract(origin);
-		if (direction.lengthSqr() < 1e-8) direction = new Vec3(0, 1, 0);
+		// The table stores the socket's complete frame. The green pad on the model
+		// faces local +Y, including when the socket is offset from the limb pivot.
 		var rest = BionicRiding.restRotation(assembly, key);
-		Vec3 local = BionicRiding.inverse(rest).rotate(direction);
-		var basis = align(Direction.DOWN, Direction.getNearest(local.x, local.y, local.z)).then(rest);
-		Vec3 contact = center.add(basis.rotate(new Vec3(0, -ProstheticPlacement.SIZE / 2 + 1.0 / 32, 0)));
-		return new Socket(key.source(), assembly.sources().get(key.source()).donorId(), parent, index, articulated,
-			limb == null ? null : limb.type(), center, contact, articulated ? limb.pivot() : contact, basis,
-			articulated ? frame : SurgicalCubeRotation.IDENTITY);
+		Vec3 contact = center.add(rest.rotate(new Vec3(0, ProstheticPlacement.SIZE / 2 - 1.0 / 32, 0)));
+		var basis = align(Direction.DOWN, Direction.UP).then(rest);
+		return new Socket(key.source(), assembly.sources().get(key.source()).donorId(), parent, index,
+			parentSource, center, contact, basis);
 	}
 
-	private static Vec3 fixedRoot(SurgicalAssembly body, int source) {
-		for (var bond : body.joints()) {
-			CombinationMember parent;
-			if (bond.firstSource() == source) parent = new CombinationMember(bond.secondSource(), bond.secondCube());
-			else if (bond.secondSource() == source) parent = new CombinationMember(bond.firstSource(), bond.firstCube());
-			else continue;
-			Vec3 origin = body.attackGeometry().carrierOrigins().get(parent);
-			if (origin != null) return origin;
-		}
-		return Vec3.ZERO;
+	/** Face the two pads towards one another without discarding the installed twist. */
+	public static SurgicalCubeRotation linkRest(Direction facing, Socket socket) {
+		return align(facing, Direction.UP).then(socket.basis());
 	}
 
 	public static SurgicalCubeRotation align(Direction from, Direction to) {
@@ -235,10 +244,27 @@ public final class ProstheticRig {
 		owner = host;
 		boolean changed = false;
 		for (var endpoint : endpoints)
-			changed |= endpoint.resolve(host);
+			changed |= endpoint.resolve(host, rig.assembly, plan.bodies().getFirst().bounds().getCenter().x);
+		if (changed) assignPhysicalGaits();
 		if (changed)
 			links = endpoints.stream().map(endpoint -> endpoint.link).filter(java.util.Objects::nonNull).toList();
 		ProstheticPhysics.bind(host, plan, links);
+	}
+
+	/** Phase only physical hips. A new machine cannot re-number a biological gait. */
+	private void assignPhysicalGaits() {
+		int[] rows = new int[4];
+		for (var endpoint : endpoints) {
+			endpoint.gait = null;
+			if (endpoint.link == null || endpoint.link.role() != ProstheticRole.HIP) continue;
+			var direction = endpoint.link.direction();
+			boolean lateral = direction.horizontalDistance() >= Math.abs(direction.y)
+				* SlimeBionicAnimator.SPIDER_HORIZONTAL_TO_VERTICAL_RATIO;
+			boolean left = lateral && Math.abs(direction.x) > 1e-5 ? direction.x > 0 : endpoint.left;
+			int row = rows[(lateral ? 2 : 0) + (left ? 1 : 0)]++;
+			endpoint.gait = new GaitChannel(lateral ? LegStyle.SPIDER : LegStyle.HUMANOID,
+				left, ((row + (left ? 1 : 0)) & 1) * Mth.PI, true);
+		}
 	}
 
 	public void tick(SlimeBionicEntity host) {
@@ -252,7 +278,7 @@ public final class ProstheticRig {
 		}
 		active = true;
 		var pose = BionicPoseSolver.solve(host, rig, 1);
-		var limbs = rig.walkingLimbs(host.prostheticHips());
+		var limbs = rig.walkingLimbs(host.extendedNativeHips());
 		var rotations = new SurgicalCubeRotation[limbs.size()];
 		double[] stances = new double[limbs.size()];
 		for (int index : rig.applyOrder) {
@@ -271,10 +297,10 @@ public final class ProstheticRig {
 		}
 		List<Target> targets = new ArrayList<>(links.size());
 		for (var endpoint : endpoints) {
-			if (!endpoint.connected()) continue;
-			int index = endpoint.socket.limbIndex();
-			targets.add(endpoint.target(host, index >= 0 && pose.driven().get(index),
-				index < 0 ? SurgicalCubeRotation.IDENTITY : rotations[index], index < 0 ? 0 : stances[index]));
+			if (!endpoint.drivenBy(host)) continue;
+			int index = endpoint.carrier.limbIndex();
+			var tissue = index < 0 ? null : limbs.get(index);
+			targets.add(endpoint.target(host, pose, tissue));
 		}
 		ProstheticPhysics.command(host, pose.body().rotation(), List.copyOf(motors), List.copyOf(targets));
 	}
@@ -287,7 +313,10 @@ public final class ProstheticRig {
 	}
 
 	private double stance(SlimeBionicEntity host, ResolvedLimb limb) {
-		var gait = limb.gait();
+		return stance(host, limb.gait());
+	}
+
+	private double stance(SlimeBionicEntity host, @Nullable GaitChannel gait) {
 		if (gait == null || host.isSwimming() || host.isPassenger()) return 0;
 		if (host.walkAnimation.speed() < 0.01f) return 1;
 		float position = host.usesProstheticStride() ? host.prostheticStridePosition(1)
@@ -305,14 +334,13 @@ public final class ProstheticRig {
 		links = List.of();
 	}
 
-	/** The targeting envelope includes metal. Attack cadence, attributes and traits still use the organic arm. */
+	/** Use actual metal reach without changing the serialized attack geometry. */
 	public ArmAttackGeometry range(ArmAttackGeometry arm) {
 		if (!active) return arm;
 		double reach = arm.reach();
 		for (var endpoint : endpoints)
-			if (endpoint.arm == arm && endpoint.connected())
-				reach = Math.max(reach, arm.origin().distanceTo(endpoint.socket.contact())
-					+ ProstheticPhysics.reach(endpoint.link.joint()));
+			if (endpoint.drivenBy(owner) && endpoint.arm(owner) == arm)
+				reach = Math.max(reach, endpoint.reachFrom(arm.origin()));
 		if (reach <= arm.reach()) return arm;
 		return new ArmAttackGeometry(arm.origin(), (float) Math.min(SurgicalAssembly.MAX_BODY_SIZE * 2, reach),
 			arm.minimumY(), arm.maximumY(), arm.radius(), arm.volume(), arm.restDirection(), arm.hasElbow(),
@@ -323,41 +351,107 @@ public final class ProstheticRig {
 		if (!active) return nativeHit;
 		boolean physical = false;
 		for (var endpoint : endpoints) {
-			if (endpoint.arm != arm || !endpoint.connected()) continue;
+			if (!endpoint.drivenBy(owner) || endpoint.arm(owner) != arm) continue;
 			physical = true;
 			if (ProstheticPhysics.hits(endpoint.link.joint(), target)) return true;
 		}
 		return !physical && nativeHit;
 	}
 
-	private static final class Endpoint {
+	private final class Endpoint {
 		final Socket socket;
-		@Nullable final ArmAttackGeometry arm;
+		@Nullable final Endpoint parent;
+		final Body carrier;
+		@Nullable final ArmAttackGeometry organicArm;
 		@Nullable Link link;
+		@Nullable GaitChannel gait;
 		private Direction facing;
+		private int childChoices;
+		private boolean left;
+		private SurgicalCubeRotation alignment = SurgicalCubeRotation.IDENTITY;
 
-		Endpoint(Socket socket, @Nullable ArmAttackGeometry arm) {
+		Endpoint(Socket socket, @Nullable Endpoint parent, Body carrier, @Nullable ArmAttackGeometry arm) {
 			this.socket = socket;
-			this.arm = arm;
+			this.parent = parent;
+			this.carrier = carrier;
+			this.organicArm = arm;
 		}
 
-		boolean resolve(SlimeBionicEntity host) {
-			ProstheticJointBlockEntity joint = ProstheticLinks.resolve(host, socket.donor());
+		@Nullable
+		private Endpoint articulatedParent() {
+			var cursor = parent;
+			while (cursor != null && cursor.link != null && cursor.link.role() == ProstheticRole.ATTACH)
+				cursor = cursor.parent;
+			return cursor;
+		}
+
+		boolean resolve(SlimeBionicEntity host, SurgicalAssembly assembly, double midline) {
+			var upstream = parent == null ? null : parent.link;
+			ProstheticJointBlockEntity joint = parent != null && upstream == null ? null
+				: ProstheticLinks.resolve(host, socket.donor());
 			if (joint == null) {
 				if (link == null) return false;
 				clear();
 				return true;
 			}
+			int allowed = parent == null ? ProstheticTree.allowed(carrier.type()) : parent.childChoices;
+			var role = ProstheticTree.effective(joint.configuredRole(assembly, socket.source()), allowed);
+			childChoices = role == ProstheticRole.ATTACH ? allowed : ProstheticTree.allowed(role.type());
 			Direction next = joint.getBlockState().getValue(ProstheticJointBlock.FACING);
-			if (link != null && joint == link.joint() && next == facing) return false;
+			Vec3 tip = null;
+			if (link != null && joint == link.joint() && link.matches(host) && next == facing
+				&& link.parent() == upstream && link.role() == role) {
+				// Re-measure a modified machine, without rebuilding constraints for numerical noise.
+				if ((host.tickCount + socket.source()) % 10 != 0) return false;
+				tip = ProstheticPhysics.tip(joint);
+				if (tip.distanceToSqr(link.tip()) < 1e-6) return false;
+			}
 			clear();
 			facing = next;
-			link = new Link(socket, joint, align(facing, Direction.UP).then(socket.basis()));
+			var rest = linkRest(facing, socket);
+			if (tip == null) tip = ProstheticPhysics.tip(joint);
+			Vec3 direction = rest.rotate(tip.subtract(joint.localAnchor()));
+			if (direction.lengthSqr() < 1e-8) direction = socket.basis().rotate(new Vec3(0, -1, 0));
+			left = socket.contact().x > midline;
+			alignment = role.type() == null || role == ProstheticRole.NECK ? SurgicalCubeRotation.IDENTITY
+				: SlimeBionicAnimator.BODY_SPACE.restAlignment(role.type(), direction);
+			var hinge = SurgicalCubeRotation.IDENTITY;
+			if (role == ProstheticRole.KNEE || role == ProstheticRole.ELBOW) {
+				Vec3 axis = alignment.rotate(new Vec3(role == ProstheticRole.ELBOW ? -1 : 1, 0, 0));
+				var local = SlimeBionicAnimator.BODY_SPACE.point(axis.x, axis.y, axis.z);
+				var q = new Quaterniond().rotationTo(1, 0, 0, local.x, local.y, local.z);
+				hinge = new SurgicalCubeRotation(q.x, q.y, q.z, q.w);
+			}
+			link = new Link(socket, joint, joint.jointId(), rest, upstream, role, tip, hinge);
 			return true;
 		}
 
+		@Nullable
+		ArmAttackGeometry arm(SlimeBionicEntity host) {
+			if (link.role() == ProstheticRole.SHOULDER) return host.physicalArm(socket.source());
+			if (link.role() != ProstheticRole.ELBOW) return null;
+			var upper = articulatedParent();
+			return upper == null ? organicArm : host.physicalArm(upper.socket.source());
+		}
+
+		double reachFrom(Vec3 origin) {
+			double reach = 0;
+			var cursor = link;
+			while (cursor.parent() != null) {
+				cursor = cursor.parent();
+				reach += cursor.direction().length();
+			}
+			return Math.min(8, reach + ProstheticPhysics.reach(link.joint())) + origin.distanceTo(cursor.socket().contact());
+		}
+
 		boolean connected() {
-			return link != null && !link.joint().isRemoved() && socket.donor().equals(link.joint().bindingId());
+			return link != null && link.bound();
+		}
+
+		boolean drivenBy(@Nullable SlimeBionicEntity host) {
+			if (host == null || link == null || !link.matches(host)) return false;
+			var mount = host.mountedSocket(socket.donor());
+			return mount != null && mount.source() == socket.source() && mount.jointId().equals(link.jointId());
 		}
 
 		void clear() {
@@ -366,27 +460,74 @@ public final class ProstheticRig {
 		}
 
 		JointProgram.Phase phase(SlimeBionicEntity host) {
-			if (arm == null || host.getAttackActionTick() <= 0 || arm != host.getAssembly().attackGeometry()
-				.arm(host.isAttackActionLeft(), host.getAttackActionArmSlot())) return JointProgram.Phase.NONE;
+			if (host.getAttackActionTick() <= 0) return JointProgram.Phase.NONE;
+			var selected = arm(host);
+			if (selected == null || selected != host.selectedAttackArm())
+				return JointProgram.Phase.NONE;
 			int elapsed = host.getAttackActionDuration() - host.getAttackActionTick();
 			int start = host.getAttackActionContactStartTick();
 			if (elapsed < start) return JointProgram.Phase.WINDUP;
 			return SlimeBionicCombat.isContactTick(elapsed, start) ? JointProgram.Phase.STRIKE : JointProgram.Phase.RECOVERY;
 		}
 
-		Target target(SlimeBionicEntity host, boolean driving, SurgicalCubeRotation nativeRotation, double stance) {
+		/** Sample the shared motion library with this machine's own axis, side and slot.
+		 * No parent animation is composed here. The parent rigid body already carries it. */
+		private SurgicalCubeRotation motion(SlimeBionicEntity host, JointPose pose, @Nullable ResolvedLimb tissue,
+			@Nullable GaitChannel walk) {
+			var role = link.role();
+			if (role == ProstheticRole.ATTACH) return SurgicalCubeRotation.IDENTITY;
+			var ctx = pose.context();
+			Rotation delta;
+			if (role == ProstheticRole.NECK) {
+				delta = pose.sampled().rotation(Bone.HEAD);
+			} else if (role == ProstheticRole.HIP || role == ProstheticRole.KNEE) {
+				boolean knee = role == ProstheticRole.KNEE;
+				var style = walk == null ? LegStyle.HUMANOID : walk.style();
+				boolean side = walk == null ? left : walk.left();
+				float offset = walk == null ? (side ? Mth.PI : 0) : walk.phase();
+				delta = SlimeBionicAnimations.sampleLeg(ctx, knee, style, side, offset, true);
+				if (style == LegStyle.SPIDER && ctx.swimAmount() <= 0) {
+					if (!knee) return SlimeBionicAnimator.BODY_SPACE.spiderReframe(link.direction(), side, delta.z(), delta.y());
+					// A one-axis knee bends only in its installed flexion plane.
+					delta = new Rotation(Math.abs(delta.z()), 0, 0);
+				}
+			} else {
+				boolean elbow = role == ProstheticRole.ELBOW;
+				var shoulder = elbow ? articulatedParent() : this;
+				var nativeChannel = shoulder == null && tissue != null ? tissue.arm() : null;
+				boolean side = nativeChannel != null ? nativeChannel.left()
+					: shoulder == null ? left : host.physicalArmLeft(shoulder.socket.source());
+				int slot = nativeChannel != null ? nativeChannel.slot()
+					: SlimeBionicEntity.physicalArmSlot(shoulder == null ? socket.source() : shoulder.socket.source());
+				float phase = nativeChannel != null ? nativeChannel.phase() : side ? 0 : Mth.PI;
+				var bone = elbow ? (side ? Bone.LEFT_ELBOW : Bone.RIGHT_ELBOW)
+					: (side ? Bone.LEFT_SHOULDER : Bone.RIGHT_SHOULDER);
+				delta = SlimeBionicAnimations.sampleArm(ctx, pose.sampled().rotation(bone),
+					elbow, side, slot, phase, false);
+			}
+			return SlimeBionicAnimator.BODY_SPACE.reframe(alignment, delta.z(), delta.y(), delta.x());
+		}
+
+		Target target(SlimeBionicEntity host, JointPose pose, @Nullable ResolvedLimb tissue) {
+			var walk = gait;
+			if (link.role() == ProstheticRole.KNEE) {
+				var upper = articulatedParent();
+				walk = upper != null ? upper.gait : tissue == null ? null : tissue.gait();
+			}
+			var nativeRotation = motion(host, pose, tissue, walk);
+			var type = link.role().type();
 			var joint = link.joint();
 			var telemetry = ProstheticPhysics.telemetry(joint);
 			var angles = new Quaterniond(nativeRotation.x(), nativeRotation.y(), nativeRotation.z(), nativeRotation.w())
 				.getEulerAnglesZYX(new Vector3d());
-			var input = new JointProgram.Input(socket.type(), driving,
+			var input = new JointProgram.Input(type, type != null,
 				host.walkAnimation.speed() > 0.03f || host.getDeltaMovement().horizontalDistanceSqr() > 0.0004,
 				host.onGround() || host.hasProstheticSupport(), host.getTarget() != null, host.hurtTime > 0,
 				phase(host), joint.inputSignal(), host.level().getGameTime(),
 				Math.toDegrees(angles.x), Math.toDegrees(angles.y), Math.toDegrees(angles.z));
 			var output = joint.evaluate(input, telemetry);
-			joint.applyOutput(socket.type(), output.signal());
-			return new Target(link, desired(socket, nativeRotation, output), output, stance);
+			joint.applyOutput(type, output.signal());
+			return new Target(link, desired(socket, nativeRotation, output), output, stance(host, walk));
 		}
 	}
 
@@ -399,12 +540,8 @@ public final class ProstheticRig {
 			.then(SurgicalCubeRotation.around(Direction.UP, output.yaw()))
 			.then(SurgicalCubeRotation.around(Direction.SOUTH, output.roll()));
 		if (output.mode() != JointProgram.Mode.POSE) return adjust;
-		// Legacy offsets are authored in socket space. A machine mounted on living tissue
-		// already inherits that joint's motion, while a terminal machine drives it directly.
 		var local = BionicPoseSolver.conjugate(socket.basis(), adjust);
-		if (!socket.articulated() && output.blend() >= 1) return local;
-		var animated = local.then(blend(nativeRotation, output.blend()));
-		return socket.articulated() ? animated : animated.then(BionicRiding.inverse(nativeRotation));
+		return local.then(blend(nativeRotation, output.blend()));
 	}
 
 	private static SurgicalCubeRotation blend(SurgicalCubeRotation rotation, double weight) {

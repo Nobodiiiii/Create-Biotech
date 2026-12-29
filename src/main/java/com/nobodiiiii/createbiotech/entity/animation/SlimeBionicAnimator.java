@@ -82,11 +82,12 @@ public final class SlimeBionicAnimator {
 			this.applyOrder = java.util.stream.IntStream.range(0, limbs.size()).boxed()
 				.sorted(java.util.Comparator.comparingInt(index -> BionicPoseSolver.hierarchyDepth(index, limbs)))
 				.mapToInt(Integer::intValue).toArray();
-			float legLength = BionicMobilityMeasurements.averageEffectiveLegLength(limbs, sources);
+			var tissue = BionicRigBuilder.tissue(assembly, sources);
+			float legLength = BionicMobilityMeasurements.averageEffectiveLegLength(limbs, tissue);
 			this.maximumSwingAmount = SurgicalGait.maximumHumanoidSwingAmount(legLength);
 			this.animationFrequencyScale = SurgicalGait.animationFrequencyScale(legLength);
-			this.bodyPivot = BionicRigBuilder.bodyPivot(limbs, sources);
-			this.restSwimPitch = BionicPoseSolver.restSwimPitch(limbs, sources, bodyPivot);
+			this.bodyPivot = BionicRigBuilder.bodyPivot(limbs, tissue);
+			this.restSwimPitch = BionicPoseSolver.restSwimPitch(limbs, tissue, bodyPivot);
 			this.legMembers = BionicPoseSolver.legMembers(limbs);
 		}
 
@@ -94,7 +95,7 @@ public final class SlimeBionicAnimator {
 		List<ResolvedLimb> walkingLimbs(Set<SurgicalAssembly.CombinationMember> hips) {
 			if (hips.isEmpty()) return limbs;
 			if (!hips.equals(mountedHips)) {
-				mountedLimbs = BionicRigBuilder.mountedGaits(limbs, sources, hips);
+				mountedLimbs = BionicRigBuilder.mountedGaits(limbs, BionicRigBuilder.tissue(assembly, sources), hips);
 				mountedHips = hips;
 			}
 			return mountedLimbs;

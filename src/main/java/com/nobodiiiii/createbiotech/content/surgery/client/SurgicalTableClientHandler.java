@@ -35,6 +35,7 @@ import com.simibubi.create.AllSoundEvents;
 import com.simibubi.create.foundation.utility.CreateLang;
 
 import net.createmod.ponder.api.PonderPalette;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -826,12 +827,19 @@ public final class SurgicalTableClientHandler {
 				"create_biotech.gui.surgical_table.action.select_cube_symmetry", selectingPlane);
 			SurgicalInteractionPresentation.addCancelControl(tooltip, SurgicalSymmetryController.pendingSymmetry != null);
 		} else if (SurgicalSelectionResolver.heldLimbType(stack) != null) {
-			boolean continuingLimb = SurgicalJointController.pendingLimb != null && SurgicalJointController.pendingLimb.hand() == hand
-				&& SurgicalJointController.pendingLimb.type() == SurgicalSelectionResolver.heldLimbType(stack);
-			SurgicalInteractionPresentation.addInteractionControl(tooltip, Component.keybind("key.use"),
-				"create_biotech.gui.surgical_table.action.select_moving_limb", !continuingLimb);
-			SurgicalInteractionPresentation.addInteractionControl(tooltip, Component.keybind("key.use"),
-				"create_biotech.gui.surgical_table.action.select_pivot_limb", continuingLimb);
+			var subject = cubeHit != null && level.getBlockEntity(cubeHit.tablePos()) instanceof SurgicalTableBlockEntity table
+				? table.getSubject(cubeHit.geometry().subjectId) : null;
+			if (subject != null && subject.profile().isProsthetic()) {
+				CreateLang.builder().add(Component.translatable("create_biotech.gui.surgical_table.action.configure_prosthetic")
+					.withStyle(ChatFormatting.GOLD)).forGoggles(tooltip, 1);
+			} else {
+				boolean continuingLimb = SurgicalJointController.pendingLimb != null && SurgicalJointController.pendingLimb.hand() == hand
+					&& SurgicalJointController.pendingLimb.type() == SurgicalSelectionResolver.heldLimbType(stack);
+				SurgicalInteractionPresentation.addInteractionControl(tooltip, Component.keybind("key.use"),
+					"create_biotech.gui.surgical_table.action.select_moving_limb", !continuingLimb);
+				SurgicalInteractionPresentation.addInteractionControl(tooltip, Component.keybind("key.use"),
+					"create_biotech.gui.surgical_table.action.select_pivot_limb", continuingLimb);
+			}
 			SurgicalInteractionPresentation.addCancelControl(tooltip, SurgicalJointController.pendingLimb != null);
 		} else if (SurgicalKitItem.isSlimeBall(stack)) {
 			boolean selectingFirst = SurgicalJointController.pendingSlimeSeam == null;

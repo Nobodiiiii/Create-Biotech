@@ -21,6 +21,18 @@ import net.minecraft.world.phys.Vec3;
 final class BionicRigBuilder {
 	private BionicRigBuilder() {}
 
+	/** Preserve render source indices but omit connectors from native measurements.
+	 * The carrier still animates its socket until the physical pose is available. */
+	static List<SlimeBionicAnimator.SourceState> tissue(SurgicalAssembly body, List<SlimeBionicAnimator.SourceState> sources) {
+		List<SlimeBionicAnimator.SourceState> result = null;
+		for (int i = 0; i < sources.size(); i++) {
+			if (!body.sources().get(i).profile().isProsthetic() || sources.get(i).boxes().isEmpty()) continue;
+			if (result == null) result = new ArrayList<>(sources);
+			result.set(i, new SlimeBionicAnimator.SourceState(Map.of(), Map.of(), Map.of()));
+		}
+		return result == null ? sources : List.copyOf(result);
+	}
+
 
 	/**
 	 * Groups every limb with the cubes that move as one part and works out where it hinges.
@@ -31,6 +43,7 @@ final class BionicRigBuilder {
 	 * selected connection cube lies on the opposite side of the hinge from most of its visible mass.</p>
 	 */
 	static List<SlimeBionicAnimator.ResolvedLimb> resolveLimbs(SurgicalAssembly assembly, List<SlimeBionicAnimator.SourceState> sources) {
+		sources = tissue(assembly, sources);
 		SurgicalConnectionGraph<Integer> connections = connectionGraph(assembly);
 		if (connections == null)
 			return List.of();

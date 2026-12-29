@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
+import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableBlockEntity.LimbTarget;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
@@ -39,6 +40,8 @@ final class SurgicalLimbOperations {
 			|| !parentSubject.validPresentCube(parentCubeId)
 			|| childSubject == parentSubject && childCubeId == parentCubeId)
 			return false;
+		if (childSubject.profile().isProsthetic() || parentSubject.profile().isProsthetic())
+			return refuse(operationOwner, player, "limb_prosthetic");
 
 		SurgicalGlueJoint.Endpoint selectedChild = new SurgicalGlueJoint.Endpoint(childSubject.persistentId(),
 			childCubeId);
@@ -53,11 +56,20 @@ final class SurgicalLimbOperations {
 			return SurgicalLimbOperations.refuse(operationOwner, player, "limb_not_connected");
 		SurgicalGlueJoint.Endpoint child = connection.child();
 		SurgicalGlueJoint.Endpoint parent = connection.parent();
+		if (usesSocket(operationOwner, child, parent))
+			return refuse(operationOwner, player, "limb_prosthetic");
 
 		SurgicalTableBlockEntity.ComponentGroup body = SurgicalTableConnections.connectedGroup(operationOwner, parentSubject, parentCubeId);
 		Set<SurgicalLimbJoint> installed = operationOwner.limbsWithin(body);
 		int used = 0;
 		for (SurgicalLimbJoint existing : installed) {
+			// Legacy socket joints remain removable. A saved endpoint must still be unique,
+			// but it no longer occupies a native limb slot or drives a whole combination.
+			if (usesSocket(operationOwner, existing.child(), existing.parent())) {
+				if (existing.child().equals(child))
+					return refuse(operationOwner, player, "limb_already_driven");
+				continue;
+			}
 			if (type.primary() && existing.type() == type)
 				used++;
 			if (SurgicalLimbOperations.rotatesTogether(operationOwner, existing.child(), child))
@@ -68,6 +80,7 @@ final class SurgicalLimbOperations {
 
 		SurgicalLimbJoint installedJoint = new SurgicalLimbJoint(type, child, parent);
 		Set<SurgicalLimbJoint> prospective = new java.util.LinkedHashSet<>(operationOwner.allLimbJoints());
+		prospective.removeIf(joint -> usesSocket(operationOwner, joint.child(), joint.parent()));
 		prospective.add(installedJoint);
 		SurgicalTableBlockEntity.TableLimbTopology topology = SurgicalLimbOperations.limbTopology(operationOwner, prospective);
 		if (type.primary() && (!topology.effective().contains(installedJoint)
@@ -134,27 +147,46 @@ final class SurgicalLimbOperations {
 			return null;
 		if (SurgicalLimbOperations.directlyConnected(operationOwner, first, second, graph))
 			return new SurgicalTableBlockEntity.DirectConnection(first, second);
-		for (SurgicalGlueJoint.Endpoint child : firstGroup)
-			for (SurgicalGlueJoint.Endpoint parent : secondGroup)
-				if (SurgicalLimbOperations.directlyConnected(operationOwner, child, parent, graph))
-					return new SurgicalTableBlockEntity.DirectConnection(child, parent);
-		return null;
+		// A fused arm may have a socket as well as an ordinary tissue seam. Prefer the
+		// tissue seam and retain an otherwise blocked edge only to explain the refusal.
+		SurgicalTableBlockEntity.DirectConnection blocked = null;
+		for (SurgicalGlueJoint.Endpoint child : firstGroup) {
+			for (SurgicalGlueJoint.Endpoint parent : secondGroup) {
+				if (!directlyConnected(operationOwner, child, parent, graph)) continue;
+				var edge = new SurgicalTableBlockEntity.DirectConnection(child, parent);
+				if (!usesSocket(operationOwner, child, parent)) return edge;
+				blocked = edge;
+			}
+		}
+		return blocked;
+	}
+
+	private static boolean usesSocket(SurgicalTableBlockEntity table, SurgicalGlueJoint.Endpoint child,
+		SurgicalGlueJoint.Endpoint parent) {
+		var first = table.getSubjectByPersistentId(child.subjectKey());
+		var second = table.getSubjectByPersistentId(parent.subjectKey());
+		return first != null && first.profile().isProsthetic() || second != null && second.profile().isProsthetic();
 	}
 
 	/** Client-safe preview check used to hide a joint's invalid second target before it is clicked. */
-	static boolean canConnectLimbTargets(SurgicalTableBlockEntity operationOwner, int firstSubjectId, int firstCubeId,
+	static LimbTarget limbTarget(SurgicalTableBlockEntity operationOwner, int firstSubjectId, int firstCubeId,
 		int secondSubjectId, int secondCubeId) {
 		SurgicalSubject firstSubject = operationOwner.getSubject(firstSubjectId);
 		SurgicalSubject secondSubject = operationOwner.getSubject(secondSubjectId);
 		if (firstSubject == null || secondSubject == null
 			|| !firstSubject.validPresentCube(firstCubeId)
 			|| !secondSubject.validPresentCube(secondCubeId))
-			return false;
+			return LimbTarget.INVALID;
+		if (firstSubject.profile().isProsthetic() || secondSubject.profile().isProsthetic())
+			return LimbTarget.PROSTHETIC;
 		SurgicalGlueJoint.Endpoint first = new SurgicalGlueJoint.Endpoint(firstSubject.persistentId(),
 			firstCubeId);
 		SurgicalGlueJoint.Endpoint second = new SurgicalGlueJoint.Endpoint(secondSubject.persistentId(),
 			secondCubeId);
-		return !SurgicalLimbOperations.rotatesTogether(operationOwner, first, second) && SurgicalLimbOperations.directConnection(operationOwner, first, second) != null;
+		if (rotatesTogether(operationOwner, first, second)) return LimbTarget.INVALID;
+		var edge = directConnection(operationOwner, first, second);
+		if (edge == null) return LimbTarget.INVALID;
+		return usesSocket(operationOwner, edge.child(), edge.parent()) ? LimbTarget.PROSTHETIC : LimbTarget.VALID;
 	}
 
 	static boolean directlyConnected(SurgicalTableBlockEntity operationOwner, SurgicalGlueJoint.Endpoint first, SurgicalGlueJoint.Endpoint second,

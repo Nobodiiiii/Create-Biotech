@@ -54,17 +54,24 @@ public final class CBMultiBlockLifecycle {
 			&& BlockPlaceContext.at(context, upper, Direction.UP).replacingClickedOnBlock();
 	}
 
-	/**
-	 * A block occupying one position of a larger logical block. Every part reports
-	 * the same type and anchor, allowing structure collectors to keep the parts
-	 * together without knowing the layout of each machine.
-	 */
-	public interface Part {
+	/** A variable-size machine can identify internal connections from the two adjoining faces. */
+	public interface ConnectedPart {
 		default Class<? extends Block> getMultiBlockType() {
 			return getClass().asSubclass(Block.class);
 		}
 
+		boolean connectsTo(BlockPos pos, BlockState state, Direction direction, BlockState neighbour);
+	}
+
+	/** Fixed layouts identify their neighbours by the shared anchor. */
+	public interface Part extends ConnectedPart {
 		BlockPos getMultiBlockAnchor(BlockPos pos, BlockState state);
+
+		@Override
+		default boolean connectsTo(BlockPos pos, BlockState state, Direction direction, BlockState neighbour) {
+			return neighbour.getBlock() instanceof Part other
+				&& getMultiBlockAnchor(pos, state).equals(other.getMultiBlockAnchor(pos.relative(direction), neighbour));
+		}
 	}
 
 	/**
@@ -83,27 +90,25 @@ public final class CBMultiBlockLifecycle {
 		movementChecksRegistered = true;
 
 		BlockMovementChecks.registerMovementNecessaryCheck((state, level, pos) ->
-			state.getBlock() instanceof Part ? CheckResult.SUCCESS : CheckResult.PASS);
+			state.getBlock() instanceof ConnectedPart ? CheckResult.SUCCESS : CheckResult.PASS);
 		BlockMovementChecks.registerMovementAllowedCheck((state, level, pos) ->
-			state.getBlock() instanceof Part ? CheckResult.SUCCESS : CheckResult.PASS);
+			state.getBlock() instanceof ConnectedPart ? CheckResult.SUCCESS : CheckResult.PASS);
 		BlockMovementChecks.registerAttachedCheck(CBMultiBlockLifecycle::isPartAttachedTowards);
 	}
 
 	private static CheckResult isPartAttachedTowards(BlockState state, Level level, BlockPos pos,
 		Direction direction) {
-		if (!(state.getBlock() instanceof Part part))
+		if (!(state.getBlock() instanceof ConnectedPart part))
 			return CheckResult.PASS;
 
 		BlockPos neighbourPos = pos.relative(direction);
 		BlockState neighbourState = level.getBlockState(neighbourPos);
-		if (!(neighbourState.getBlock() instanceof Part neighbourPart))
+		if (!(neighbourState.getBlock() instanceof ConnectedPart neighbourPart))
 			return CheckResult.PASS;
 		if (part.getMultiBlockType() != neighbourPart.getMultiBlockType())
 			return CheckResult.PASS;
 
-		BlockPos anchor = part.getMultiBlockAnchor(pos, state);
-		BlockPos neighbourAnchor = neighbourPart.getMultiBlockAnchor(neighbourPos, neighbourState);
-		return anchor.equals(neighbourAnchor) ? CheckResult.SUCCESS : CheckResult.PASS;
+		return part.connectsTo(pos, state, direction, neighbourState) ? CheckResult.SUCCESS : CheckResult.PASS;
 	}
 
 	/**

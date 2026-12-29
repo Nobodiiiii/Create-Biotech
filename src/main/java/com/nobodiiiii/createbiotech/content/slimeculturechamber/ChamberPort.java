@@ -35,8 +35,12 @@ enum ChamberPort implements StringRepresentable {
 
 	@Nullable
 	static Direction outward(BlockState state) {
-		Direction facing = state.getValue(SlimeCultureChamberBlock.FACING);
-		return switch (state.getValue(SlimeCultureChamberBlock.PART)) {
+		return outward(state.getValue(SlimeCultureChamberBlock.PART), state.getValue(SlimeCultureChamberBlock.FACING));
+	}
+
+	@Nullable
+	static Direction outward(int part, Direction facing) {
+		return switch (part) {
 		case 1 -> facing.getOpposite();
 		case 3 -> facing.getClockWise();
 		case 5 -> facing.getCounterClockWise();

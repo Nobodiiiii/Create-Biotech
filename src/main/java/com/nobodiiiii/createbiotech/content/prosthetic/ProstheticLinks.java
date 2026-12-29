@@ -1,7 +1,10 @@
 package com.nobodiiiii.createbiotech.content.prosthetic;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 
@@ -26,21 +29,28 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** Server-only index. Physical blocks and inventories never leave their plot, even while boxed. */
+/** Server-only pairings. The joint UUID is permanent, while position and plot are addresses. */
 public final class ProstheticLinks extends SavedData {
 	private static final Map<ServerPlayer, Selection> SELECTIONS = new WeakHashMap<>();
 	private static final Factory<ProstheticLinks> FACTORY = new Factory<>(ProstheticLinks::new, ProstheticLinks::load);
 	// The index is authoritative even while the other endpoint's chunk is unloaded.
 	private final Map<UUID, UUID> hosts = new HashMap<>();
 	private final Map<UUID, Endpoint> byDonor = new HashMap<>();
-	private final Map<UUID, UUID> bySpace = new HashMap<>();
+	private final Map<UUID, UUID> byJoint = new HashMap<>();
+	// One machine can only be driven from one socket. If two claimed blocks are
+	// assembled together, retain both reservations but drive neither until separated.
+	private final Map<UUID, Set<UUID>> bySpace = new HashMap<>();
 
 	private record Selection(ServerLevel level, Endpoint endpoint, long expires) {}
-	private record Endpoint(UUID space, BlockPos pos, UUID joint) {
+	private record Endpoint(@Nullable UUID space, BlockPos pos, UUID joint) {
+		boolean at(ServerLevel level, BlockPos address) {
+			return pos.equals(address) && SubLevelCompat.matchesSpace(level, address, space);
+		}
+
 		@Nullable
 		ProstheticJointBlockEntity resolve(ServerLevel level) {
 			return SubLevelCompat.resolveBlockEntityFast(level, pos, space) instanceof ProstheticJointBlockEntity block
-				&& joint.equals(block.jointId()) ? block : null;
+				&& !block.isRemoved() && joint.equals(block.knownJointId()) ? block : null;
 		}
 	}
 
@@ -66,7 +76,7 @@ public final class ProstheticLinks extends SavedData {
 			tell(player, "cancelled");
 			return;
 		}
-		if (get(level).occupied(level, endpoint)) {
+		if (get(level).occupied(endpoint)) {
 			tell(player, "occupied");
 			return;
 		}
@@ -74,16 +84,69 @@ public final class ProstheticLinks extends SavedData {
 		tell(player, "selected");
 	}
 
-	/** A loaded, positively missing connector can be replaced. An unloaded one still owns its plot. */
-	private boolean occupied(ServerLevel level, Endpoint endpoint) {
-		UUID donor = bySpace.get(endpoint.space);
-		if (donor == null) return false;
-		Endpoint old = byDonor.get(donor);
-		if (!level.isLoaded(old.pos)) return true;
-		ProstheticJointBlockEntity joint = old.resolve(level);
-		if (joint != null && donor.equals(joint.bindingId())) return true;
-		forget(donor);
-		return false;
+	private boolean occupied(Endpoint endpoint) {
+		return byJoint.containsKey(endpoint.joint) || bySpace.containsKey(endpoint.space);
+	}
+
+	private boolean reserve(UUID donor, Endpoint endpoint) {
+		if (byDonor.containsKey(donor) || byJoint.putIfAbsent(endpoint.joint, donor) != null) return false;
+		byDonor.put(donor, endpoint);
+		if (endpoint.space != null)
+			bySpace.computeIfAbsent(endpoint.space, ignored -> new HashSet<>()).add(donor);
+		return true;
+	}
+
+	private void unindex(UUID donor, Endpoint endpoint) {
+		if (endpoint.space == null) return;
+		var donors = bySpace.get(endpoint.space);
+		if (donors != null && donors.remove(donor) && donors.isEmpty()) bySpace.remove(endpoint.space);
+	}
+
+	private void relocate(UUID donor, Endpoint previous, Endpoint next) {
+		if (previous.equals(next)) return;
+		unindex(donor, previous);
+		byDonor.put(donor, next);
+		if (next.space != null)
+			bySpace.computeIfAbsent(next.space, ignored -> new HashSet<>()).add(donor);
+		setDirty();
+	}
+
+	/** Only the callback for the exact old address may move a claim. During
+	 * afterMove the original may still exist, so searching for a nearby block
+	 * or waiting for the old one to disappear would be ambiguous. */
+	static void afterMove(ServerLevel level, BlockPos oldPos, ProstheticJointBlockEntity moved) {
+		UUID donor = moved.bindingId();
+		if (donor == null) return;
+		var links = get(level);
+		var old = links.match(donor, moved);
+		if (old == null || !old.at(level, oldPos)) return;
+		links.moveTo(level, donor, old, moved);
+	}
+
+	@Nullable
+	private Endpoint match(UUID donor, ProstheticJointBlockEntity joint) {
+		var old = byDonor.get(donor);
+		return old != null && old.joint.equals(joint.knownJointId()) && donor.equals(byJoint.get(old.joint))
+			&& Objects.equals(hosts.get(donor), joint.hostId()) ? old : null;
+	}
+
+	private void moveTo(ServerLevel level, UUID donor, Endpoint old, ProstheticJointBlockEntity moved) {
+		BlockPos pos = moved.getBlockPos();
+		if (!SubLevelCompat.isValidSpacePosition(level, pos)) return;
+		relocate(donor, old, new Endpoint(SubLevelCompat.getSpaceId(level, pos), pos.immutable(), old.joint));
+	}
+
+	/** Repair a pre-fix split once on load. A duplicate cannot steal a live or
+	 * unloaded connector. Only an already-loaded, positively vacated address qualifies. */
+	static void restoreAddress(ServerLevel level, ProstheticJointBlockEntity joint) {
+		UUID donor = joint.bindingId();
+		if (donor == null || joint.isRemoved()) return;
+		var links = get(level);
+		var old = links.match(donor, joint);
+		if (old == null || old.at(level, joint.getBlockPos()) || !old.at(level, old.pos)
+			|| !level.isLoaded(old.pos) || level.getBlockState(old.pos).is(joint.getBlockState().getBlock())
+			|| SubLevelCompat.getLoadedBlockEntity(level, joint.getBlockPos()) != joint) return;
+		links.moveTo(level, donor, old, joint);
 	}
 
 	public static boolean place(ServerPlayer player, BlockPos table, BlockHitResult hit) {
@@ -104,7 +167,7 @@ public final class ProstheticLinks extends SavedData {
 			return true;
 		}
 		ProstheticLinks links = get(level);
-		if (links.occupied(level, endpoint)) {
+		if (links.occupied(endpoint)) {
 			SELECTIONS.remove(player);
 			tell(player, "occupied");
 			return true;
@@ -115,8 +178,7 @@ public final class ProstheticLinks extends SavedData {
 			return true;
 		}
 		SELECTIONS.remove(player);
-		links.byDonor.put(donor, endpoint);
-		links.bySpace.put(endpoint.space, donor);
+		links.reserve(donor, endpoint);
 		links.setDirty();
 		joint.bind(donor, null);
 		level.playSound(null, table, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, 0.6f, 1.4f);
@@ -128,7 +190,8 @@ public final class ProstheticLinks extends SavedData {
 		Endpoint endpoint = byDonor.remove(donor);
 		if (endpoint == null) return;
 		hosts.remove(donor);
-		bySpace.remove(endpoint.space, donor);
+		byJoint.remove(endpoint.joint, donor);
+		unindex(donor, endpoint);
 		setDirty();
 	}
 
@@ -136,7 +199,7 @@ public final class ProstheticLinks extends SavedData {
 		if (joint.bindingId() == null) return;
 		var links = get(level);
 		var endpoint = links.byDonor.get(joint.bindingId());
-		if (endpoint != null && endpoint.joint.equals(joint.jointId()) && endpoint.pos.equals(joint.getBlockPos()))
+		if (endpoint != null && endpoint.joint.equals(joint.knownJointId()) && endpoint.at(level, joint.getBlockPos()))
 			links.forget(joint.bindingId());
 	}
 
@@ -148,18 +211,32 @@ public final class ProstheticLinks extends SavedData {
 		return true;
 	}
 
+	/** Read-only editor lookup. Never acquire a host, load chunks or follow a stale address. */
+	@Nullable
+	static ProstheticJointBlockEntity lookup(ServerLevel level, UUID donor) {
+		var index = get(level);
+		var endpoint = index.byDonor.get(donor);
+		if (endpoint == null || !donor.equals(index.byJoint.get(endpoint.joint))) return null;
+		var block = endpoint.resolve(level);
+		return block != null && donor.equals(block.bindingId()) ? block : null;
+	}
+
 	/** Claims are made only by real, loaded hosts. Preview/pack entities cannot acquire a body. */
 	@Nullable
 	public static ProstheticJointBlockEntity resolve(SlimeBionicEntity host, UUID donor) {
 		if (!(host.level() instanceof ServerLevel level) || !host.isAddedToLevel() || !host.isAlive()) return null;
 		var links = get(level);
 		Endpoint endpoint = links.byDonor.get(donor);
-		if (endpoint == null) return null;
+		if (endpoint == null || endpoint.space == null || !donor.equals(links.byJoint.get(endpoint.joint))) return null;
+		var candidates = links.bySpace.get(endpoint.space);
+		if (candidates == null || candidates.size() != 1 || !candidates.contains(donor)) return null;
 		ProstheticJointBlockEntity joint = endpoint.resolve(level);
 		UUID assigned = links.hosts.get(donor);
 		if (joint == null || !donor.equals(joint.bindingId())
 			|| assigned != null && !host.getUUID().equals(assigned)) return null;
-		if (SubLevelCompat.toWorld(level, endpoint.pos, joint.localAnchor()).distanceToSqr(host.getBoundingBox().getCenter()) > 16 * 16)
+		// A split may change the centre and plot identity. Distance gates acquisition only.
+		if (!host.connectedProstheticDonors().contains(donor)
+			&& SubLevelCompat.toWorld(level, endpoint.pos, joint.localAnchor()).distanceToSqr(host.getBoundingBox().getCenter()) > 16 * 16)
 			return null;
 		if (assigned == null) {
 			links.hosts.put(donor, host.getUUID());
@@ -210,12 +287,12 @@ public final class ProstheticLinks extends SavedData {
 		var data = new ProstheticLinks();
 		for (Tag entry : tag.getList("Links", Tag.TAG_COMPOUND)) {
 			CompoundTag link = (CompoundTag) entry;
-			if (!link.hasUUID("Donor") || !link.hasUUID("Space") || !link.hasUUID("Joint")
-				|| !link.contains("Pos", Tag.TAG_LONG)) continue;
-			UUID donor = link.getUUID("Donor"), space = link.getUUID("Space");
-			if (data.byDonor.containsKey(donor) || data.bySpace.putIfAbsent(space, donor) != null) continue;
+			if (!link.hasUUID("Donor") || !link.hasUUID("Joint") || !link.contains("Pos", Tag.TAG_LONG)
+				|| !link.hasUUID("Space") && !link.getBoolean("Stationary")) continue;
+			UUID donor = link.getUUID("Donor");
+			UUID space = link.hasUUID("Space") ? link.getUUID("Space") : null;
+			if (!data.reserve(donor, new Endpoint(space, BlockPos.of(link.getLong("Pos")), link.getUUID("Joint")))) continue;
 			if (link.hasUUID("Host")) data.hosts.put(donor, link.getUUID("Host"));
-			data.byDonor.put(donor, new Endpoint(space, BlockPos.of(link.getLong("Pos")), link.getUUID("Joint")));
 		}
 		return data;
 	}
@@ -227,7 +304,8 @@ public final class ProstheticLinks extends SavedData {
 			var link = new CompoundTag();
 			link.putUUID("Donor", donor);
 			if (hosts.containsKey(donor)) link.putUUID("Host", hosts.get(donor));
-			link.putUUID("Space", endpoint.space);
+			if (endpoint.space != null) link.putUUID("Space", endpoint.space);
+			else link.putBoolean("Stationary", true);
 			link.putLong("Pos", endpoint.pos.asLong());
 			link.putUUID("Joint", endpoint.joint);
 			list.add(link);

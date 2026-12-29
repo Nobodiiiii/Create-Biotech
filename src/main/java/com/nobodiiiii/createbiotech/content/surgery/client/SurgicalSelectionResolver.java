@@ -19,6 +19,7 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableFailure;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableLayout;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalTablePlane;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableBlockEntity;
+import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableBlockEntity.LimbTarget;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalKitItem;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbJoint;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
@@ -1288,37 +1289,32 @@ final class SurgicalSelectionResolver {
 		if (hit == null)
 			return null;
 		ClientLevel level = Minecraft.getInstance().level;
-		SurgicalTableBlockEntity table = level != null
-			&& level.getBlockEntity(hit.tablePos) instanceof SurgicalTableBlockEntity found ? found : null;
-		SurgicalCombination combination = table == null ? null
-			: table.combinationContaining(hit.geometry.subjectId, hit.cubeId);
-		Selection selected;
-		if (combination != null) {
-			selected = combinationSelection(hit, table, combination);
-		} else {
-			SurgicalModelRenderContext.CubeGeometry cube = hit.geometry.cubesById.get(hit.cubeId);
-			if (cube == null)
-				return null;
-			selected = new Selection(hit.tablePos, hit.geometry.subjectId, hit.cubeId,
-				hit.geometry.observedCubeCount, hit.geometry.seams, List.of(),
-				List.copyOf(SurgicalClientTopology.cubeEdges(cube)));
-		}
-		return validSecondLimbTarget(selected, table) ? selected : null;
+		if (level == null || !(level.getBlockEntity(hit.tablePos) instanceof SurgicalTableBlockEntity table)
+			|| limbTarget(hit, table) != LimbTarget.VALID)
+			return null;
+		SurgicalCombination combination = table.combinationContaining(hit.geometry.subjectId, hit.cubeId);
+		if (combination != null)
+			return combinationSelection(hit, table, combination);
+		SurgicalModelRenderContext.CubeGeometry cube = hit.geometry.cubesById.get(hit.cubeId);
+		return cube == null ? null : new Selection(hit.tablePos, hit.geometry.subjectId, hit.cubeId,
+			hit.geometry.observedCubeCount, hit.geometry.seams, List.of(),
+			List.copyOf(SurgicalClientTopology.cubeEdges(cube)));
 	}
 
-	/** The first target stays highlighted, but a physically disconnected second target never does. */
-	static boolean validSecondLimbTarget(Selection selected,
-		@Nullable SurgicalTableBlockEntity table) {
+	static LimbTarget limbTarget(CubeHit hit, SurgicalTableBlockEntity table) {
+		SurgicalSubject subject = table.getSubject(hit.geometry.subjectId);
+		if (subject == null) return LimbTarget.INVALID;
+		if (subject.profile().isProsthetic()) return LimbTarget.PROSTHETIC;
 		SurgicalJointController.PendingLimb first = SurgicalJointController.pendingLimb;
 		if (first == null)
-			return true;
+			return LimbTarget.VALID;
 		Minecraft minecraft = Minecraft.getInstance();
 		if (minecraft.player == null
 			|| heldLimbType(minecraft.player.getItemInHand(first.hand())) != first.type())
-			return true;
-		return table != null && first.selection().tablePos().equals(selected.tablePos())
-			&& table.canConnectLimbTargets(first.selection().subjectId(), first.selection().targetId(),
-				selected.subjectId(), selected.targetId());
+			return LimbTarget.VALID;
+		if (!first.selection().tablePos().equals(hit.tablePos)) return LimbTarget.INVALID;
+		return table.limbTarget(first.selection().subjectId(), first.selection().targetId(),
+			hit.geometry.subjectId, hit.cubeId);
 	}
 
 	static void clearSelections() {

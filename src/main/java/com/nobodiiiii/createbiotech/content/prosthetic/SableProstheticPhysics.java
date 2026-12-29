@@ -1,6 +1,6 @@
 package com.nobodiiiii.createbiotech.content.prosthetic;
 
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +36,30 @@ public final class SableProstheticPhysics {
 		final Map<ServerSubLevel, SableSkeleton> owners = new IdentityHashMap<>();
 		final Map<ProstheticJointBlockEntity, SableSkeleton> joints = new IdentityHashMap<>();
 
+		void detach(SableSkeleton skeleton, Link link) {
+			if (link == null) return;
+			if (!skeleton.machines.containsKey(link)) return;
+			// Children hold a native constraint on this exact plot. Remove them first.
+			for (var child : List.copyOf(skeleton.machines.keySet()))
+				if (child.parent() == link) detach(skeleton, child);
+			owners.remove(skeleton.machines.get(link), skeleton);
+			joints.remove(link.joint(), skeleton);
+			skeleton.detach(link);
+		}
+
+		// A native body may be replaced in the middle of a game tick. Never pass its
+		// old handle to Rapier, even when the plot UUID itself has not changed.
+		void prune(SableSkeleton skeleton) {
+			List<Link> stale = null;
+			for (var link : skeleton.machines.keySet()) {
+				if (skeleton.intact(link)) continue;
+				if (stale == null) stale = new ArrayList<>();
+				stale.add(link);
+			}
+			if (stale != null)
+				for (var link : stale) detach(skeleton, link);
+		}
+
 		void release(SableSkeleton skeleton) {
 			if (skeleton == null || !hosts.remove(skeleton.host, skeleton)) return;
 			skeleton.machines.forEach((link, plot) -> {
@@ -66,40 +90,55 @@ public final class SableProstheticPhysics {
 			return;
 		}
 		var world = LEVELS.computeIfAbsent(level, ignored -> new World());
-		var old = world.hosts.get(host);
-		if (old != null && old.matches(plan, links)) {
-			old.follow();
-			return;
+		var skeleton = world.hosts.get(host);
+		if (skeleton != null && (skeleton.plan != plan || !skeleton.valid())) {
+			world.release(skeleton);
+			skeleton = null;
 		}
-		world.release(old);
-		var machines = new HashMap<Link, ServerSubLevel>();
-		for (Link link : links) {
-			var joint = link.joint();
-			if (joint.isRemoved() || joint.getLevel() != level || !host.getUUID().equals(joint.hostId())
-				|| !link.socket().donor().equals(joint.bindingId())
-				|| !(SubLevelCompat.getContaining(level, joint.getBlockPos()) instanceof ServerSubLevel plot)
-				|| !SableSkeleton.usable(plot) || world.owners.containsKey(plot) || machines.containsValue(plot)
-				|| SableCompanion.INSTANCE.getVehicleSubLevel(host) == plot) return;
-			machines.put(link, plot);
-		}
-		if (machines.isEmpty()) return;
-		var skeleton = new SableSkeleton(system, host, plan, machines);
-		try {
-			if (!skeleton.create()) {
-				skeleton.close();
-				return;
+		if (skeleton != null) {
+			world.prune(skeleton);
+			// Link instances are retained by their individual socket until its block
+			// entity, ID or facing changes. A list index is never a joint identity.
+			if (skeleton.requested != links) {
+				for (var old : List.copyOf(skeleton.machines.keySet())) {
+					if (links.stream().noneMatch(current -> current == old)) world.detach(skeleton, old);
+				}
 			}
-		} catch (IllegalArgumentException | IllegalStateException ex) {
-			skeleton.close();
-			LogUtils.getLogger().warn("Could not attach physical skeleton for {}", host.getUUID(), ex);
-			return;
 		}
-		world.hosts.put(host, skeleton);
-		machines.forEach((link, plot) -> {
-			world.owners.put(plot, skeleton);
-			world.joints.put(link.joint(), skeleton);
-		});
-		skeleton.follow();
+		for (Link link : links) {
+			if (skeleton != null && skeleton.machines.containsKey(link)) continue;
+			if (link.parent() != null && (skeleton == null || !skeleton.machines.containsKey(link.parent()))) continue;
+			var joint = link.joint();
+			if (!link.matches(host) || world.joints.containsKey(joint)
+				|| !(SubLevelCompat.getContaining(level, joint.getBlockPos()) instanceof ServerSubLevel plot)
+				|| !SableSkeleton.usable(plot) || world.owners.containsKey(plot)
+				|| SableCompanion.INSTANCE.getVehicleSubLevel(host) == plot) continue;
+			if (skeleton == null) {
+				skeleton = new SableSkeleton(system, host, plan);
+				try {
+					if (!skeleton.create()) {
+						skeleton.close();
+						return;
+					}
+				} catch (IllegalArgumentException | IllegalStateException ex) {
+					skeleton.close();
+					LogUtils.getLogger().warn("Could not create physical skeleton for {}", host.getUUID(), ex);
+					return;
+				}
+				world.hosts.put(host, skeleton);
+			}
+			try {
+				skeleton.attach(link, plot);
+				world.owners.put(plot, skeleton);
+				world.joints.put(joint, skeleton);
+			} catch (IllegalArgumentException | IllegalStateException ex) {
+				LogUtils.getLogger().warn("Could not attach prosthetic joint {} to {}", link.jointId(), host.getUUID(), ex);
+			}
+		}
+		if (skeleton == null) return;
+		skeleton.requested = links;
+		if (skeleton.machines.isEmpty()) world.release(skeleton);
+		else skeleton.follow();
 	}
 
 	static void stop(ServerLevel level, SlimeBionicEntity host) {
@@ -109,7 +148,8 @@ public final class SableProstheticPhysics {
 
 	static void stop(ServerLevel level, ProstheticJointBlockEntity joint) {
 		var world = LEVELS.get(level);
-		if (world != null) world.release(world.joints.get(joint));
+		var skeleton = world == null ? null : world.joints.get(joint);
+		if (skeleton != null) world.detach(skeleton, skeleton.linkOf(joint));
 	}
 
 	static void command(ServerLevel level, SlimeBionicEntity host, SurgicalCubeRotation torso,
@@ -139,15 +179,21 @@ public final class SableProstheticPhysics {
 	private static void before(SubLevelPhysicsSystem system, double dt) {
 		var world = LEVELS.get(system.getLevel());
 		if (world == null || !(dt > 0 && dt <= 0.05)) return;
-		for (var skeleton : world.hosts.values())
-			if (skeleton.valid()) skeleton.before(dt);
+		for (var skeleton : world.hosts.values()) {
+			if (!skeleton.valid()) continue;
+			world.prune(skeleton);
+			if (!skeleton.machines.isEmpty()) skeleton.before(dt);
+		}
 	}
 
 	private static void after(SubLevelPhysicsSystem system, double dt) {
 		var world = LEVELS.get(system.getLevel());
 		if (world == null || !(dt > 0 && dt <= 0.05)) return;
-		for (var skeleton : world.hosts.values())
-			if (skeleton.valid()) skeleton.after(dt);
+		for (var skeleton : world.hosts.values()) {
+			if (!skeleton.valid()) continue;
+			world.prune(skeleton);
+			if (!skeleton.machines.isEmpty()) skeleton.after(dt);
+		}
 	}
 
 	/** Each manifold repeats the pair force. Only the strongest sample is used for
@@ -171,6 +217,7 @@ public final class SableProstheticPhysics {
 		if (!(event.getLevel() instanceof ServerLevel level)) return;
 		var world = LEVELS.get(level);
 		if (world == null) return;
+		// A moved block is replaced at the next prepare. Only release stale hosts here.
 		for (var skeleton : List.copyOf(world.hosts.values()))
 			if (!skeleton.valid()) world.release(skeleton);
 		if (world.hosts.isEmpty()) LEVELS.remove(level);
@@ -181,6 +228,27 @@ public final class SableProstheticPhysics {
 		// ServerSubLevelContainer.close disposes the entire native scene. Unload
 		// event ordering varies across loaders; never dereference a disposed handle.
 		LEVELS.remove(level);
+	}
+
+	/** Project the anchor-to-mass direction to the far face of the plot. A vertical
+	 * shaft therefore keeps its true length, even with a laterally offset table socket. */
+	static Vec3 tip(ServerLevel level, ProstheticJointBlockEntity joint) {
+		var pad = joint.localAnchor();
+		if (!(SubLevelCompat.getContaining(level, joint.getBlockPos()) instanceof ServerSubLevel plot)
+			|| !SableSkeleton.usable(plot)) return pad;
+		var center = plot.getMassTracker().getCenterOfMass();
+		var delta = new Vec3(center.x(), center.y(), center.z()).subtract(pad);
+		if (delta.lengthSqr() < 1e-8) delta = Vec3.atLowerCornerOf(joint.getBlockState()
+			.getValue(ProstheticJointBlock.FACING).getOpposite().getNormal());
+		BoundingBox3ic b = plot.getPlot().getBoundingBox();
+		double scale = Math.min(extent(pad.x, delta.x, b.minX(), b.maxX()),
+			Math.min(extent(pad.y, delta.y, b.minY(), b.maxY()), extent(pad.z, delta.z, b.minZ(), b.maxZ())));
+		return Double.isFinite(scale) && scale > 0 ? pad.add(delta.scale(scale)) : pad;
+	}
+
+	private static double extent(double origin, double direction, int min, int max) {
+		if (Math.abs(direction) < 1e-8) return Double.POSITIVE_INFINITY;
+		return ((direction > 0 ? max + 1.0 : min) - origin) / direction;
 	}
 
 	static double reach(ServerLevel level, ProstheticJointBlockEntity joint) {

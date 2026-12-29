@@ -23,21 +23,46 @@ The finished creature's attributes, movements, and traits depend on its body par
 
 Combine one surgical joint, two electron tubes, one bionic mechanism and a brass sheet. Place the brass foot on the machine with its green pad facing the creature. You can program the block before assembly. Physical mounting requires Sable 2.x starting with 2.0.6. A loaded machine with a live connection activates the physical skeleton. Without one the creature moves normally.
 
+### Build a hammer arm
+
 1. Start with a short hammer on its own Sable body. Put the joint at the handle end and prepare a creature on a stationary surgical table.
 2. With both hands empty, sneak and right-click the joint. Within 60 seconds, stand within 12 blocks of the joint and right-click a free spot on the table. Selecting the same joint again cancels.
-3. Glue the six-pixel socket to the torso. Add a shoulder joint with the socket on the moving side, or glue the socket to an existing arm. It can also follow a neck, elbow, hip, knee or fixed section. Each physical body accepts one connection.
-4. Box the connected creature and release it near the hammer with space for the machine to approach. The machine keeps its mass, gravity and collision. A mechanical arm hits during the native contact window when the moving structure intersects its target, at most once per swing, within eight blocks of the pad. Organic arm stats determine damage and cadence.
-5. Right-click the joint to open the same free-form canvas as the biocomputer. Drag an event hat anywhere, snap commands below it and drop values, operators and sensors into their sockets. Drag on empty space to select, middle-drag to pan, scroll to zoom and right-click for the context menu. Use Ctrl+C/V, Ctrl+Z/Y and Ctrl+S for copy/paste, undo/redo and save. The lower panel previews events and redstone signals or inserts preset scripts.
+3. Use a wrench to point the green face of the six-pixel socket toward the machine. Glue it to the side of the torso. The socket stays fixed at the position and angle you set on the table. The machine pivots where its joint block meets the socket. **Leave the socket seam free of anatomical joint items.**
+4. Stop sneaking and right-click the joint block on the machine. Open **Physical limb** in the lower panel and choose **Shoulder**. Optionally add **Hammer swing** from **Presets**. Click the check mark or press Ctrl+S to save the joint type and program together.
+5. Box the connected creature and release it near the hammer with space for the machine to approach and align. The machine keeps its mass, gravity and collision. Each physical body accepts one connection. Build separate machines for multiple arms.
 
-To build walking legs, install a hip on each side of the torso. Place each socket on the moving side of its hip or below its knee. Attach a separate Sable body to each leg with the green pad facing the creature and the sole facing the ground. A hip and its knee count as one leg.
+When the creature selects this arm to attack, a block on the machine must sweep through the target during the contact window. Each swing can hit once. Each machine contributes up to eight blocks of reach from its pad. Independent physical arms use standard unarmed damage and cadence and cannot hold weapons or other items.
+
+### Choose a physical limb
+
+Right-click the joint block to change its role. The default, **Attach only**, follows the mount without adding a limb or generating its own automatic motion. You can still program the motor and redstone output. Choose **Neck** to turn with the creature's head, **Shoulder** to add an attacking arm, or **Hip** to add a walking leg.
+
+| Socket location | Available choices |
+| --- | --- |
+| Torso or unmounted block | Attach only, Neck, Shoulder, Hip, Elbow, Knee |
+| Anatomical or physical upper arm under a shoulder | Attach only, Elbow |
+| Anatomical or physical thigh under a hip | Attach only, Knee |
+| Head, forearm or lower leg | Attach only |
+
+An elbow or knee directly on the torso works as a programmable hinge on one axis. It adds no attacking arm or walking leg. To make a segmented limb, glue the second socket to the first. The second machine connects at the far end of the first machine. For example, choose Shoulder for the upper arm and Elbow for the forearm. An intermediate **Attach only** mount passes the parent’s restrictions to the next socket.
+
+You can choose a type before mounting. If you move the socket, unavailable types appear dimmed. An incompatible saved choice temporarily acts as **Attach only**. Restore a compatible mounting point or choose an available type and save.
+
+### Build walking legs
+
+Glue one socket to each side of the lower torso. Attach a separate Sable body to each socket with the green pad facing the creature and the sole facing the ground. Right-click each joint block, select **Hip** under **Physical limb** and save. To add lower legs, glue a second socket to each hip socket and choose **Knee** on each lower leg. Each hip and its knee share a stride.
 
 Start with empty programs and give the creature a movement target. The legs can start a stride even when the organic body is off the ground. One foot lifts while the other pushes back. Autonomous walkers with entirely mechanical legs need traction to move. Swinging in midair supplies no thrust. Ground support counts for program conditions, and bracing against a wall can push the creature back. The body shifts its weight toward a planted foot and tries to right itself after a fall if it can find support. A heavy arm can tip the creature over. If the feet move without making progress, check their reach, clearance and drive power.
+
+### Program the drive
+
+Right-click the joint to open the same free-form canvas as the biocomputer. Drag an event hat anywhere, snap commands below it and drop values, operators and sensors into their sockets. Drag on empty space to select, middle-drag to pan, scroll to zoom and right-click for the context menu. Use Ctrl+C/V, Ctrl+Z/Y and Ctrl+S for copy/paste, undo/redo and save. The lower panel previews events and redstone signals or inserts preset scripts.
 
 For example, place an if block under the shoulder event. Compare the redstone input with 7 using the greater-than operator. Inside that branch, add pitch equal to the input times 3. Signal 7 leaves the arm at its native pose. Signal 12 adds 36 degrees.
 
 The workspace holds 128 steps plus one free hat, up to 512 nodes including empty sockets and disconnected blocks, and 30 KiB of encoded canvas data. Detached blocks retain their positions without executing. Variables are shared between stacks for the current tick. Legacy event lists load as equivalent stacks.
 
-An empty program follows the native joint. Matching event stacks run from top to bottom each tick. Angles add up to ±180° per axis. The last blend, power and redstone values win. Zero native blend keeps the pivot attached while you control orientation. Zero drive power lets the joint swing freely around the attached pivot. Wave periods range from 4 to 400 ticks. The four side faces read the strongest redstone input and the foot powers its supporting block.
+An empty program keeps the motion generated for the selected physical joint. This is the native motion used by the drive events and blend setting. Attach only can respond to movement, injury, targets and redstone. Matching event stacks run from top to bottom each tick. Angles add up to ±180° per axis. The last blend, power and redstone values win. Zero native blend keeps the pivot attached while you control orientation. Zero drive power lets the joint swing freely around the attached pivot. Wave periods range from 4 to 400 ticks. The four side faces read the strongest redstone input and the foot powers its supporting block.
 
 Try the hammer preset to tilt −30° on windup, raise power to 170% and emit signal 15 at contact, then recover at 75% power. For a servo, set native blend to zero and map side input to 90° pitch. Arm events only run for the selected arm, including on creatures with multiple arms per side.
 
@@ -64,9 +89,15 @@ Each joint starts with 100 charge and recovers under light use. Heavy loads, rap
 
 A powered joint accumulates wear after more than 40 consecutive ticks above 100% load. It starts losing strength at 70 wear. At 100 wear the motor stops, but the program can still monitor sensors and output redstone. Right-click with a **Brass Sheet** to remove 40 wear. Only useful repairs and refills consume materials. Charge and wear stay with the block when you pick it up.
 
-### Disconnecting a joint
+### Disconnecting and troubleshooting
 
-Use a wrench to unlink, then sneak-wrench to pick up the programmed joint. The placer and operators can edit it. Boxing retains the pairing while the machine and inventory stay in the world. Cultivation and greenprints copy only the socket. Shoveling the socket, breaking the joint or losing the host to death releases the machine. Keep both ends loaded in the same dimension and within 16 blocks. The joint pivots at the tissue surface. Its host ignores collision and platform motion from its own attached machine. Terrain and other entities still collide. Riding a seat on the attached machine suspends the actuator.
+If the table reports that an anatomical joint cannot connect directly to a prosthetic socket (`limb_prosthetic`), it leaves the joint item in your inventory. Glue the socket in place, then right-click the machine's joint block and choose **Physical limb**. To add an anatomical joint to a body part that carries a socket, pick a seam between two tissue parts.
+
+When an old pairing first loads, a joint that directly drove a socket supplies its type to the prosthetic block once. The old joint remains on the table for wrench recovery only. Change the type through **Physical limb** from then on.
+
+When a machine splits, the piece carrying the original joint block stays paired with the same limb. Disassembly into stationary blocks preserves the pairing. Reassemble to restore the drive. If two paired joints share one physical body, both drives pause until the machines separate.
+
+Use a wrench to unlink, then sneak-wrench to pick up the programmed joint. The placer and operators can edit it. Boxing retains the pairing while the machine and inventory stay in the world. Cultivation and greenprints copy only the socket. Shoveling the socket, breaking the joint or losing the host to death releases the machine. Keep both ends loaded in the same dimension. Move within 16 blocks to establish or resume a connection. For a segmented limb, also check the parent machine's connection. The host ignores collision and platform motion from its own attached machine. Terrain and other entities still collide. Riding a seat on the attached machine suspends the actuator.
 
 ## Greenprints
 
@@ -110,7 +141,7 @@ Use a wrench to unlink, then sneak-wrench to pick up the programmed joint. The p
 
 Cutting, gluing and honey-fusing normally cost no materials and no kit durability; a server owner can change that rule. Fitting a joint consumes the joint item, which you get back when you remove it.
 
-Joints can be fitted to make parts move. Joints decide which parts count as a head, an arm or a leg, and give them the matching abilities and animation.
+Anatomical joints decide which tissue parts count as a head, an arm or a leg, and give them the matching abilities and animation. [Physical limbs](#choose-a-physical-limb) have separate controls and do not use these joint slots.
 
 | Joint | Effect and limits |
 | --- |--- |
@@ -138,11 +169,11 @@ The collision core's horizontal position and width also follow the volume distri
 
 With the bionic creature packed into a box, hold `Alt` to expand "Base Values". It lists maximum health, damage (DPS), movement speed, armour, knockback-related values, and how many heads, arms and legs are working. DPS assumes all arms are available under the fixed coordination parameters, excluding intelligence, weapons, enchantments, status effects and the target's position.
 
-Movement speed is affected by whether the legs reach the ground, how long they are, whether they have knees, and how much of the whole body they make up. Melee reach follows the arm's static shoulder-to-tip length. Arm volume and thickness determine base damage and cadence; additional arms that can engage the current target provide a limited cadence benefit.
+For anatomical legs, movement speed depends on ground contact, leg length, knees and the fraction of body volume in the legs. Physical walking also depends on load and traction. Anatomical arms use static shoulder-to-tip length for melee reach. Arm volume and thickness determine base damage and cadence. Additional arms that can engage the current target provide a limited cadence benefit.
 
 ### Melee Direction and Cadence
 
-A creature turns toward its target before choosing a ready arm. The mounted upper arm sets the direction of the attack sector. A level arm covers 45° above and below the shoulder, and a hanging arm covers the space from shoulder height down. Intermediate poses interpolate between those angles. Horizontal coverage stays within the forward half of the body. The swing starts within measured arm reach and checks contact at 1.2 times that reach. The direction locks at contact.
+A creature turns toward its target before choosing a ready arm. The mounted upper arm sets the direction of the attack sector. A level arm covers 45° above and below the shoulder, and a hanging arm covers the space from shoulder height down. Intermediate poses interpolate between those angles. Horizontal coverage stays within the forward half of the body. The swing starts within measured arm reach. An anatomical arm checks contact at 1.2 times that reach. An [independent physical arm](#build-a-hammer-arm) must sweep through its target. The direction locks at contact.
 
 Bodies without an attacking arm use slime-style contact damage against their current target after vanilla range and line-of-sight checks. The target's hurt immunity sets the repeat rate.
 

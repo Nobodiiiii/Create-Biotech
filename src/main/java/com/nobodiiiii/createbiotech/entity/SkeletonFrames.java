@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticJointBlock;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticJointBlockEntity;
 import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPlan;
 import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPose;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly.CombinationMember;
@@ -15,7 +17,6 @@ import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
 
 import dev.ryanhcode.sable.companion.ClientSubLevelAccess;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
 
 /** Projects the actual rigid transforms into the existing per-cube render format. */
@@ -28,20 +29,20 @@ final class SkeletonFrames {
 		var assembly = host.getAssembly();
 		var origins = assembly.attackGeometry().carrierOrigins();
 		Vec3 renderOrigin = renderOrigin(host, pt);
-		var transforms = pose.bones().toArray(SkeletonPose.Bone[]::new);
-		for (var socket : layout.plan().sockets())
-			if (socket.articulated()) sampleMachine(host, socket, transforms, pt);
-
 		List<Frame> frames = new ArrayList<>(sources.size());
 		for (int source = 0; source < sources.size(); source++) {
 			var state = sources.get(source);
+			var socket = layout.socket(source);
 			var offsets = new HashMap<Integer, Vec3>();
 			var rotations = new HashMap<Integer, SurgicalCubeRotation>();
 			for (var entry : state.boxes().entrySet()) {
 				int cube = entry.getKey();
 				var member = new CombinationMember(source, cube);
-				int index = layout.boneIndex(member);
-				var bone = transforms[index < transforms.length ? index : 0];
+				var bone = pose.carrier(host, member);
+				if (socket != null && socket.parentSource() >= 0 && cube == 0) {
+					var parent = layout.socket(socket.parentSource());
+					if (parent != null) bone = sampleParent(host, socket, parent, bone, pt);
+				}
 				// The draw plan rotates about the measured cube centre and applies offsets
 				// after the pose stack. Keep its static rotation and its baked offset once.
 				Vec3 center = entry.getValue().center().add(modelOffset);
@@ -57,28 +58,29 @@ final class SkeletonFrames {
 	}
 
 	/**
-	 * When the entire distal bone is a machine, Sable already has its exact display pose,
-	 * including the arc of a pad away from its centre of mass. Read it without moving it.
-	 * If tracking the plot has not begun yet, keep the measured network pose.
+	 * A child socket sits on its immediate parent's tip, including a passive extension.
+	 * Use only that parent's verified display pose. During a split the measured pose
+	 * remains authoritative until the parent identity and plot agree again.
 	 */
-	private static void sampleMachine(SlimeBionicEntity host, SkeletonPlan.Socket socket,
-		SkeletonPose.Bone[] transforms, float pt) {
-		int index = socket.limbIndex() + 1;
-		if (index <= 0 || index >= transforms.length) return;
-		var mount = host.mountedSocket(socket.donor());
-		if (mount == null || !mount.powered() || mount.source() != socket.source()) return;
+	private static SkeletonPose.Bone sampleParent(SlimeBionicEntity host, SkeletonPlan.Socket socket,
+		SkeletonPlan.Socket parent, SkeletonPose.Bone fallback, float pt) {
+		var mount = host.mountedSocket(parent.donor());
+		if (mount == null || !mount.powered() || mount.source() != parent.source()
+			|| !parent.donor().equals(mount.donor())) return fallback;
 		BlockPos pos = BlockPos.containing(mount.plotPoint());
 		if (!(SubLevelCompat.getContaining(host.level(), pos) instanceof ClientSubLevelAccess body)
-			|| host.prostheticMount(body.getUniqueId()) != mount) return;
+			|| host.prostheticMount(body.getUniqueId()) != mount
+			|| !(SubLevelCompat.getLoadedBlockEntity(host.level(), pos) instanceof ProstheticJointBlockEntity joint)
+			|| joint.isRemoved() || !mount.jointId().equals(joint.knownJointId())
+			|| !joint.localAnchor().equals(mount.plotPoint())) return fallback;
 		var frame = body.renderPose(pt);
 		var q = frame.orientation();
-		Vec3 contact = frame.transformPosition(mount.plotPoint());
-		if (!q.isFinite() || !Double.isFinite(contact.lengthSqr())) return;
-		Vec3 normal = mount.plotPoint().subtract(Vec3.atCenterOf(pos));
-		var facing = Direction.getNearest(normal.x, normal.y, normal.z);
-		var rest = ProstheticRig.align(facing, Direction.UP).then(socket.basis());
+		if (!q.isFinite() || q.lengthSquared() < 1e-12) return fallback;
+		var facing = joint.getBlockState().getValue(ProstheticJointBlock.FACING);
+		var rest = ProstheticRig.linkRest(facing, parent);
 		var rotation = BionicRiding.inverse(rest).then(new SurgicalCubeRotation(q.x(), q.y(), q.z(), q.w()));
-		transforms[index] = new SkeletonPose.Bone(rotation, contact.subtract(rotation.rotate(socket.contact())));
+		Vec3 tip = frame.transformPosition(mount.plotPoint()).add(rotation.rotate(mount.direction()));
+		return Double.isFinite(tip.lengthSqr()) ? SkeletonPose.Bone.atContact(socket, rotation, tip) : fallback;
 	}
 
 	/** Match the draw origin that Sable uses for an entity standing on an unrelated carrier. */

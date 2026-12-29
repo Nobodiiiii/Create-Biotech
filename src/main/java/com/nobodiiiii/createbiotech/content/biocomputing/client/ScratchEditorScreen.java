@@ -108,6 +108,10 @@ public abstract class ScratchEditorScreen extends AbstractContainerScreen<Comput
 	public interface Inspector {
 		List<Component> tabs();
 		Component help();
+		/** Device settings are submitted and reverted together with the canvas. */
+		default boolean isDirty() { return false; }
+		default long revision() { return 0; }
+		default void reload() {}
 		void render(GuiGraphics graphics, ScreenRectangle area, int page, int x, int y,
 			ComputerProgram program, Consumer<Component> tooltip);
 		void click(ScreenRectangle area, int page, int x, int y, int button, Consumer<ComputerProgram> insert);
@@ -776,7 +780,7 @@ public abstract class ScratchEditorScreen extends AbstractContainerScreen<Comput
 			return;
 		}
 		pendingAction = action;
-		submittedDraftRevision = draft.revision();
+		submittedDraftRevision = editRevision();
 		send(action, draftBaseRevision, catalog.revision(), Optional.of(program));
 	}
 
@@ -788,8 +792,17 @@ public abstract class ScratchEditorScreen extends AbstractContainerScreen<Comput
 		return draftBaseRevision != menu.programState().revision();
 	}
 
+	private boolean hasChanges() {
+		return draft.isDirty() || inspector != null && inspector.isDirty();
+	}
+
+	/** Both counters increase monotonically. A change to either invalidates a prior rejection. */
+	private long editRevision() {
+		return draft.revision() + (inspector == null ? 0 : inspector.revision());
+	}
+
 	private boolean canReload() {
-		return hasConflict() || ((draft.overLimit() || unavailableBlock() != null || !validDraft) && draft.isDirty());
+		return hasConflict() || ((draft.overLimit() || unavailableBlock() != null || !validDraft) && hasChanges());
 	}
 
 	private void reloadProgram() {
@@ -801,6 +814,7 @@ public abstract class ScratchEditorScreen extends AbstractContainerScreen<Comput
 		clearCanvasSelection();
 		draft.replaceWith(programs.saved());
 		draft.markSaved(programs.saved());
+		if (inspector != null) inspector.reload();
 		draftBaseRevision = programs.revision();
 		rejectionReason = null;
 		statusFlash = null;
@@ -980,7 +994,7 @@ public abstract class ScratchEditorScreen extends AbstractContainerScreen<Comput
 			onEditResponse(response);
 		// Follow saves from another member, but never replace a local edit in progress.
 		if (hasConflict() && pendingAction == null && input == null && drag == null && inventoryPick == null
-			&& nameDropdown == null && contextActions == null && !draft.isDirty())
+			&& nameDropdown == null && contextActions == null && !hasChanges())
 			reloadProgram();
 	}
 
@@ -1000,7 +1014,7 @@ public abstract class ScratchEditorScreen extends AbstractContainerScreen<Comput
 			return;
 		}
 		if (response.result() != EditResult.ACCEPTED) {
-			if (action == Action.RUN && draft.revision() == submittedDraftRevision
+			if (action == Action.RUN && editRevision() == submittedDraftRevision
 				&& (response.result() == EditResult.INVALID_PLACEMENT || response.result() == EditResult.LIBRARY_LOCKED)
 				&& !checkBeforeRun())
 				return;
@@ -1016,7 +1030,7 @@ public abstract class ScratchEditorScreen extends AbstractContainerScreen<Comput
 				rejectedRevision = submittedDraftRevision;
 				rejectionReason = reason;
 			}
-			if (close && action == Action.SAVE && draft.revision() == submittedDraftRevision)
+			if (close && action == Action.SAVE && editRevision() == submittedDraftRevision)
 				confirmDiscard(reason);
 			else if (close)
 				onClose();
@@ -1026,10 +1040,10 @@ public abstract class ScratchEditorScreen extends AbstractContainerScreen<Comput
 		}
 		rejectionReason = null;
 		ComputerProgram saved = response.state().saved();
-		if (draft.revision() == submittedDraftRevision && !draft.snapshot().equals(saved)) {
+		if (editRevision() == submittedDraftRevision && !draft.snapshot().equals(saved)) {
 			if (input != null)
 				finishInput();
-			if (draft.revision() == submittedDraftRevision) {
+			if (editRevision() == submittedDraftRevision) {
 				drag = null;
 				inventoryPick = null;
 				scrollbarDrag = null;
@@ -1057,7 +1071,7 @@ public abstract class ScratchEditorScreen extends AbstractContainerScreen<Comput
 		inventoryPick = null;
 		if (pendingAction != null) {
 			closeRequested = true;
-		} else if (!draft.isDirty()) {
+		} else if (!hasChanges()) {
 			closeEditor();
 		} else if (hasConflict()) {
 			confirmDiscard(text("edit_conflict"));
@@ -1065,7 +1079,7 @@ public abstract class ScratchEditorScreen extends AbstractContainerScreen<Comput
 			confirmDiscard(text("block_limit"));
 		} else if (lockedBlock() != null) {
 			confirmDiscard(libraryRequired(lockedBlock()));
-		} else if (rejectedRevision == draft.revision() && rejectionReason != null) {
+		} else if (rejectedRevision == editRevision() && rejectionReason != null) {
 			confirmDiscard(rejectionReason);
 		} else {
 			closeRequested = true;
@@ -1199,7 +1213,7 @@ public abstract class ScratchEditorScreen extends AbstractContainerScreen<Comput
 		if (overGrip && resizeDrag == null)
 			setTooltipForNextRenderPass(text("resize"));
 		int titleLeft = titleVillager.right() + PANEL_PADDING;
-		String heading = canvas.shorten(title.getString() + (draft.isDirty() ? " *" : ""),
+		String heading = canvas.shorten(title.getString() + (hasChanges() ? " *" : ""),
 			panelArea.right() - PANEL_PADDING - titleLeft);
 		int titleX = Math.max(titleLeft, leftPos + (panelArea.width() - font.width(heading)) / 2);
 		graphics.drawString(font, heading, titleX, topPos + TITLE_TOP + (TITLE_HEIGHT - font.lineHeight) / 2,

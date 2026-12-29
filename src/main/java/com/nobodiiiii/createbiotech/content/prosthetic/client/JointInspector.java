@@ -21,6 +21,7 @@ import com.nobodiiiii.createbiotech.content.prosthetic.JointProgram.Input;
 import com.nobodiiiii.createbiotech.content.prosthetic.JointProgram.Phase;
 import com.nobodiiiii.createbiotech.content.prosthetic.JointProgramOpenPacket;
 import com.nobodiiiii.createbiotech.content.prosthetic.JointTelemetry;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticRole;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
 import com.simibubi.create.foundation.gui.AllGuiTextures;
 import com.simibubi.create.foundation.gui.AllIcons;
@@ -36,11 +37,19 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 	private static final Event[] EVENTS = Event.values();
 	private static final int[] DIRECTIONS = {-1, 1};
 	private static final JointPreset[] PRESETS = JointPreset.values();
-	private final List<Component> tabs = List.of(text("monitor"), text("tab.presets"), text("tab.actual"));
+	private static final int ROLES = 0, PREVIEW = 1, TEMPLATES = 2, LIVE = 3;
+	private static final List<ProstheticRole> OPTIONS = List.of(
+		ProstheticRole.ATTACH, ProstheticRole.SHOULDER, ProstheticRole.HIP,
+		ProstheticRole.NECK, ProstheticRole.ELBOW, ProstheticRole.KNEE);
+	private final List<Component> tabs = List.of(text("tab.limb"), text("monitor"), text("tab.presets"), text("tab.actual"));
 
 	JointProgramOpenPacket opened;
 	private JointProgramOpenPacket latest;
-	private long lastVisible = -1, observed, nextRead;
+	private ProstheticRole role;
+	private long revision;
+	private int allowedRoles;
+	private long lastVisible = -1, observed, lastRead;
+	private int readInterval;
 	long tick;
 	private Event sample;
 	private int signal = -1;
@@ -51,20 +60,32 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 	JointInspector(JointProgramOpenPacket packet) {
 		opened = packet;
 		observe(packet);
-		sample = switch (packet.link()) {
-			case SHOULDER, ELBOW, NECK, HIP, KNEE -> Event.valueOf(packet.link().name());
-			default -> Event.ALWAYS;
-		};
+		reload();
 	}
 
 	void observe(JointProgramOpenPacket packet) {
 		latest = packet;
 		observed = tick;
+		if (packet.result() != JointProgramOpenPacket.Result.OUT_OF_RANGE)
+			allowedRoles = packet.allowedRoles();
+	}
+
+	ProstheticRole role() { return role; }
+	boolean allowed(ProstheticRole choice) { return (allowedRoles & choice.bit()) != 0; }
+
+	@Override public boolean isDirty() { return role != opened.role(); }
+	@Override public long revision() { return revision; }
+	@Override public void reload() { select(opened.role()); }
+
+	private void select(ProstheticRole choice) {
+		if (role != choice) revision++;
+		role = choice;
+		sample = role == ProstheticRole.ATTACH || !allowed(role) ? Event.ALWAYS : Event.valueOf(role.name());
 	}
 
 	boolean wantsReading() {
-		if (lastVisible != tick || tick < nextRead) return false;
-		nextRead = tick + 10;
+		if (lastVisible != tick || tick - lastRead < readInterval) return false;
+		lastRead = tick;
 		return true;
 	}
 
@@ -77,15 +98,17 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 	}
 
 	private Input preview() {
+		SurgicalLimbType drive = allowed(role) ? role.type() : null;
 		SurgicalLimbType type = switch (sample) {
 			case HIP -> SurgicalLimbType.HIP;
 			case KNEE -> SurgicalLimbType.KNEE;
 			case NECK -> SurgicalLimbType.NECK;
 			case ELBOW -> SurgicalLimbType.ELBOW;
-			case SHOULDER, DRIVE -> SurgicalLimbType.SHOULDER;
-			case ATTACK, STRIKE, WINDUP, RECOVERY -> opened.link() == JointProgramOpenPacket.LinkState.ELBOW
+			case SHOULDER -> SurgicalLimbType.SHOULDER;
+			case DRIVE -> drive == null ? SurgicalLimbType.SHOULDER : drive;
+			case ATTACK, STRIKE, WINDUP, RECOVERY -> drive == SurgicalLimbType.ELBOW
 				? SurgicalLimbType.ELBOW : SurgicalLimbType.SHOULDER;
-			default -> SurgicalLimbType.byId(opened.link().name().toLowerCase(Locale.ROOT));
+			default -> drive;
 		};
 		Phase phase = switch (sample) {
 			case ATTACK, STRIKE -> Phase.STRIKE;
@@ -131,15 +154,17 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 	public void render(GuiGraphics g, ScreenRectangle area, int page, int x, int y, ComputerProgram program,
 		Consumer<Component> tooltip) {
 		int cx = area.left() + area.width() / 2, top = area.top();
-		if (page == 2) {
+		if (page == ROLES || page == LIVE) {
 			lastVisible = tick;
-			instruments(g, area, x, y, tooltip);
+			readInterval = page == LIVE ? 10 : 40;
+			if (page == ROLES) roles(g, area, x, y, tooltip);
+			else instruments(g, area, x, y, tooltip);
 			return;
 		}
-		if (page == 1) {
+		if (page == TEMPLATES) {
 			center(g, text("insert_preset"), cx, top + 2, ACCENT);
 			for (int i = 0; i < PRESETS.length; i++) {
-				ScreenRectangle box = preset(area, i);
+				ScreenRectangle box = cell(area, i);
 				boolean hover = box.containsPoint(x, y);
 				g.fill(box.left(), box.top(), box.right(), box.bottom(), hover ? ACCENT : 0xff507395);
 				g.fill(box.left() + 1, box.top() + 1, box.right() - 1, box.bottom() - 1, hover ? 0xff386257 : 0xff23364a);
@@ -183,6 +208,33 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 			g.fill(start, bar.top() + 1, start + 13, bar.bottom() - 2, color);
 		}
 		if (over) tooltip.accept(text("simulation_input"));
+	}
+
+	private static Component name(ProstheticRole role) {
+		return text(role == ProstheticRole.ATTACH ? "role.attach" : "link." + role.id());
+	}
+
+	private void roles(GuiGraphics g, ScreenRectangle area, int x, int y, Consumer<Component> tooltip) {
+		int cx = area.left() + area.width() / 2;
+		String header = !allowed(role) ? isDirty() ? "role.reselect" : "role.inactive"
+			: isDirty() ? "role.draft" : "role.current";
+		center(g, text(header, name(role)), cx, area.top() + 2, allowed(role) ? ACCENT : 0xffffae7d);
+		for (int i = 0; i < OPTIONS.size(); i++) {
+			ProstheticRole option = OPTIONS.get(i);
+			ScreenRectangle box = cell(area, i);
+			boolean hover = box.containsPoint(x, y), enabled = allowed(option), selected = option == role;
+			int frame = !enabled ? 0xff454c55 : selected ? ACCENT : hover ? INK : 0xff507395;
+			int fill = !enabled ? 0xff22282f : selected ? 0xff285347 : hover ? 0xff344f67 : 0xff23364a;
+			g.fill(box.left(), box.top(), box.right(), box.bottom(), frame);
+			g.fill(box.left() + 1, box.top() + 1, box.right() - 1, box.bottom() - 1, fill);
+			if (selected && enabled) AllIcons.I_CONFIRM.render(g, box.left() + 1, box.top() + 1);
+			center(g, name(option), box.left() + box.width() / 2 + (selected && enabled ? 6 : 0),
+				box.top() + 5, enabled ? INK : 0xff9399a2);
+			if (hover) tooltip.accept(text(enabled ? "role." + option.id() + ".hint" : "role.locked"));
+		}
+		String rule = allowedRoles == ProstheticRole.ALL ? "free" : allowed(ProstheticRole.ELBOW) ? "arm"
+			: allowed(ProstheticRole.KNEE) ? "leg" : "fixed";
+		center(g, text("role.rule." + rule), cx, area.top() + 60, 0xffbad0e1);
 	}
 
 	/** Readouts come from the server. Previewing a draft never spends energy or changes this snapshot. */
@@ -236,7 +288,7 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 		return new ScreenRectangle(direction < 0 ? area.left() + 4 : area.right() - 22, area.top() + 1, 18, 18);
 	}
 
-	private static ScreenRectangle preset(ScreenRectangle area, int index) {
+	private static ScreenRectangle cell(ScreenRectangle area, int index) {
 		int width = Math.min(146, (area.width() - 12) / 3);
 		int x = area.left() + (area.width() - width * 3) / 2;
 		return new ScreenRectangle(x + (index % 3) * width, area.top() + 14 + (index / 3) * 20, width - 3, 18);
@@ -244,10 +296,16 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 
 	@Override
 	public void click(ScreenRectangle area, int page, int x, int y, int button, Consumer<ComputerProgram> insert) {
-		if (page == 2) return;
-		if (page == 1) {
+		if (page == LIVE) return;
+		if (page == ROLES) {
+			if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return;
+			for (int i = 0; i < OPTIONS.size(); i++) {
+				ProstheticRole option = OPTIONS.get(i);
+				if (allowed(option) && cell(area, i).containsPoint(x, y)) select(option);
+			}
+		} else if (page == TEMPLATES) {
 			for (int i = 0; i < PRESETS.length; i++) {
-				if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || !preset(area, i).containsPoint(x, y)) continue;
+				if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || !cell(area, i).containsPoint(x, y)) continue;
 				JointPreset preset = PRESETS[i];
 				sample = preset.rules.getFirst().event();
 				insert.accept(JointPrograms.migrate(new JointProgram(preset.rules), ComputerCatalog.client()));
@@ -263,14 +321,14 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 
 	@Override
 	public void scroll(int page, int direction) {
-		if (page == 0) sample = EVENTS[Math.floorMod(sample.ordinal() - direction, EVENTS.length)];
+		if (page == PREVIEW) sample = EVENTS[Math.floorMod(sample.ordinal() - direction, EVENTS.length)];
 	}
 
 	@Override
 	@Nullable
 	public DoubleConsumer startDrag(ScreenRectangle area, int page, int x, int y) {
 		ScreenRectangle bar = bar(area);
-		if (page != 0 || !bar.containsPoint(x, y)) return null;
+		if (page != PREVIEW || !bar.containsPoint(x, y)) return null;
 		DoubleConsumer move = px -> setSignal(Math.clamp((int)(px - bar.left()) / 15, 0, 15));
 		move.accept(x);
 		return move;

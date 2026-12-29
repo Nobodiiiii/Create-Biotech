@@ -59,7 +59,7 @@ final class ChamberFeed implements IFluidHandler {
 		if (!Float.isFinite(health) || health <= 0)
 			return;
 		maxHealth = health;
-		oversized = ChamberSpace.oversized(size);
+		oversized = ChamberSpace.oversized(size, owner.dimensions());
 		// Use the dish's price per health point, independently of its tank capacity.
 		required = (long) (Math.ceil(health) * CBConfigs.SERVER.petriDish.fluidPerHealth.get());
 		if (!owner.ruptured())

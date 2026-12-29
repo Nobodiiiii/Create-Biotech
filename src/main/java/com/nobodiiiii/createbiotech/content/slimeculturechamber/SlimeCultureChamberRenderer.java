@@ -28,34 +28,45 @@ public final class SlimeCultureChamberRenderer implements BlockEntityRenderer<Sl
 
 	public SlimeCultureChamberRenderer(BlockEntityRendererProvider.Context context) {}
 
+	private static boolean isController(SlimeCultureChamberBlockEntity be) {
+		return be.getBlockState().getValue(SlimeCultureChamberBlock.PART) == SlimeCultureChamberBlock.ANCHOR_PART;
+	}
+
 	@Override
 	public AABB getRenderBoundingBox(SlimeCultureChamberBlockEntity be) {
-		AABB chamber = new AABB(be.getBlockPos()).inflate(1, 0, 1).expandTowards(0, 3, 0);
+		if (!isController(be))
+			return new AABB(be.getBlockPos());
+		Direction facing = be.getBlockState().getValue(SlimeCultureChamberBlock.FACING);
+		AABB chamber = be.dimensions().bounds(be.getBlockPos(), facing);
 		if (!be.ruptured() || be.growth(0) <= 0)
 			return chamber;
 		var body = GreenprintPreview.growingBody(be.specimen());
 		if (body == null)
 			return chamber;
-		double extra = Math.max(0, body.span() * .52 - 1.5);
-		return chamber.inflate(extra, 0, extra).expandTowards(0, Math.max(0, body.height() * 1.03 - 3), 0);
+		boolean alongZ = facing.getAxis() == Direction.Axis.Z;
+		double extraX = Math.max(0, (alongZ ? body.width() : body.depth()) * .52 - chamber.getXsize() * .5);
+		double extraZ = Math.max(0, (alongZ ? body.depth() : body.width()) * .52 - chamber.getZsize() * .5);
+		double extraY = Math.max(0, ChamberSpace.FLOOR + body.height() * 1.03 - chamber.getYsize());
+		return chamber.inflate(extraX, 0, extraZ).expandTowards(0, extraY, 0);
 	}
 
 	@Override
 	public boolean shouldRenderOffScreen(SlimeCultureChamberBlockEntity be) {
-		return be.ruptured() && be.growth(0) > 0;
+		// The paper or growing body can be visible even when the hatch's section is out of view.
+		return isController(be);
 	}
 
 	@Override
 	public boolean shouldRender(SlimeCultureChamberBlockEntity be, Vec3 camera) {
-		return BlockEntityRenderer.super.shouldRender(be, camera)
-			|| be.ruptured() && getRenderBoundingBox(be).distanceToSqr(camera) < Mth.square(getViewDistance());
+		return isController(be) && (BlockEntityRenderer.super.shouldRender(be, camera)
+			|| getRenderBoundingBox(be).distanceToSqr(camera) < Mth.square(getViewDistance()));
 	}
 
 	@Override
 	public void render(SlimeCultureChamberBlockEntity be, float partialTick, PoseStack pose,
 		MultiBufferSource buffer, int packedLight, int overlay) {
 		BlockState state = be.getBlockState();
-		if (be.getLevel() == null || state.getValue(SlimeCultureChamberBlock.PART) != SlimeCultureChamberBlock.ANCHOR_PART)
+		if (be.getLevel() == null || !isController(be))
 			return;
 		float time = be.releaseTime(partialTick);
 		float open = Mth.clamp(Math.min(time, RELEASE_TICKS - time) / OPEN_TICKS, 0, 1);
@@ -65,13 +76,14 @@ public final class SlimeCultureChamberRenderer implements BlockEntityRenderer<Sl
 		if (be.greenprint().isEmpty())
 			return;
 		Direction facing = state.getValue(SlimeCultureChamberBlock.FACING);
-		int light = LevelRenderer.getLightColor(be.getLevel(), be.getBlockPos().relative(facing, 2));
+		int front = be.dimensions().frontDistance();
+		int light = LevelRenderer.getLightColor(be.getLevel(), be.getBlockPos().relative(facing, front + 1));
 		pose.pushPose();
 		try {
 			pose.translate(.5, 0, .5);
 			pose.mulPose(Axis.YP.rotationDegrees(-facing.toYRot()));
 			ChamberGrowthRenderer.render(be, be.growth(partialTick), drop, partialTick, pose, buffer, insideLight);
-			pose.translate(-.5, 0, .5);
+			pose.translate(-.5, 0, front - .5);
 			CachedBuffers.partial(PAPER, state).light(light).renderInto(pose, buffer.getBuffer(RenderType.cutout()));
 
 			// Match the front part's 8 x 8 sheet pivot and tip the flattened box face onto its surface.

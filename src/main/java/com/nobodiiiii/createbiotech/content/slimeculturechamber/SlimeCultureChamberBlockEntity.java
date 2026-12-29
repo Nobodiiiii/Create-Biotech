@@ -50,6 +50,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	private int releaseTicks;
 	private boolean ruptured;
 	private boolean syncGreenprint;
+	private ChamberDimensions dimensions = ChamberDimensions.STANDARD;
 
 	private int clientBoxes;
 	private boolean clientPackage;
@@ -113,6 +114,16 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 			invalidatePorts();
 	}
 
+	ChamberDimensions dimensions() {
+		return dimensions;
+	}
+
+	void setDimensions(ChamberDimensions dimensions) {
+		this.dimensions = dimensions;
+		invalidatePorts();
+		notifyUpdate();
+	}
+
 	private void invalidatePorts() {
 		if (level == null)
 			return;
@@ -120,7 +131,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		for (Direction side : Direction.Plane.HORIZONTAL) {
 			if (side == front)
 				continue;
-			BlockPos port = worldPosition.relative(side);
+			BlockPos port = dimensions.port(worldPosition, front, side);
 			if (level.isLoaded(port)) {
 				level.invalidateCapabilities(port);
 				if (!isRemoved() && level.getBlockState(port).is(getBlockState().getBlock()))
@@ -258,12 +269,13 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		case NONE -> {}
 		}
 		if (feed.oversized()) {
-			if (!feed.mature() || !pulse.settled(feed.required()) || !ChamberAssembly.canChangeShell(server, worldPosition))
+			if (!feed.mature() || !pulse.settled(feed.required())
+				|| !ChamberAssembly.canChangeShell(server, worldPosition, getBlockState(), dimensions))
 				return;
 			// Mark the floor first: every upper part synchronously calls onRemove during the break.
 			ruptured = true;
 			inventory.resetPreview();
-			ChamberAssembly.burst(server, worldPosition, getBlockState());
+			ChamberAssembly.burst(server, worldPosition, getBlockState(), dimensions);
 			pulse.beginExtension();
 			notifyUpdate();
 			return;
@@ -280,7 +292,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	private void tickRuptured(ServerLevel server) {
 		boolean retry = Math.floorMod(server.getGameTime() + worldPosition.hashCode(), 20) == 0;
 		if (feed.consumed() == 0) {
-			if (retry && ChamberAssembly.tryRepair(server, worldPosition, getBlockState())) {
+			if (retry && ChamberAssembly.tryRepair(server, worldPosition, getBlockState(), dimensions)) {
 				ruptured = false;
 				notifyUpdate();
 			}
@@ -295,8 +307,10 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		LivingEntity body = feed.createBody(server);
 		if (body == null)
 			return;
-		float yaw = getBlockState().getValue(SlimeCultureChamberBlock.FACING).toYRot();
-		body.moveTo(worldPosition.above(), yaw, 0);
+		Direction facing = getBlockState().getValue(SlimeCultureChamberBlock.FACING);
+		float yaw = facing.toYRot();
+		var center = dimensions.bounds(worldPosition, facing).getCenter();
+		body.moveTo(center.x, worldPosition.getY() + 1, center.z, yaw, 0);
 		body.setYBodyRot(yaw);
 		body.setYHeadRot(yaw);
 		body.yBodyRotO = body.yHeadRotO = yaw;
@@ -346,6 +360,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		super.saveAdditional(tag, registries);
 		if (inventory == null)
 			return;
+		dimensions.write(tag);
 		inventory.save(tag, registries);
 		writeGrowth(tag);
 		if (!greenprint.isEmpty())
@@ -357,6 +372,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		super.loadAdditional(tag, registries);
 		if (inventory == null)
 			return;
+		dimensions = ChamberDimensions.read(tag);
 		greenprint = ItemStack.parseOptional(registries, tag.getCompound("Greenprint"));
 		specimen = null;
 		inventory.load(tag, registries);
@@ -383,6 +399,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	private CompoundTag writeProgress(CompoundTag tag) {
 		if (inventory == null)
 			return tag;
+		dimensions.write(tag);
 		writeGrowth(tag);
 		tag.putLong("Required", feed.required());
 		tag.putBoolean("Oversized", feed.oversized());
@@ -414,6 +431,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	public void readClient(CompoundTag tag, HolderLookup.Provider registries) {
 		if (feed == null)
 			return;
+		dimensions = ChamberDimensions.read(tag);
 		if (tag.contains("Greenprint")) {
 			greenprint = ItemStack.parseOptional(registries, tag.getCompound("Greenprint"));
 			specimen = tag.contains("Specimen") ? tag.getCompound("Specimen") : null;

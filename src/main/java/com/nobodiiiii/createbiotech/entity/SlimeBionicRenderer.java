@@ -13,7 +13,6 @@ import java.util.concurrent.CompletionException;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
-import org.joml.Quaterniond;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -619,24 +618,9 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 				: SlimeBionicAnimator.Frame.EMPTY;
 			Map<Integer, Vec3> renderOffsets = restStates == null
 				? bodyFrame.rotateOffsets(offsets, frame.offsets()) : offsets;
-			var animated = frame.rotations();
-			if (restStates == null && source.profile().isProsthetic()) {
-				var mount = entity.mountedSocket(source.donorId());
-				if (mount != null && mount.source() == index) {
-					// Turn the miniature pad towards the machine about its own centre. Its
-					// table pose and the six-pixel cuboid used by the solver stay unchanged.
-					var member = new SurgicalAssembly.CombinationMember(index, 0);
-					Vec3 up = BionicRiding.restRotation(assembly, member).rotate(new Vec3(0, 1, 0));
-					Vec3 face = mount.padOffset();
-					var q = new Quaterniond().rotationTo(up.x, up.y, up.z, face.x, face.y, face.z);
-					var turn = new SurgicalCubeRotation(q.x, q.y, q.z, q.w);
-					var rest = rotations.getOrDefault(0, SurgicalCubeRotation.IDENTITY);
-					var dynamic = BionicRiding.inverse(rest).then(animated.getOrDefault(0, rest));
-					animated = Map.of(0, rest.then(turn).then(dynamic));
-				}
-			}
+			// A socket keeps its authored twist relative to the surface it was glued to.
 			Map<Integer, SurgicalCubeRotation> renderRotations = restStates == null
-				? bodyFrame.rotateRotations(rotations, animated) : rotations;
+				? bodyFrame.rotateRotations(rotations, frame.rotations()) : rotations;
 			poseStack.pushPose();
 			poseStack.translate(source.originOffset().x, source.originOffset().y, source.originOffset().z);
 			if (assembly.preservesLayout())

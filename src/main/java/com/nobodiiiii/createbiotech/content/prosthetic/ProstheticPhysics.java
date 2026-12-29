@@ -60,6 +60,12 @@ public final class ProstheticPhysics {
 			SableProstheticPhysics.stop(level, joint);
 	}
 
+	/** Distal point of the actual machine, independent of its current world rotation. */
+	public static Vec3 tip(ProstheticJointBlockEntity joint) {
+		return enabled && joint.getLevel() instanceof ServerLevel level
+			? SableProstheticPhysics.tip(level, joint) : joint.localAnchor();
+	}
+
 	/** Additional reach from the tissue contact point, in blocks. */
 	public static double reach(ProstheticJointBlockEntity joint) {
 		return enabled && joint.getLevel() instanceof ServerLevel level

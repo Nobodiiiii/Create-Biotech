@@ -72,7 +72,7 @@ public final class SurgicalGait {
 		return movementSpeed(averageLegLength, groundedLegCount, groundedKneeCount, legVolumeRatio, -1.0d, level);
 	}
 
-	private static double movementSpeed(double averageLegLength, int groundedLegCount,
+	public static double movementSpeed(double averageLegLength, int groundedLegCount,
 		int groundedKneeCount, double legVolumeRatio, double slimeSize, Level level) {
 		return BionicStats.evaluate(BionicStat.MOVEMENT_SPEED, level, Map.of(
 			"slime_size", slimeSize,

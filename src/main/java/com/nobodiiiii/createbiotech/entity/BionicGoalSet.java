@@ -4,7 +4,6 @@ import java.util.EnumSet;
 import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCombatCalibration;
-import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
 import com.nobodiiiii.createbiotech.entity.ai.BionicWallClimbing;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTrait;
 import com.nobodiiiii.createbiotech.network.CBPackets;
@@ -206,8 +205,8 @@ final class BionicGoalSet {
 	static class BionicAttackGoal extends MeleeAttackGoal {
 		private final SlimeBionicEntity bionic;
 		private final double pursuitSpeed;
-		private final long[] rightArmRecovery = new long[SurgicalLimbType.SHOULDER.maxPerBody()];
-		private final long[] leftArmRecovery = new long[SurgicalLimbType.SHOULDER.maxPerBody()];
+		private long[] rightArmRecovery = new long[BionicAttackArms.NATIVE_SLOTS];
+		private long[] leftArmRecovery = new long[BionicAttackArms.NATIVE_SLOTS];
 		private int raiseArmTicks;
 		private long nextAttackTick;
 		private int currentAttackInterval = SurgicalCombatCalibration.ZOMBIE_ATTACK_INTERVAL;
@@ -282,6 +281,11 @@ final class BionicGoalSet {
 			if (BionicMeleeController.usesContactAttack(bionic) || pendingAttackTarget != null || !validTarget(target) || !isTimeToAttack()
 				|| !bionic.isWithinMeleeAttackRange(target))
 				return;
+			int slots = bionic.attackArms().slotCount;
+			if (slots > rightArmRecovery.length) {
+				rightArmRecovery = java.util.Arrays.copyOf(rightArmRecovery, slots);
+				leftArmRecovery = java.util.Arrays.copyOf(leftArmRecovery, slots);
+			}
 			SlimeBionicEntity.AttackStart attack = bionic.beginAttack(target, rightArmRecovery, leftArmRecovery, lastArm);
 			if (attack == null)
 				return;
@@ -307,7 +311,7 @@ final class BionicGoalSet {
 		private void advancePendingAttack() {
 			LivingEntity target = pendingAttackTarget;
 			if (!validTarget(target) || target != bionic.getTarget()
-				|| pendingArmGeometry == null || pendingAim == null) {
+				|| pendingArmGeometry == null || pendingAim == null || pendingArmGeometry != bionic.selectedAttackArm()) {
 				clearPendingAttack();
 				return;
 			}

@@ -1,8 +1,10 @@
 """Export the Blockbench cultivation chamber into JSON block and item models."""
 
+import argparse
 import base64
 import json
 import math
+from copy import deepcopy
 from itertools import product
 from pathlib import Path
 
@@ -16,7 +18,7 @@ MODEL_DIR = ASSETS / "models/block" / NAME
 TEXTURE_DIR = ASSETS / "textures/block" / NAME
 ATLAS = "atlas.png"
 ATLAS_SIZE = (256, 128)
-PARTICLE = "create:block/zinc_block"
+ATLAS_TEXTURE = f"{NAMESPACE}:block/{NAME}/atlas"
 EPSILON = 1e-7
 
 # Counterclockwise corner order, starting at the top-left corner of each UV rectangle.
@@ -169,10 +171,10 @@ def add_piece(elements, faces, bounds, piece, origin, rotation_axis, angle, offs
 
 
 def make_model(elements):
-    textures = {"particle": PARTICLE}
+    textures = {"particle": ATLAS_TEXTURE}
     model = {"parent": "minecraft:block/block", "ambientocclusion": False, "textures": textures}
     if elements:
-        textures["atlas"] = f"{NAMESPACE}:block/{NAME}/atlas"
+        textures["atlas"] = ATLAS_TEXTURE
         model["render_type"] = "minecraft:cutout"
         model["elements"] = elements
     return model
@@ -189,7 +191,7 @@ def split_hatch(anchor):
         raise ValueError("Unexpected geometry under the chamber hatch")
     anchor.remove(deck)
 
-    # Line the recess with the same dark iron as the item port. Its four faces point inwards.
+    # Line the recess with dark iron. Its four faces point inwards.
     def metal(u, v, height):
         return make_face([(u, v), (u, v + height), (u + 16, v + height), (u + 16, v)])
 
@@ -210,7 +212,54 @@ def split_hatch(anchor):
         write_json(MODEL_DIR / f"hatch_{name}.json", make_model([panel]))
 
 
+def extend_walls(parts, full):
+    """Reuse the existing 16-high straight wall layer, preserving hand-edited UV mirrors."""
+    for part in range(18, 27):
+        if full or not parts[part]:
+            elements = deepcopy(parts[part])
+        else:
+            elements = json.loads((MODEL_DIR / f"part_{part}.json").read_text(encoding="utf-8"))["elements"]
+        # The glass spans Y=16..54, the posts Y=19..52. Sample Y=27..43
+        # instead of Y=32..48 on both, keeping texel boundaries integral.
+        for element in elements:
+            for face in element["faces"].values():
+                u0, v0, u1, v1 = face["uv"]
+                if face.get("rotation") or v1 - v0 != 16 * 16 / ATLAS_SIZE[1]:
+                    raise ValueError(f"Unexpected vertical UVs in wall part {part}")
+                shift = 5 * 16 / ATLAS_SIZE[1]
+                face["uv"] = [u0, v0 + shift, u1, v1 + shift]
+        yield elements
+
+
+def extend_lid(cube, roof):
+    """Keep the inspection cover's rim only on the outside of the enlarged roof."""
+    bounds, axis, angle, faces = prepare_cube(cube)
+    if bounds != ((-8, 62, -8), (8, 63, 8)) or angle:
+        raise ValueError("Unexpected inspection cover geometry")
+    _, deck = roof
+
+    def halves(edges):
+        # Retain exposed edges and repeat the middle eight pixels on internal halves.
+        yield (-8, 0, 8) if edges & 1 else (-4, 4, 4)
+        yield (0, 8, 8) if edges & 2 else (-4, 4, 12)
+
+    # The cover hides the whole deck top, including in part 31. Reuse its zinc on interior tiles.
+    zinc = deck["faces"].pop("up")
+    yield [deck, {"from": [0, 14, 0], "to": [16, 15, 16], "faces": {"up": zinc}}]
+    # Parts 54..68: west/east/north/south edge bits. All four edges use part 31.
+    for mask in range(1, 15):
+        elements = [deck]
+        for (x0, x1, dx), (z0, z1, dz) in product(halves(mask), halves(mask >> 2)):
+            piece = ((x0, 62, z0), (x1, 63, z1))
+            add_piece(elements, faces, bounds, piece, cube["origin"], axis, angle, (dx, -48, dz))
+        yield elements
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--extensions-only", action="store_true",
+                        help="Regenerate only the extra chamber sizes, preserving the hand-edited atlas and original parts")
+    full = not parser.parse_args().extensions_only
     source = json.loads(SOURCE.read_text(encoding="utf-8"))
     atlas, = source["textures"]
     if atlas["name"] != ATLAS or (atlas["uv_width"], atlas["uv_height"]) != ATLAS_SIZE:
@@ -244,22 +293,38 @@ def main():
     if len(paper) != 1:
         raise ValueError("Expected one removable greenprint on the front stand")
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    TEXTURE_DIR.mkdir(parents=True, exist_ok=True)
-    split_hatch(block_elements[4])
-    write_json(MODEL_DIR / "greenprint.json", make_model(paper))
-    (TEXTURE_DIR / ATLAS).write_bytes(base64.b64decode(atlas["source"].split(",", 1)[1]))
+    # Parts 36..44 reuse the closed edge and keep an uncut deck in the middle.
+    floor = [[] for _ in range(9)]
+    floor[4] = deepcopy(block_elements[4])
+    del floor[4][0]["faces"]["up"]  # Hidden by the uncut deck.
+    block_elements.extend(floor)
+    block_elements.extend(extend_walls(block_elements, full))  # Parts 45..53.
+    cover, = (cube for cube in source["elements"] if cube["name"] == "检修舱盖")
+    block_elements.extend(extend_lid(cover, block_elements[31]))
+    if full:
+        TEXTURE_DIR.mkdir(parents=True, exist_ok=True)
+        split_hatch(block_elements[4])
+        write_json(MODEL_DIR / "greenprint.json", make_model(paper))
+        (TEXTURE_DIR / ATLAS).write_bytes(base64.b64decode(atlas["source"].split(",", 1)[1]))
 
     # Reuse the back, left and right midsections as three interchangeable skins.
     ports = {"closed": 1, "item": 3, "fluid": 5}
     side_yaw = {1: 0, 3: 270, 5: 90}
+    closed_edges = {37: 0, 39: 270, 41: 90, 43: 180}
     variants = []
     for part, elements in enumerate(block_elements):
-        model_name = f"part_{part}" if elements else "empty"
-        write_json(MODEL_DIR / f"{model_name}.json", make_model(elements))
+        if part in closed_edges:
+            model_name = "part_1"
+        elif 36 <= part < 45 and part != 40:
+            model_name = f"part_{part - 36}"
+        else:
+            model_name = f"part_{part}" if elements else "empty"
+            if full or part >= 36 and elements:
+                write_json(MODEL_DIR / f"{model_name}.json", make_model(elements))
         for facing, rotation in (("south", 0), ("west", 90), ("north", 180), ("east", 270)):
             for port, sample in (ports.items() if part in side_yaw else [(None, part)]):
                 target = f"part_{sample}" if port else model_name
-                yaw = (rotation + side_yaw.get(part, 0) - side_yaw.get(sample, 0)) % 360
+                yaw = (rotation + closed_edges.get(part, 0) + side_yaw.get(part, 0) - side_yaw.get(sample, 0)) % 360
                 model = {"model": f"{NAMESPACE}:block/{NAME}/{target}"}
                 if yaw:
                     model["y"] = yaw
@@ -268,6 +333,8 @@ def main():
     (ASSETS / "blockstates" / f"{NAME}.json").write_text(
         '{\n  "variants": {\n' + ",\n".join(variants) + "\n  }\n}\n", encoding="utf-8", newline="\n")
 
+    if not full:
+        return
     item = make_model(item_elements)
     item["display"] = {
         "gui": {"rotation": [25, 35, 0], "scale": [0.8, 0.8, 0.8]},

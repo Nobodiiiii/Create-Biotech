@@ -1,0 +1,134 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "create_biotech:block/slime_culture_chamber/atlas",
+    "atlas": "create_biotech:block/slime_culture_chamber/atlas"
+  },
+  "render_type": "minecraft:cutout",
+  "elements": [
+    {
+      "from": [
+        9,
+        0,
+        7
+      ],
+      "to": [
+        16,
+        16,
+        7
+      ],
+      "faces": {
+        "north": {
+          "texture": "#atlas",
+          "uv": [
+            14.4375,
+            2.0,
+            14.875,
+            4.0
+          ]
+        },
+        "south": {
+          "texture": "#atlas",
+          "uv": [
+            14.875,
+            2.0,
+            14.4375,
+            4.0
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        7,
+        0,
+        9
+      ],
+      "to": [
+        7,
+        16,
+        16
+      ],
+      "faces": {
+        "east": {
+          "texture": "#atlas",
+          "uv": [
+            13.4375,
+            2.0,
+            13.0,
+            4.0
+          ]
+        },
+        "west": {
+          "texture": "#atlas",
+          "uv": [
+            13.0,
+            2.0,
+            13.4375,
+            4.0
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        4,
+        0,
+        6
+      ],
+      "to": [
+        8,
+        16,
+        9
+      ],
+      "faces": {
+        "south": {
+          "texture": "#atlas",
+          "uv": [
+            9.125,
+            7.0,
+            9.375,
+            9.0
+          ]
+        },
+        "west": {
+          "texture": "#atlas",
+          "uv": [
+            7.875,
+            1.375,
+            8.0625,
+            3.375
+          ]
+        },
+        "north": {
+          "texture": "#atlas",
+          "uv": [
+            8.75,
+            7.0,
+            9.0,
+            9.0
+          ]
+        },
+        "east": {
+          "texture": "#atlas",
+          "uv": [
+            8.0625,
+            1.375,
+            7.875,
+            3.375
+          ]
+        }
+      },
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          6,
+          3,
+          6
+        ]
+      }
+    }
+  ]
+}

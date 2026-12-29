@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.content.prosthetic;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -42,6 +43,11 @@ public record SkeletonPose(List<Bone> bones) {
 
 		public Vec3 apply(Vec3 rest) { return rotation.rotate(rest).add(translation); }
 		public Vec3 inverse(Vec3 world) { return BionicRiding.inverse(rotation).rotate(world.subtract(translation)); }
+
+		/** Keep the installed socket frame, placing its pad on the parent's anchor. */
+		public static Bone atContact(SkeletonPlan.Socket socket, SurgicalCubeRotation parentRotation, Vec3 anchor) {
+			return new Bone(parentRotation, anchor.subtract(parentRotation.rotate(socket.contact())));
+		}
 
 		/** The simulated centre follows a straight segment. Interpolating the translation
 		 * of a remote rest origin directly would make a long limb orbit the wrong point. */
@@ -154,6 +160,8 @@ public record SkeletonPose(List<Bone> bones) {
 		private final SurgicalAssembly assembly;
 		private final SkeletonPlan plan;
 		private final Map<CombinationMember, Integer> indices;
+		private final Map<Integer, SkeletonPlan.Socket> socketsBySource = new HashMap<>();
+		private final int[] fixedTo = new int[SkeletonPlan.MAX_BODIES];
 		private final Vec3[] centers = new Vec3[SkeletonPlan.MAX_BODIES];
 		private final AABB[] bounds = new AABB[SkeletonPlan.MAX_BODIES];
 		private final int[] chains = new int[SkeletonPlan.MAX_BODIES];
@@ -165,6 +173,7 @@ public record SkeletonPose(List<Bone> bones) {
 			this.assembly = assembly;
 			this.plan = plan;
 			indices = plan.limbIndices();
+			java.util.Arrays.fill(fixedTo, -1);
 			java.util.Arrays.fill(centers, Vec3.ZERO);
 			// Multipart slots use primary-chain order, while the measured transforms have
 			// separate indices for upper/lower bones. Fold a child into its parent's slot.
@@ -183,13 +192,13 @@ public record SkeletonPose(List<Bone> bones) {
 					chains[i] = chains[plan.bodies().get(body.parent()).limbIndex() + 1];
 			}
 			for (var socket : plan.sockets()) {
+				socketsBySource.put(socket.source(), socket);
 				int i = socket.limbIndex() + 1;
-				if (socket.articulated()) {
-					centers[i] = socket.contact();
-					if (socket.parent() > 0)
-						chains[i] = chains[plan.bodies().get(socket.parent()).limbIndex() + 1];
-				}
-				// Socket-only distal bones have no organic body collider.
+				int carrier = plan.bodies().get(socket.parent()).limbIndex() + 1;
+				chains[i] = chains[carrier];
+				if (socket.parentSource() < 0) fixedTo[i] = carrier;
+				else centers[i] = socket.contact();
+				// Keep separate picking bounds even when the socket shares its carrier's pose.
 				var cube = assembly.attackGeometry().carrierCubes().get(new CombinationMember(socket.source(), 0));
 				if (cube == null) continue;
 				for (var point : cube)
@@ -198,6 +207,7 @@ public record SkeletonPose(List<Bone> bones) {
 		}
 
 		public SkeletonPlan plan() { return plan; }
+		public @Nullable SkeletonPlan.Socket socket(int source) { return socketsBySource.get(source); }
 		public int boneIndex(CombinationMember member) { return indices.getOrDefault(member, -1) + 1; }
 
 		/** Negative index requests the entire visual envelope. Remeasure only once per
@@ -223,8 +233,11 @@ public record SkeletonPose(List<Bone> bones) {
 			if (fraction == 0 || a == b) return a;
 			if (fraction == 1) return b;
 			List<Bone> result = new ArrayList<>(a.bones.size());
+			// Socket slots follow all native bones. Reuse the already interpolated
+			// carrier so that an off-centre pad traces its arc instead of a chord.
 			for (int i = 0; i < a.bones.size(); i++)
-				result.add(a.bone(i).interpolate(b.bone(i), centers[i], fraction, render));
+				result.add(fixedTo[i] >= 0 ? result.get(fixedTo[i])
+					: a.bone(i).interpolate(b.bone(i), centers[i], fraction, render));
 			return new SkeletonPose(result);
 		}
 	}

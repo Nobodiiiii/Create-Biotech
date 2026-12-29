@@ -72,9 +72,15 @@ public class LargeCultureChamberBlock extends ChamberCoreBlock {
 		if (!player.getMainHandItem().isEmpty())
 			return InteractionResult.PASS;
 		if (!level.isClientSide && level.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity core) {
-			boolean formed = core.forceStructureCheck();
-			player.displayClientMessage(Component.translatable(getDescriptionId() +
-				(formed ? ".status.formed" : ".status.not_formed")), true);
+			SlimeCultureChamberBlockEntity controller = core.forceStructureCheck()
+				? SlimeCultureChamberBlock.controller(level, pos, level.getBlockState(pos)) : null;
+			if (controller != null) {
+				ChamberDimensions size = controller.dimensions();
+				player.displayClientMessage(Component.translatable(getDescriptionId() + ".status.formed",
+					size.width(), size.height(), size.depth()), true);
+			} else {
+				player.displayClientMessage(Component.translatable(getDescriptionId() + ".status.not_formed"), true);
+			}
 		}
 		return InteractionResult.sidedSuccess(level.isClientSide);
 	}

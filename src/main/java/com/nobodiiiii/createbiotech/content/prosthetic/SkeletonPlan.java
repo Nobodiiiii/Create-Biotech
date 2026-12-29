@@ -10,6 +10,7 @@ import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly.CombinationMember;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
+import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -48,15 +49,26 @@ public record SkeletonPlan(List<Body> bodies, List<Socket> sockets) {
 		}
 	}
 
-	/** An articulated socket replaces a limb made entirely of a connector. Its hinge lies at
-	 * the limb pivot, and the machine's physical pad is displaced from that pivot by contact-pivot.
-	 * A socket carried by tissue instead turns directly on its pad. */
-	public record Socket(int source, UUID donor, int parent, int limbIndex, boolean articulated,
-		@Nullable SurgicalLimbType type, Vec3 center, Vec3 contact, Vec3 pivot,
-		SurgicalCubeRotation basis, SurgicalCubeRotation hingeFrame) {}
+	/** Every socket has a dedicated pose index after the native limbs. parent is its
+	 * organic carrier. A non-negative parentSource requires that exact machine too. */
+	public record Socket(int source, UUID donor, int parent, int limbIndex, int parentSource,
+		Vec3 center, Vec3 contact, SurgicalCubeRotation basis) {}
 
-	/** Maps plot vectors into the host rest frame, including the installed block facing. */
-	public record Link(Socket socket, ProstheticJointBlockEntity joint, SurgicalCubeRotation rest) {}
+	/** Live physical edges are parent-first. tip is the distal point in absolute plot coordinates. */
+	public record Link(Socket socket, ProstheticJointBlockEntity joint, UUID jointId, SurgicalCubeRotation rest,
+		@Nullable Link parent, ProstheticRole role, Vec3 tip, SurgicalCubeRotation hingeFrame) {
+		public Vec3 direction() {
+			return rest.rotate(tip.subtract(joint.localAnchor()));
+		}
+
+		public boolean bound() {
+			return !joint.isRemoved() && jointId.equals(joint.knownJointId()) && socket.donor().equals(joint.bindingId());
+		}
+
+		public boolean matches(SlimeBionicEntity host) {
+			return bound() && host.level() == joint.getLevel() && host.getUUID().equals(joint.hostId());
+		}
+	}
 
 	/** Both motor types express rest-relative angular deltas in the parent body's axes.
 	 * Stance is the desired fraction of support, with zero for a recovering foot or a non-leg. */

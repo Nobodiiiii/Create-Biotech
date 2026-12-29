@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.content.surgery.client;
 
 import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
+import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableBlockEntity;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableLimbPacket;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableSlimeSeamPacket;
 import com.nobodiiiii.createbiotech.network.CBPackets;
@@ -27,8 +28,15 @@ final class SurgicalJointController {
 	static boolean handleLimbClick(LocalPlayer player, ClientLevel level, InteractionHand hand,
 		SurgicalLimbType type, @Nullable SurgicalSelectionResolver.CubeHit hit) {
 		SurgicalSelectionResolver.Selection selected = SurgicalSelectionResolver.findLimbTargetSelection(hit);
-		if (selected == null)
-			return pendingLimb != null;
+		if (selected == null) {
+			if (hit == null || !(level.getBlockEntity(hit.tablePos()) instanceof SurgicalTableBlockEntity table)
+				|| SurgicalSelectionResolver.limbTarget(hit, table) != SurgicalTableBlockEntity.LimbTarget.PROSTHETIC)
+				return pendingLimb != null;
+			clearPendingLimb();
+			player.displayClientMessage(Component.translatable(
+				"message.create_biotech.surgical_table.limb_prosthetic"), true);
+			return true;
+		}
 		if (pendingLimb == null || pendingLimb.hand() != hand || pendingLimb.type() != type) {
 			pendingLimb = new PendingLimb(type, hand, selected);
 			SurgicalSelectionResolver.limbSelection = selected;

@@ -113,6 +113,10 @@ public final class JointProgramScreen extends ScratchEditorScreen {
 	@Override
 	protected void send(Action action, long revision, long catalogRevision, Optional<ComputerProgram> program) {
 		if (action != Action.SAVE || program.isEmpty()) return;
+		if (inspector.isDirty() && !inspector.allowed(inspector.role())) {
+			reject("result.role_restricted");
+			return;
+		}
 		if (!JointProgramSavePacket.fits(program.get())) {
 			reject("result.too_large");
 			return;
@@ -121,7 +125,7 @@ public final class JointProgramScreen extends ScratchEditorScreen {
 		remaining = 120;
 		var endpoint = inspector.opened;
 		CBPackets.sendToServer(new JointProgramSavePacket(endpoint.dimension(), endpoint.pos(), endpoint.spaceId(),
-			endpoint.jointId(), revision, catalogRevision, program.get()));
+			endpoint.jointId(), revision, catalogRevision, inspector.role(), program.get()));
 	}
 
 	private void reject(String key) {

@@ -122,6 +122,7 @@ public final class SurgicalAssembly {
 	final List<Joint> joints;
 	final List<Combination> combinations;
 	final List<Limb> limbs;
+	private final boolean legacySocketLegs;
 	@Nullable
 	transient LimbTopology limbTopology;
 	final boolean preserveLayout;
@@ -155,6 +156,10 @@ public final class SurgicalAssembly {
 		this.joints = List.copyOf(joints);
 		this.combinations = List.copyOf(combinations);
 		this.limbs = List.copyOf(limbs);
+		this.legacySocketLegs = this.limbs.stream().anyMatch(limb ->
+			(limb.type() == SurgicalLimbType.HIP || limb.type() == SurgicalLimbType.KNEE)
+			&& (this.sources.get(limb.childSource()).profile().isProsthetic()
+				|| this.sources.get(limb.parentSource()).profile().isProsthetic()));
 		this.preserveLayout = preserveLayout;
 		this.layoutFacing = layoutFacing;
 		this.layoutLayPose = layoutLayPose;
@@ -293,6 +298,9 @@ public final class SurgicalAssembly {
 	public List<Combination> combinations() { return combinations; }
 	public List<Limb> limbs() { return limbs; }
 
+	/** Older cached mobility can contain legs made entirely of a connector. */
+	public boolean hasLegacySocketLegs() { return legacySocketLegs; }
+
 	/** Replication preserves the passive socket but must never resolve the original machine. */
 	public SurgicalAssembly unlinkedProsthetics() {
 		if (sources.stream().noneMatch(source -> source.profile.isProsthetic())) return this;
@@ -367,10 +375,16 @@ public final class SurgicalAssembly {
 		return limb == null ? null : limb.type();
 	}
 
+	/** Most specific native owner, without promoting an elbow or knee to the root of its chain. */
+	@Nullable
+	public Limb limbOf(int source, int cube) {
+		return SurgicalAssemblyLimbTopology.limbTopology(this).owners.get(new CombinationMember(source, cube));
+	}
+
 	/** The individual head, arm or leg chain owning a cube, including its elbow/knee tissue. */
 	@Nullable
 	public Limb primaryLimbOf(int source, int cube) {
-		Limb limb = SurgicalAssemblyLimbTopology.limbTopology(this).owners.get(new CombinationMember(source, cube));
+		Limb limb = limbOf(source, cube);
 		if (limb == null || limb.type().primary())
 			return limb;
 		Limb primary = SurgicalAssemblyLimbTopology.limbTopology(this).owners.get(new CombinationMember(limb.parentSource(), limb.parentCube()));

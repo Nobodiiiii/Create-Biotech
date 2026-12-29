@@ -29,13 +29,15 @@ final class BionicMobilityMeasurements {
 	static SlimeBionicAnimator.MobilityMetrics measureMobility(SurgicalAssembly assembly, List<SlimeBionicAnimator.SourceState> sources) {
 		if (assembly == null || sources == null || sources.size() != assembly.sources().size())
 			return SlimeBionicAnimator.MobilityMetrics.EMPTY;
-		return measureMobility(BionicRigBuilder.resolveLimbs(assembly, sources), sources);
+		var tissue = BionicRigBuilder.tissue(assembly, sources);
+		return measureMobility(BionicRigBuilder.resolveLimbs(assembly, tissue), tissue);
 	}
 
 	/** Y centre of the same neck-driven group assigned to the visible head animation. */
 	static double primaryHeadCenterY(SurgicalAssembly assembly, List<SlimeBionicAnimator.SourceState> sources) {
 		if (assembly == null || sources == null || sources.size() != assembly.sources().size())
 			return Double.NaN;
+		sources = BionicRigBuilder.tissue(assembly, sources);
 		for (SlimeBionicAnimator.ResolvedLimb limb : BionicRigBuilder.resolveLimbs(assembly, sources))
 			if (limb.bone() == Bone.HEAD) {
 				double minY = Double.POSITIVE_INFINITY;

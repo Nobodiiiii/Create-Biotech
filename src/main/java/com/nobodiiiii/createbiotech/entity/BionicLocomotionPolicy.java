@@ -1,10 +1,13 @@
 package com.nobodiiiii.createbiotech.entity;
 
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 import com.nobodiiiii.createbiotech.api.bionic.BionicStat;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticMounts.Mount;
 import com.nobodiiiii.createbiotech.content.surgery.stats.BionicStats;
 import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
@@ -93,50 +96,81 @@ final class BionicLocomotionPolicy {
 			operationOwner.refreshLocomotion(operationOwner.getBionicTraits());
 	}
 
-	/** Computed only when the assembly or the live set of attached machines changes. */
-	record MountedLegs(@Nullable SurgicalAssembly assembly, Set<UUID> donors, Set<CombinationMember> hips,
-		int organicFeet) {
-		static final MountedLegs NONE = new MountedLegs(null, Set.of(), Set.of(), 0);
+	/** Only physical hips create new legs. A physical knee can extend one native hip,
+	 * but does not grant a second foot or change any other tissue joint's role. */
+	record MountedLegs(@Nullable SurgicalAssembly assembly, Map<UUID, Mount> snapshot,
+		Set<CombinationMember> hips, Set<CombinationMember> nativeHips, int organicFeet,
+		double length, int knees) {
+		static final MountedLegs NONE = new MountedLegs(null, Map.of(), Set.of(), Set.of(), 0, 0, 0);
 
-		static MountedLegs resolve(SurgicalAssembly body, Set<UUID> donors) {
-			Set<CombinationMember> hips = new HashSet<>();
-			for (int i = 0; i < body.sources().size(); i++) {
-				var source = body.sources().get(i);
-				if (!source.profile().isProsthetic() || !donors.contains(source.donorId())) continue;
-				// A knee and its hip share one leg, even if each carries a separate machine.
-				var root = body.primaryLimbOf(i, 0);
-				if (root != null && root.type() == SurgicalLimbType.HIP)
-					hips.add(new CombinationMember(root.childSource(), root.childCube()));
+		static MountedLegs resolve(SurgicalAssembly body, Map<UUID, Mount> mounts) {
+			var lengths = new HashMap<CombinationMember, Double>();
+			var nativeHips = new HashSet<CombinationMember>();
+			var knees = new HashSet<CombinationMember>();
+			for (var mount : mounts.values()) {
+				if (!mount.powered() || mount.type() != SurgicalLimbType.HIP) continue;
+				lengths.put(new CombinationMember(mount.source(), 0), mount.direction().length());
 			}
-			int grounded = body.bodyBounds() == null ? 0 : body.bodyBounds().groundedLegCount();
-			if (hips.isEmpty() || grounded == 0 || body.attackGeometry() == null)
-				return new MountedLegs(body, donors, Set.copyOf(hips), grounded);
-			// carrierCubes are already in the upright body frame. Use the original rest-pose
-			// tolerance to avoid counting a replaced sole as a second, biological foot.
-			var cubes = body.attackGeometry().carrierCubes();
-			double floor = Double.POSITIVE_INFINITY;
-			for (var corners : cubes.values())
-				for (var point : corners)
-					floor = Math.min(floor, point.y);
-			Set<CombinationMember> replaced = new HashSet<>();
-			for (var entry : cubes.entrySet()) {
-				for (var point : entry.getValue()) {
-					if (point.y - floor >= SurgicalGait.GROUND_CONTACT_TOLERANCE) continue;
-					var root = body.primaryLimbOf(entry.getKey().source(), entry.getKey().cube());
-					if (root != null) {
-						var key = new CombinationMember(root.childSource(), root.childCube());
-						if (hips.contains(key)) replaced.add(key);
+			for (var mount : mounts.values()) {
+				if (!mount.powered() || mount.type() != SurgicalLimbType.KNEE) continue;
+				CombinationMember hip;
+				if (mount.parentSource() >= 0) {
+					hip = new CombinationMember(mount.parentSource(), 0);
+					if (!lengths.containsKey(hip)) continue;
+				} else {
+					var root = body.primaryLimbOf(mount.source(), 0);
+					if (root == null || root.type() != SurgicalLimbType.HIP) continue;
+					hip = new CombinationMember(root.childSource(), root.childCube());
+					nativeHips.add(hip);
+					lengths.putIfAbsent(hip, body.bodyBounds() == null ? 0d : (double) body.bodyBounds().legLength());
+				}
+				if (knees.add(hip)) lengths.merge(hip, mount.direction().length(), Double::sum);
+			}
+			// Old packed bounds may count socket-only legs. Count actual tissue owners
+			// at the floor and subtract only the hip replaced by its own mechanical knee.
+			var grounded = new HashSet<CombinationMember>();
+			if (body.attackGeometry() != null) {
+				var cubes = body.attackGeometry().carrierCubes();
+				double floor = Double.POSITIVE_INFINITY;
+				for (var entry : cubes.entrySet()) {
+					if (body.sources().get(entry.getKey().source()).profile().isProsthetic()) continue;
+					for (var point : entry.getValue()) floor = Math.min(floor, point.y);
+				}
+				for (var entry : cubes.entrySet()) {
+					var key = entry.getKey();
+					if (body.sources().get(key.source()).profile().isProsthetic()) continue;
+					for (var point : entry.getValue()) {
+						if (point.y - floor >= SurgicalGait.GROUND_CONTACT_TOLERANCE) continue;
+						var root = body.primaryLimbOf(key.source(), key.cube());
+						if (root != null && root.type() == SurgicalLimbType.HIP)
+							grounded.add(new CombinationMember(root.childSource(), root.childCube()));
+						break;
 					}
-					break;
 				}
 			}
-			return new MountedLegs(body, donors, Set.copyOf(hips), Math.max(0, grounded - replaced.size()));
+			grounded.removeAll(nativeHips);
+			double length = lengths.values().stream().mapToDouble(Double::doubleValue).average().orElse(0);
+			return new MountedLegs(body, mounts, Set.copyOf(lengths.keySet()), Set.copyOf(nativeHips),
+				grounded.size(), length, knees.size());
+		}
+
+		double speed(SlimeBionicEntity host) {
+			var bounds = assembly.bodyBounds();
+			int count = organicFeet + hips.size();
+			double average = (length * hips.size() + (bounds == null ? 0 : bounds.legLength()) * organicFeet) / count;
+			// Both angular amplitude and cadence scale with the request. Limit their
+			// product times shaft length to keep long feet from outrunning the support shift.
+			double limit = SurgicalGait.ZOMBIE_WALK_SPEED
+				* Math.sqrt(SurgicalGait.ENDERMAN_LEG_LENGTH / Math.max(length, SurgicalGait.ENDERMAN_LEG_LENGTH));
+			return Math.min(limit, SurgicalGait.movementSpeed(average, count,
+				knees + (bounds == null ? 0 : Math.min(organicFeet, bounds.groundedKneeCount())),
+				bounds == null ? 0 : bounds.legVolumeRatio(), host.level()));
 		}
 	}
 
 	static int getLocomotionLegCount(SlimeBionicEntity operationOwner) {
 		var legs = operationOwner.mountedLegs();
-		if (!legs.hips().isEmpty()) return legs.organicFeet() + legs.hips().size();
+		if (legs != MountedLegs.NONE) return legs.organicFeet() + legs.hips().size();
 		SurgicalAssembly assembly = operationOwner.getAssembly();
 		SurgicalAssembly.BodyBounds bounds = assembly == null ? null : assembly.bodyBounds();
 		return bounds == null ? 0 : bounds.groundedLegCount();

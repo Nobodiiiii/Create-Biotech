@@ -54,15 +54,21 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.fml.ModList;
 
 /** The brass foot sits on the machine. FACING points from the foot towards the creature. */
-public final class ProstheticJointBlock extends DirectionalBlock implements EntityBlock, IWrenchable, ProperWaterloggedBlock {
-	public static final MapCodec<ProstheticJointBlock> CODEC = simpleCodec(ProstheticJointBlock::new);
+public class ProstheticJointBlock extends DirectionalBlock implements EntityBlock, IWrenchable, ProperWaterloggedBlock {
+	public static final MapCodec<ProstheticJointBlock> CODEC = simpleCodec(ProstheticJointBlock::create);
 	static final IntegerProperty POWER = BlockStateProperties.POWER;
 	private static final VoxelShaper SHAPE = VoxelShaper.forDirectional(Shapes.or(
 		box(1, 0, 1, 15, 3, 15), box(4, 3, 4, 12, 7, 12),
 		box(2, 3, 7, 14, 7, 9), box(7, 3, 2, 9, 7, 14),
 		box(3, 7, 3, 13, 11, 13), box(5, 11, 5, 11, 12, 11)), Direction.UP);
+
+	public static ProstheticJointBlock create(Properties properties) {
+		return ModList.get().isLoaded("sable")
+			? SableProstheticJointBlock.forSable(properties) : new ProstheticJointBlock(properties);
+	}
 
 	public ProstheticJointBlock(Properties properties) {
 		super(properties);
@@ -203,6 +209,12 @@ public final class ProstheticJointBlock extends DirectionalBlock implements Enti
 	public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
 		super.appendHoverText(stack, context, tooltip, flag);
 		var data = stack.getOrDefault(DataComponents.BLOCK_ENTITY_DATA, CustomData.EMPTY);
+		if (data.contains(ProstheticJointBlockEntity.ROLE)) {
+			var role = ProstheticRole.byId(data.copyTag().getString(ProstheticJointBlockEntity.ROLE));
+			if (role.type() != null)
+				tooltip.add(Component.translatable("gui.create_biotech.joint_program.link." + role.id())
+					.withStyle(ChatFormatting.GOLD));
+		}
 		if (data.contains(ProstheticJointBlockEntity.PROGRAM))
 			tooltip.add(Component.translatable("create_biotech.prosthetic_joint.programmed").withStyle(ChatFormatting.AQUA));
 		if (data.contains(JointActuator.TAG)) {

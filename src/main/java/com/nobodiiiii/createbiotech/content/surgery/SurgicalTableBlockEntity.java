@@ -106,11 +106,15 @@ public class SurgicalTableBlockEntity extends SmartBlockEntity {
 			normalizeSavedSubjects();
 		super.initialize();
 		SurgicalTableSupportManager.track(this);
+		for (SurgicalSubject subject : subjects)
+			ProstheticPlacement.track(this, subject);
 	}
 
 	@Override
 	public void onChunkUnloaded() {
 		SurgicalTableSupportManager.untrack(this);
+		for (SurgicalSubject subject : subjects)
+			ProstheticPlacement.untrack(this, subject);
 		super.onChunkUnloaded();
 		invalidateTableLayout();
 	}
@@ -241,6 +245,7 @@ public class SurgicalTableBlockEntity extends SmartBlockEntity {
 		subjects.add(subject);
 		subjectsById.put(subject.id(), subject);
 		subjectsByPersistentId.put(subject.persistentId(), subject);
+		ProstheticPlacement.track(this, subject);
 		SurgicalTableConnections.invalidateConnections(this);
 		SurgicalTableSupportManager.track(this);
 	}
@@ -251,6 +256,7 @@ public class SurgicalTableBlockEntity extends SmartBlockEntity {
 	}
 
 	void removeSubject(SurgicalSubject subject) {
+		ProstheticPlacement.untrack(this, subject);
 		subject.setTable(null);
 		subjects.remove(subject);
 		subjectsById.remove(subject.id(), subject);
@@ -260,8 +266,10 @@ public class SurgicalTableBlockEntity extends SmartBlockEntity {
 	}
 
 	private void clearSubjects() {
-		for (SurgicalSubject subject : subjects)
+		for (SurgicalSubject subject : subjects) {
+			ProstheticPlacement.untrack(this, subject);
 			subject.setTable(null);
+		}
 		subjects.clear();
 		subjectsById.clear();
 		subjectsByPersistentId.clear();
@@ -645,7 +653,13 @@ public class SurgicalTableBlockEntity extends SmartBlockEntity {
 	/** Client-safe preview check used to hide a joint's invalid second target before it is clicked. */
 	public boolean canConnectLimbTargets(int firstSubjectId, int firstCubeId,
 		int secondSubjectId, int secondCubeId) {
-		return SurgicalLimbOperations.canConnectLimbTargets(this, firstSubjectId, firstCubeId, secondSubjectId, secondCubeId);
+		return limbTarget(firstSubjectId, firstCubeId, secondSubjectId, secondCubeId) == LimbTarget.VALID;
+	}
+
+	public enum LimbTarget { VALID, PROSTHETIC, INVALID }
+
+	public LimbTarget limbTarget(int firstSubjectId, int firstCubeId, int secondSubjectId, int secondCubeId) {
+		return SurgicalLimbOperations.limbTarget(this, firstSubjectId, firstCubeId, secondSubjectId, secondCubeId);
 	}
 
 	record DirectConnection(SurgicalGlueJoint.Endpoint child,

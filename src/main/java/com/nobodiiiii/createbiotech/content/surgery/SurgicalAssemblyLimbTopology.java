@@ -48,7 +48,10 @@ final class SurgicalAssemblyLimbTopology {
 	 * A second-level joint remains serialized when unmatched, but is absent from {@code effective}.
 	 */
 	static SurgicalAssembly.LimbTopology buildLimbTopology(SurgicalAssembly operationOwner) {
-		if (operationOwner.limbs.isEmpty())
+		// Keep old direct socket joints in the serialized assembly for wrench refunds only.
+		// They no longer claim anatomy, cut the motion graph or consume an animation slot.
+		var nativeLimbs = operationOwner.limbs.stream().filter(limb -> anatomical(operationOwner, limb)).toList();
+		if (nativeLimbs.isEmpty())
 			return SurgicalAssembly.LimbTopology.EMPTY;
 		// Ordinary model seams and glue do not decide anatomical ownership. Honey combinations are the
 		// sole explicit way to make several cubes one ownership unit.
@@ -76,7 +79,7 @@ final class SurgicalAssemblyLimbTopology {
 		Map<Integer, List<SurgicalAssembly.LimbAttachment>> attachments = new HashMap<>();
 		Map<SurgicalAssembly.Limb, Integer> childComponents = new HashMap<>();
 		Map<SurgicalAssembly.Limb, Integer> parentComponents = new HashMap<>();
-		for (SurgicalAssembly.Limb limb : operationOwner.limbs) {
+		for (SurgicalAssembly.Limb limb : nativeLimbs) {
 			Integer child = componentIds.get(new SurgicalAssembly.CombinationMember(limb.childSource(), limb.childCube()));
 			Integer parent = componentIds.get(new SurgicalAssembly.CombinationMember(limb.parentSource(), limb.parentCube()));
 			if (child == null || parent == null || child.equals(parent))
@@ -113,7 +116,7 @@ final class SurgicalAssemblyLimbTopology {
 		}
 
 		List<SurgicalAssembly.Limb> effective = new ArrayList<>();
-		for (SurgicalAssembly.Limb limb : operationOwner.limbs) {
+		for (SurgicalAssembly.Limb limb : nativeLimbs) {
 			Integer child = childComponents.get(limb);
 			Integer parent = parentComponents.get(limb);
 			if (child == null || parent == null || owners.get(child) != limb)
@@ -136,13 +139,18 @@ final class SurgicalAssemblyLimbTopology {
 			Integer ownershipChild = childComponents.get(limb);
 			List<SurgicalAssembly.CombinationMember> ownershipGroup = components.get(ownershipChild);
 			List<SurgicalAssembly.CombinationMember> group = SurgicalAssemblyLimbTopology.drivenMotionGroup(motionGraph, limb, ownershipGroup,
-				operationOwner.limbs, childComponents, components);
+				nativeLimbs, childComponents, components);
 			for (SurgicalAssembly.CombinationMember member : group) {
 				groups.put(member, group);
 				groupOwners.put(member, limb);
 			}
 		}
 		return new SurgicalAssembly.LimbTopology(List.copyOf(effective), Map.copyOf(groups), Map.copyOf(groupOwners));
+	}
+
+	private static boolean anatomical(SurgicalAssembly body, SurgicalAssembly.Limb limb) {
+		return !body.sources.get(limb.childSource()).profile().isProsthetic()
+			&& !body.sources.get(limb.parentSource()).profile().isProsthetic();
 	}
 
 	/**
@@ -153,9 +161,11 @@ final class SurgicalAssemblyLimbTopology {
 	static @Nullable
 	SurgicalConnectionGraph<Integer> buildMotionGraph(SurgicalAssembly operationOwner) {
 		Set<SurgicalAssembly.ConnectionKey> hingeEdges = new HashSet<>();
-		for (SurgicalAssembly.Limb limb : operationOwner.limbs)
+		for (SurgicalAssembly.Limb limb : operationOwner.limbs) {
+			if (!anatomical(operationOwner, limb)) continue;
 			hingeEdges.add(SurgicalAssembly.ConnectionKey.of(limb.childSource(), limb.childCube(),
 				limb.parentSource(), limb.parentCube()));
+		}
 
 		List<SurgicalConnectionGraph.Body<Integer>> bodies = new ArrayList<>(operationOwner.sources.size());
 		for (int sourceId = 0; sourceId < operationOwner.sources.size(); sourceId++) {

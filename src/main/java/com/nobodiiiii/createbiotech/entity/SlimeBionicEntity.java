@@ -43,7 +43,6 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCombatCalibration;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalGait;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalHealthCalibration;
-import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
 import com.nobodiiiii.createbiotech.entity.ai.BionicDisposition;
 import com.nobodiiiii.createbiotech.entity.ai.BionicIntelligence;
 import com.nobodiiiii.createbiotech.entity.ai.BionicMind;
@@ -349,6 +348,10 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		return id != null && prostheticMounts.get(id) != null;
 	}
 
+	public Map<UUID, ProstheticMounts.Mount> prostheticSnapshot() {
+		return prostheticMounts == null ? Map.of() : prostheticMounts.snapshot();
+	}
+
 	public Set<UUID> connectedProstheticDonors() {
 		return prostheticMounts.donors();
 	}
@@ -359,7 +362,7 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	}
 
 	@Nullable
-	ProstheticMounts.Mount mountedSocket(UUID donor) {
+	public ProstheticMounts.Mount mountedSocket(UUID donor) {
 		return prostheticMounts.donor(donor);
 	}
 
@@ -367,6 +370,7 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		if (level().isClientSide) return;
 		prostheticMounts.replace(mounts);
 		entityData.set(PROSTHETIC_SPACES, prostheticMounts.trackingData());
+		BionicLocomotionPolicy.refreshMovementSpeed(this);
 		if (mounts.isEmpty()) {
 			entityData.set(PROSTHETIC_SUPPORT, false);
 			setBoundingBox(makeBoundingBox());
@@ -423,6 +427,7 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	public boolean isBionicWing(SurgicalAssembly.ArmAttackGeometry arm) {
 		var assembly = getAssembly();
 		if (assembly == null || arm.sourceId() < 0) return false;
+		if (hasPhysicalSkeleton() && physicalArm(arm.sourceId()) == arm) return false;
 		var chain = assembly.rotatingGroup(arm.sourceId(), arm.cubeId());
 		return chain.stream().anyMatch(getBionicTraits().wingMembers()::contains);
 	}
@@ -540,11 +545,18 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	}
 
 	public double baseGroundSpeed() {
+		if (hasPhysicalSkeleton() && !mountedLegs().hips().isEmpty()) return mountedLegs().speed(this);
 		int wildSize = wildSlimeSize();
 		if (wildSize > 0) return 0.2f + 0.1f * wildSize;
 		SurgicalAssembly assembly = getAssembly();
-		return assembly == null ? SurgicalGait.movementSpeed(null, level())
-			: SurgicalGait.movementSpeed(assembly.bodyBounds(), assembly.equivalentSlimeSize(), level());
+		if (assembly == null) return SurgicalGait.movementSpeed(null, level());
+		var bounds = assembly.bodyBounds();
+		if (assembly.hasLegacySocketLegs() && bounds != null) {
+			int feet = mountedLegs().organicFeet();
+			return SurgicalGait.movementSpeed(bounds.legLength(), feet, Math.min(feet, bounds.groundedKneeCount()),
+				bounds.legVolumeRatio(), assembly.equivalentSlimeSize(), level());
+		}
+		return SurgicalGait.movementSpeed(bounds, assembly.equivalentSlimeSize(), level());
 	}
 
 	public double baseMeleeDamage() {
@@ -763,17 +775,21 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	private float strideIntent;
 
 	BionicLocomotionPolicy.MountedLegs mountedLegs() {
-		Set<UUID> donors = connectedProstheticDonors();
-		if (donors.isEmpty()) return mountedLegs = BionicLocomotionPolicy.MountedLegs.NONE;
 		SurgicalAssembly body = getAssembly();
-		if (body == null) return mountedLegs = BionicLocomotionPolicy.MountedLegs.NONE;
-		if (mountedLegs.assembly() != body || !mountedLegs.donors().equals(donors))
-			mountedLegs = BionicLocomotionPolicy.MountedLegs.resolve(body, donors);
+		if (body == null || !hasPhysicalSkeleton() && !body.hasLegacySocketLegs())
+			return mountedLegs = BionicLocomotionPolicy.MountedLegs.NONE;
+		var snapshot = prostheticSnapshot();
+		if (mountedLegs.assembly() != body || mountedLegs.snapshot() != snapshot)
+			mountedLegs = BionicLocomotionPolicy.MountedLegs.resolve(body, snapshot);
 		return mountedLegs;
 	}
 
 	public Set<SurgicalAssembly.CombinationMember> prostheticHips() {
 		return mountedLegs().hips();
+	}
+
+	public Set<SurgicalAssembly.CombinationMember> extendedNativeHips() {
+		return mountedLegs().nativeHips();
 	}
 
 	public boolean usesProstheticStride() {
@@ -1714,26 +1730,62 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			BionicMeleeController.applyCombatFacing(this);
 	}
 
+	@Nullable private BionicAttackArms attackArms;
+
+	BionicAttackArms attackArms() {
+		var assembly = getAssembly();
+		var plan = skeletonPlan();
+		if (plan == null && SkeletonPose.current(this) != null)
+			plan = skeletonHistory.layout().plan();
+		if (attackArms == null || !attackArms.current(this, assembly, plan))
+			attackArms = new BionicAttackArms(this, assembly, plan, attackArms);
+		return attackArms;
+	}
+
+	/** A source keeps its own attack channel even when another machine disappears. */
+	public static int physicalArmSlot(int source) {
+		return BionicAttackArms.NATIVE_SLOTS + source;
+	}
+
+	@Nullable
+	public SurgicalAssembly.ArmAttackGeometry physicalArm(int source) {
+		var channel = attackArms().physical(source);
+		return channel == null ? null : channel.arm();
+	}
+
+	public boolean physicalArmLeft(int source) {
+		var channel = attackArms().physical(source);
+		return channel != null && channel.left();
+	}
+
+	@Nullable
+	public SurgicalAssembly.ArmAttackGeometry attackArm(boolean left, int slot) {
+		return attackArms().exact(left, slot);
+	}
+
+	@Nullable
+	public SurgicalAssembly.ArmAttackGeometry selectedAttackArm() {
+		return attackArm(attackActionLeft, attackActionArmSlot);
+	}
+
 	/** Selects the best ready arm and snapshots gameplay and presentation state for one attack. */
 	@Nullable
 	AttackStart beginAttack(LivingEntity target, long[] rightRecovery, long[] leftRecovery,
 		@Nullable ArmUse lastArm) {
-		SurgicalAssembly assembly = getAssembly();
-		SurgicalAssembly.AttackGeometry geometry = assembly == null ? null : assembly.attackGeometry();
-		if (geometry == null || BionicMeleeController.usesContactAttack(this))
+		if (BionicMeleeController.usesContactAttack(this))
 			return null;
 		if (DevourAttackGoal.size(this) > 0 && devour.replaceContact(target, devourAttackDamage())) return null;
-		ArmSelection selection = BionicMeleeController.selectArm(this, target, geometry, rightRecovery, leftRecovery, lastArm);
+		ArmSelection selection = BionicMeleeController.selectArm(this, target, attackArms().channels, rightRecovery, leftRecovery, lastArm);
 		if (selection == null)
 			return null;
 
 		ArmCandidate selected = selection.arm();
-		SurgicalCombatCalibration.ArmCombatStats stats = SurgicalCombatCalibration.stats(selected.arm(), level());
+		var stats = BionicMeleeController.combatStats(this, selected.arm(), selected.slot());
 		int recovery = SurgicalCombatCalibration.armRecovery(stats, level());
 		int interval = SurgicalCombatCalibration.attackInterval(stats, selection.cadenceArms(), level());
 		int actionDuration = BionicMeleeController.startAttackAction(this, selected, interval);
 		return new AttackStart(actionDuration,
-			SlimeBionicCombat.contactStartTick(interval, selected.arm().hasElbow(), selected.weapon()),
+			getAttackActionContactStartTick(),
 			interval, recovery, getBionicTraits().armDamageMultiplier(selected.arm(), stats.damageMultiplier()),
 			selected.arm(), selected.aim(), selected.left(), selected.slot());
 	}
@@ -1743,7 +1795,9 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	}
 
 	boolean attackContact(SurgicalAssembly.ArmAttackGeometry arm, AABB target, float yaw, Vec3 aim) {
-		boolean nativeHit = SlimeBionicCombat.intersects(target, BionicMeleeController.attackBase(this, arm, yaw), yaw, aim, arm);
+		if (arm != selectedAttackArm()) return false;
+		boolean nativeHit = attackActionArmSlot < BionicAttackArms.NATIVE_SLOTS
+			&& SlimeBionicCombat.intersects(target, BionicMeleeController.attackBase(this, arm, yaw), yaw, aim, arm);
 		return prosthetics == null ? nativeHit : prosthetics.contact(arm, target, nativeHit);
 	}
 
@@ -1918,9 +1972,9 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	@Override
 	protected float getKnockback(Entity target, net.minecraft.world.damagesource.DamageSource source) {
 		SurgicalAssembly assembly = getAssembly();
-		SurgicalAssembly.AttackGeometry geometry = assembly == null ? null : assembly.attackGeometry();
-		SurgicalAssembly.ArmAttackGeometry arm = geometry == null ? null : geometry.arm(attackActionLeft, attackActionArmSlot);
-		double inherited = arm == null || arm.sourceId() < 0 ? 0 : getBionicTraits().armValue(
+		var arm = selectedAttackArm();
+		double inherited = assembly == null || arm == null || arm.sourceId() < 0
+			|| attackActionArmSlot >= BionicAttackArms.NATIVE_SLOTS ? 0 : getBionicTraits().armValue(
 			BionicTrait.ATTACK_KNOCKBACK, assembly.rotatingGroup(arm.sourceId(), arm.cubeId()));
 		return super.getKnockback(target, source) + (float) inherited;
 	}
@@ -1931,10 +1985,8 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	}
 
 	boolean doSelectedAttack(Entity target) {
-		var selectedAssembly = getAssembly();
-		var selectedGeometry = selectedAssembly == null ? null : selectedAssembly.attackGeometry();
-		var selectedArm = selectedGeometry == null ? null : selectedGeometry.arm(attackActionLeft, attackActionArmSlot);
-		if (selectedArm != null && isBionicWing(selectedArm)) return false;
+		var arm = selectedAttackArm();
+		if (arm == null || isBionicWing(arm)) return false;
 		boolean hit;
 		if (target instanceof LivingEntity victim && level() instanceof ServerLevel level
 			&& DevourAttackGoal.isPrey(this, victim, DevourAttackGoal.size(this)) && DevourGrowth.canDevour(this)) {
@@ -1946,10 +1998,7 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		if (!hit || level().isClientSide || !(target instanceof LivingEntity victim))
 			return hit;
 		SurgicalAssembly assembly = getAssembly();
-		SurgicalAssembly.AttackGeometry geometry = assembly == null ? null : assembly.attackGeometry();
-		SurgicalAssembly.ArmAttackGeometry arm = geometry == null ? null
-			: geometry.arm(attackActionLeft, attackActionArmSlot);
-		if (arm == null || arm.sourceId() < 0)
+		if (assembly == null || arm.sourceId() < 0 || attackActionArmSlot >= BionicAttackArms.NATIVE_SLOTS)
 			return hit;
 		List<SurgicalAssembly.CombinationMember> attackingGroup =
 			assembly.rotatingGroup(arm.sourceId(), arm.cubeId());
@@ -2114,7 +2163,7 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		boolean weapon, boolean hasElbow, int interval, int remainingTicks,
 		float aimYaw, float aimPitch, float bodyYaw) {
 		if (!level().isClientSide || !Float.isFinite(aimYaw) || !Float.isFinite(aimPitch)
-			|| !Float.isFinite(bodyYaw))
+			|| !Float.isFinite(bodyYaw) || slot < 0 || slot >= BionicAttackArms.MAX_SLOTS)
 			return;
 		if (!restart) {
 			if (sequence != attackActionSequence)
@@ -2130,7 +2179,7 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		attackActionSequence = sequence;
 		attackActionInterval = Mth.clamp(interval, 1, 1200);
 		attackActionLeft = left;
-		attackActionArmSlot = Mth.clamp(slot, 0, SurgicalLimbType.SHOULDER.maxPerBody() - 1);
+		attackActionArmSlot = slot;
 		attackActionWeapon = weapon;
 		attackActionHasElbow = hasElbow;
 		attackActionDuration = SlimeBionicCombat.duration(attackActionInterval);

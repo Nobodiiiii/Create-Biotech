@@ -21,15 +21,16 @@ import net.minecraft.server.level.ServerPlayer;
 
 /** A null canvas requests only a live instrument reading. Empty programs are valid edits. */
 public record JointProgramSavePacket(ResourceLocation dimension, BlockPos pos, @Nullable UUID spaceId,
-	UUID jointId, long revision, long catalogRevision, @Nullable ComputerProgram updated) {
+	UUID jointId, long revision, long catalogRevision, ProstheticRole role, @Nullable ComputerProgram updated) {
 
 	public JointProgramSavePacket(JointProgramOpenPacket opened, @Nullable ComputerProgram updated) {
-		this(opened.dimension(), opened.pos(), opened.spaceId(), opened.jointId(), opened.revision(), opened.catalogRevision(), updated);
+		this(opened.dimension(), opened.pos(), opened.spaceId(), opened.jointId(), opened.revision(), opened.catalogRevision(),
+			opened.role(), updated);
 	}
 
 	public JointProgramSavePacket(RegistryFriendlyByteBuf buffer) {
 		this(buffer.readResourceLocation(), buffer.readBlockPos(), buffer.readNullable(b -> b.readUUID()),
-			buffer.readUUID(), buffer.readLong(), buffer.readLong(),
+			buffer.readUUID(), buffer.readLong(), buffer.readLong(), buffer.readEnum(ProstheticRole.class),
 			buffer.readBoolean() ? ComputerProgramWire.read(buffer, JointPrograms.catalog(ComputerCatalog.server()), JointPrograms.MAX_NODES) : null);
 	}
 
@@ -51,6 +52,7 @@ public record JointProgramSavePacket(ResourceLocation dimension, BlockPos pos, @
 		buffer.writeUUID(jointId);
 		buffer.writeLong(revision);
 		buffer.writeLong(catalogRevision);
+		buffer.writeEnum(role);
 		buffer.writeBoolean(updated != null);
 		if (updated != null) ComputerProgramWire.write(buffer, updated);
 	}
@@ -61,7 +63,8 @@ public record JointProgramSavePacket(ResourceLocation dimension, BlockPos pos, @
 			|| !jointId.equals(joint.jointId()) || !joint.canEdit(player)) {
 			CBPackets.sendToPlayer(new JointProgramOpenPacket(dimension, pos, spaceId, jointId,
 				updated == null ? Result.OUT_OF_RANGE : Result.UNAVAILABLE, ComputerProgram.EMPTY,
-				0, 0, JointProgramOpenPacket.LinkState.SUSPENDED, 0, 0, JointProgramOpenPacket.Status.EMPTY), player);
+				0, 0, JointProgramOpenPacket.LinkState.SUSPENDED, ProstheticRole.ATTACH, 0,
+				0, 0, JointProgramOpenPacket.Status.EMPTY), player);
 			return;
 		}
 		if (updated == null) {
@@ -69,15 +72,19 @@ public record JointProgramSavePacket(ResourceLocation dimension, BlockPos pos, @
 			return;
 		}
 		ComputerCatalog catalog = ComputerCatalog.server();
+		// Resolving the parent may import a legacy binding and advance the revision.
+		int choices = joint.allowedRoles();
 		Result result;
 		if (catalogRevision != catalog.revision()) {
 			result = Result.CATALOG_CHANGED;
 		} else if (revision != joint.revision()) {
 			result = Result.CONFLICT;
+		} else if (role != joint.role() && (choices & role.bit()) == 0) {
+			result = Result.ROLE_RESTRICTED;
 		} else {
 			ComputerProgram submitted = updated.rebind(JointPrograms.catalog(catalog));
-			result = fits(submitted) && joint.setProgram(submitted) ? Result.SAVED : Result.INVALID;
+			result = fits(submitted) && joint.setProgram(submitted, role) ? Result.SAVED : Result.INVALID;
 		}
-		JointProgramOpenPacket.send(player, joint, result);
+		JointProgramOpenPacket.send(player, joint, result, choices);
 	}
 }

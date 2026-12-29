@@ -345,7 +345,7 @@ public final class SlimeBionicAnimations {
 		boolean attackArmHasElbow, AttackStyle attackStyle) {
 		public Context {
 			attackArm = attackArm == null ? Arm.NONE : attackArm;
-			attackArmSlot = Mth.clamp(attackArmSlot, 0, 7);
+			attackArmSlot = Math.max(0, attackArmSlot);
 			attackStyle = attackStyle == null ? AttackStyle.EMPTY_HAND : attackStyle;
 		}
 
