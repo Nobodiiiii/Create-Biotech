@@ -17,6 +17,7 @@ import dev.ryanhcode.sable.api.physics.PhysicsPipelineBody;
 import dev.ryanhcode.sable.api.physics.constraint.ConstraintJointAxis;
 import dev.ryanhcode.sable.api.physics.constraint.GenericConstraintConfiguration;
 import dev.ryanhcode.sable.api.physics.constraint.GenericConstraintHandle;
+import dev.ryanhcode.sable.api.physics.mass.MassData;
 import dev.ryanhcode.sable.api.physics.object.box.BoxPhysicsObject;
 import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
@@ -34,6 +35,7 @@ final class SkeletonJoint {
 	final @Nullable SurgicalLimbType type;
 	final boolean hinge;
 	private final boolean leg;
+	final boolean foot;
 	private static final double LATCH_DISTANCE = 0.012;
 	private final GenericConstraintConfiguration seatedFrame;
 	GenericConstraintHandle handle;
@@ -42,7 +44,8 @@ final class SkeletonJoint {
 	final Vec3 pivot, center;
 	final SurgicalCubeRotation inverseRest, hingeFrame;
 	final ProstheticSweep sweep;
-	final double capacity;
+	private final double capacity;
+	private double torqueLimit;
 	private final Vector3d scratch = new Vector3d(), angles = new Vector3d(), rates = new Vector3d();
 	private final Vector3d localAngles = new Vector3d(), demand = new Vector3d();
 	private final Quaterniond q = new Quaterniond();
@@ -53,7 +56,8 @@ final class SkeletonJoint {
 	private int lastContact;
 	boolean attached;
 	double stance;
-	double pressure, slip, force, load;
+	double pressure, platformX, platformZ;
+	private double slip, load;
 	Vec3 support;
 	SurgicalCubeRotation target = SurgicalCubeRotation.IDENTITY;
 	JointProgram.Output output = JointProgram.NATIVE;
@@ -73,6 +77,11 @@ final class SkeletonJoint {
 		hingeFrame = !hinge ? SurgicalCubeRotation.IDENTITY : socket == null ? segment.hingeFrame() : link.hingeFrame();
 		inverseRest = link == null ? SurgicalCubeRotation.IDENTITY : BionicRiding.inverse(link.rest());
 		var carrier = link == null ? null : link.parent();
+		// Passive extensions below a hip or knee can be the only touching sole.
+		var owner = carrier;
+		while (owner != null && owner.role() == ProstheticRole.ATTACH) owner = owner.parent();
+		var carriedBy = owner == null ? parentBody.type() : owner.role().type();
+		foot = leg || type == null && (carriedBy == SurgicalLimbType.HIP || carriedBy == SurgicalLimbType.KNEE);
 		parentRest = carrier == null ? new Quaterniond() : quaternion(carrier.rest());
 		pivot = socket == null ? segment.pivot() : socket.contact();
 		center = carrier == null ? parentBody.bounds().getCenter() : pivot.subtract(carrier.direction());
@@ -87,6 +96,7 @@ final class SkeletonJoint {
 		}
 		capacity = (type == SurgicalLimbType.NECK ? 36 : hinge ? 110 : 165)
 			* Math.clamp(Math.sqrt(carrier == null ? parentBody.mass() : parent.getMassTracker().getMass()), 0.6, 4);
+		torqueLimit = capacity;
 		// Convert the common flexion axis into each plot's own installed frame.
 		// Tissue already lives in rest coordinates, so its parentRest is identity.
 		seatedFrame = new GenericConstraintConfiguration(vector(anchor), localPivot,
@@ -192,12 +202,26 @@ final class SkeletonJoint {
 		return false;
 	}
 
+	/** Average moment about the pad from the parallel-axis theorem. Reserve enough
+	 * torque to support the shaft and accelerate it. The host sets a finite ceiling,
+	 * so adding mass cannot turn an obstructed limb into an unlimited motor. */
+	private double automaticTorque(MassData mass) {
+		var centerOfMass = mass.getCenterOfMass();
+		if (centerOfMass == null) return capacity;
+		var inertia = mass.getInertiaTensor();
+		double radius = localPivot.distance(centerOfMass);
+		double moment = (inertia.m00() + inertia.m11() + inertia.m22()
+			+ 2 * mass.getMass() * radius * radius) / 3;
+		double required = 11 * mass.getMass() * radius + (leg ? 120 : 75) * moment;
+		return Double.isFinite(required) ? Math.clamp(required, capacity * 0.5, capacity * 2) : capacity;
+	}
+
 	boolean drive(double dt) {
 		boolean latched = !attached && approach();
 		if (latched) attached = true;
 		sampleAngles();
-		// A glued machine with an empty program has a rigid mount, even on an
-		// articulated organic arm. A new script can release its rotation in place.
+		// A passive mount stays rigid even when a program only reads sensors
+		// or sends redstone. An actual motion command releases its rotation.
 		if (rigidMount && !weldRequested) {
 			var replacement = pipeline.addConstraint(parent, child, seatedFrame);
 			if (replacement == null) return latched;
@@ -214,17 +238,19 @@ final class SkeletonJoint {
 		}
 		if (rigidMount) return latched;
 		var mode = output.mode();
-		double strength = mode == JointProgram.Mode.RELAX ? 0 : output.power();
-		// Broad voxel soles need enough stiffness to roll off the planted edge.
-		double spring = mode == JointProgram.Mode.LOCK ? 2400 : leg ? 1800 : 680;
-		double k = spring * output.stiffness() * strength;
-		double damping = 1.85 * Math.sqrt(k) * output.damping();
-		double torque = capacity * output.torque() * strength;
+		// Re-read live mass properties after a load change or a split. Native tissue
+		// keeps its original response. Lock and foot support need faster settling.
 		double supportGain = 1 + 0.32 * stance;
-		if (mode == JointProgram.Mode.VELOCITY) {
-			driveRate(dt, torque);
+		torqueLimit = (link == null ? capacity : automaticTorque(child.getMassTracker())) * supportGain;
+		if (mode == JointProgram.Mode.VELOCITY || mode == JointProgram.Mode.RELAX) {
+			for (int i = 0; i < (hinge ? 1 : 3); i++)
+				handle.setMotor(ConstraintJointAxis.ANGULAR[i], 0, 0, 0, true, 0);
+			effort = 0;
+			if (mode == JointProgram.Mode.VELOCITY) driveRate(dt);
 			return latched;
 		}
+		double k = (mode == JointProgram.Mode.LOCK ? 2400 : leg ? 1800 : 680) * supportGain;
+		double damping = 1.85 * Math.sqrt(k);
 		q.set(target.x(), target.y(), target.z(), target.w());
 		if (hinge) {
 			var frame = quaternion(hingeFrame);
@@ -234,19 +260,16 @@ final class SkeletonJoint {
 		for (int i = 0; i < (hinge ? 1 : 3); i++) {
 			double angle = Math.clamp(wrap(demand.get(i)), min[i], max[i]);
 			double error = Math.abs(wrap(angle - localAngles.get(i)));
-			effort = Math.max(effort, error * strength * output.stiffness());
-			handle.setMotor(ConstraintJointAxis.ANGULAR[i], angle, k * supportGain,
-				damping * Math.sqrt(supportGain), true, torque * supportGain);
+			effort = Math.max(effort, error);
+			handle.setMotor(ConstraintJointAxis.ANGULAR[i], angle, k, damping, true, torqueLimit);
 		}
-		if (effort > 0.01 && torque > 0) pipeline.wakeUp(parent);
+		if (effort > 0.01) pipeline.wakeUp(parent);
 		return latched;
 	}
 
 	/** Position motors cannot represent continuous rotation about Y across Euler poles.
 	 * Regulate relative spin directly, with equal and opposite angular impulses. */
-	private void driveRate(double dt, double torque) {
-		for (int i = 0; i < (hinge ? 1 : 3); i++)
-			handle.setMotor(ConstraintJointAxis.ANGULAR[i], 0, 0, 0, true, 0);
+	private void driveRate(double dt) {
 		demand.set(output.pitchRate(), output.yawRate(), output.rollRate()).mul(Math.PI / 180).sub(rates);
 		parentRest.transformInverse(demand);
 		if (hinge) {
@@ -255,8 +278,7 @@ final class SkeletonJoint {
 			seatedFrame.orientation1().transform(demand);
 		}
 		double error = demand.length();
-		effort = 0;
-		if (error < 1e-5 || torque <= 0) return;
+		if (error < 1e-5) return;
 		demand.div(error);
 		double inverseInertia;
 		if (parent instanceof BoxPhysicsObject box) {
@@ -269,10 +291,10 @@ final class SkeletonJoint {
 		pose().orientation().transformInverse(scratch);
 		inverseInertia += scratch.dot(child.getMassTracker().getInverseInertiaTensor().transform(scratch, localAngles));
 		if (!(inverseInertia > 0) || !Double.isFinite(inverseInertia)) return;
-		double response = 1 - Math.exp(-42 * output.power() * output.damping() * dt);
+		double response = 1 - Math.exp(-42 * dt);
 		double requested = error * response / inverseInertia;
-		double impulse = Math.min(torque * dt, requested);
-		effort = Math.min(3, requested / (capacity * dt));
+		double impulse = Math.min(torqueLimit * dt, requested);
+		effort = Math.min(3, requested / (torqueLimit * dt));
 		pipeline.applyLinearAndAngularImpulse(child, zero, scratch.mul(impulse), true);
 		pipeline.applyLinearAndAngularImpulse(parent, zero, demand.mul(-impulse), true);
 	}
@@ -282,12 +304,12 @@ final class SkeletonJoint {
 	void measure(double dt) {
 		sampleAngles();
 		handle.getJointImpulses(scratch, demand);
-		force = scratch.length() / dt;
+		double force = scratch.length() / dt;
 		double bending = demand.length() / dt;
 		double lever = Math.max(0.12, pivot.distanceTo(center));
 		// A motor can stall with little speed. Use measured constraint effort plus
 		// tracking error as a saturation indicator. Linear impulse includes carried weight.
-		load = !attached ? 0 : Math.max(Math.max(force * lever, bending) / capacity, effort * 0.75);
+		load = !attached ? 0 : Math.max(Math.max(force * lever, bending) / torqueLimit, effort * 0.75);
 	}
 
 	void contact(@Nullable ServerSubLevel other, double[] records, int index, double magnitude, int tick) {
@@ -304,10 +326,13 @@ final class SkeletonJoint {
 		pose.orientation().transform(scratch);
 		support = vec(scratch.add(pose.position(), demand));
 		pipeline.getAngularVelocity(child, demand).cross(scratch).add(pipeline.getLinearVelocity(child, scratch));
+		platformX = platformZ = 0;
 		if (other != null && SableSkeleton.usable(other)) {
 			var lever = vector(support).sub(other.logicalPose().position());
-			demand.sub(pipeline.getAngularVelocity(other, scratch).cross(lever));
-			demand.sub(pipeline.getLinearVelocity(other, scratch));
+			pipeline.getAngularVelocity(other, scratch).cross(lever).add(pipeline.getLinearVelocity(other, lever));
+			platformX = scratch.x;
+			platformZ = scratch.z;
+			demand.sub(scratch);
 		}
 		slip = demand.fma(-demand.dot(localAngles), localAngles).length();
 	}
@@ -322,7 +347,6 @@ final class SkeletonJoint {
 	JointTelemetry read(SkeletonBalance balance) {
 		final double deg = 180 / Math.PI;
 		return new JointTelemetry(angles.x * deg, angles.y * deg, angles.z * deg,
-			rates.x * deg, rates.y * deg, rates.z * deg, load, force, support != null, pressure, slip,
-			balance.pitch, balance.roll, balance.speed, balance.centerX, balance.centerZ, balance.fallen);
+			load, support != null, slip, balance.pitch, balance.roll, balance.fallen);
 	}
 }

@@ -2,7 +2,7 @@
   "parent": "minecraft:block/block",
   "ambientocclusion": false,
   "textures": {
-    "particle": "create:block/zinc_block",
+    "particle": "create_biotech:block/slime_culture_chamber/atlas",
     "atlas": "create_biotech:block/slime_culture_chamber/atlas"
   },
   "render_type": "minecraft:cutout",
@@ -136,20 +136,22 @@
         "up": {
           "texture": "#atlas",
           "uv": [
-            0.25,
+            2.5,
             8.25,
-            0.5,
-            9.25
-          ]
+            2.0,
+            7.75
+          ],
+          "rotation": 90
         },
         "down": {
           "texture": "#atlas",
           "uv": [
-            3.875,
-            11.25,
+            4.625,
+            8.25,
             4.125,
-            12.25
-          ]
+            7.75
+          ],
+          "rotation": 90
         }
       }
     },
@@ -168,19 +170,19 @@
         "south": {
           "texture": "#atlas",
           "uv": [
-            11.4375,
+            11.25,
             0.25,
-            11.625,
+            11.0625,
             1.625
           ]
         },
         "north": {
           "texture": "#atlas",
           "uv": [
-            9.1875,
-            2.5,
-            9.375,
-            3.875
+            11.375,
+            0.25,
+            11.1875,
+            1.625
           ]
         },
         "east": {
@@ -204,10 +206,10 @@
         "down": {
           "texture": "#atlas",
           "uv": [
-            9.375,
-            5.125,
-            9.1875,
-            4.5
+            4.3125,
+            1.125,
+            4.125,
+            0.5
           ]
         }
       },
@@ -245,9 +247,9 @@
         "west": {
           "texture": "#atlas",
           "uv": [
-            7.875,
-            0.25,
             8.0625,
+            0.25,
+            7.875,
             0.75
           ]
         },
@@ -263,9 +265,9 @@
         "east": {
           "texture": "#atlas",
           "uv": [
-            8.0625,
-            0.25,
             7.875,
+            0.25,
+            8.0625,
             0.75
           ]
         }
@@ -295,9 +297,9 @@
         "south": {
           "texture": "#atlas",
           "uv": [
-            11.625,
+            11.0625,
             0.25,
-            11.4375,
+            11.25,
             1.625
           ]
         },
@@ -313,10 +315,10 @@
         "north": {
           "texture": "#atlas",
           "uv": [
-            9.375,
-            2.5,
-            9.1875,
-            3.875
+            11.1875,
+            0.25,
+            11.375,
+            1.625
           ]
         },
         "up": {
@@ -331,10 +333,10 @@
         "down": {
           "texture": "#atlas",
           "uv": [
-            9.1875,
-            5.125,
-            9.375,
-            4.5
+            4.125,
+            1.125,
+            4.3125,
+            0.5
           ]
         }
       },

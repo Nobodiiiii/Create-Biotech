@@ -12,8 +12,11 @@ import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.level.pathfinder.PathFinder;
 import net.minecraft.world.level.pathfinder.PathType;
+import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -54,14 +57,36 @@ public class SlimeBionicGroundNavigation extends GroundPathNavigation {
 		return super.moveTo(path, speed);
 	}
 
-	private boolean standingOnProsthesis() {
-		return mob instanceof SlimeBionicEntity bionic && bionic.hasProstheticSupport()
-			&& !bionic.prostheticHips().isEmpty();
+	/** Physical feet can support the torso several blocks above a level path.
+	 * Keep the entity and its collision box at their measured height. */
+	private double supportY() {
+		return mob instanceof SlimeBionicEntity bionic && bionic.hasPhysicalSkeleton() && !mob.isInLiquid() && !mob.isPassenger()
+			? bionic.prostheticGroundY() : Double.NaN;
+	}
+
+	/** Match the rounding of grounded nodes even when the sole dips slightly below a block face. */
+	private double pathY(double fallback) {
+		double ground = supportY();
+		return Double.isFinite(ground) ? Mth.floor(ground + 0.5) : fallback;
 	}
 
 	@Override
 	protected boolean canUpdatePath() {
-		return super.canUpdatePath() || standingOnProsthesis();
+		return super.canUpdatePath() || Double.isFinite(supportY());
+	}
+
+	@Override
+	protected Vec3 getTempMobPos() {
+		double y = pathY(Double.NaN);
+		return Double.isFinite(y) ? new Vec3(mob.getX(), y, mob.getZ()) : super.getTempMobPos();
+	}
+
+	@Override
+	protected double getGroundY(Vec3 waypoint) {
+		// MoveControl compares this target to the torso when deciding whether to jump.
+		double ground = supportY();
+		double target = super.getGroundY(waypoint);
+		return Double.isFinite(ground) ? target + (mob.getY() - ground) : target;
 	}
 
 	@Override
@@ -79,11 +104,25 @@ public class SlimeBionicGroundNavigation extends GroundPathNavigation {
 	}
 
 	@Override
-	protected net.minecraft.world.level.pathfinder.PathFinder createPathFinder(int visitedNodes) {
-		nodeEvaluator = new net.minecraft.world.level.pathfinder.WalkNodeEvaluator() {
-			@Override public int getNeighbors(net.minecraft.world.level.pathfinder.Node[] neighbors,
-				net.minecraft.world.level.pathfinder.Node node) {
-				if (!(mob instanceof com.nobodiiiii.createbiotech.entity.SlimeBionicEntity bionic))
+	protected PathFinder createPathFinder(int visitedNodes) {
+		nodeEvaluator = new WalkNodeEvaluator() {
+			// Keep the ordinary center and corner checks, but sample each candidate at
+			// the loaded sole. Otherwise the first flat step looks like a long fall.
+			private BlockPos startAtFeet(BlockPos pos) {
+				int y = (int) pathY(pos.getY());
+				return y == pos.getY() ? pos : pos.atY(y);
+			}
+
+			@Override protected boolean canStartAt(BlockPos pos) {
+				return super.canStartAt(startAtFeet(pos));
+			}
+
+			@Override protected Node getStartNode(BlockPos pos) {
+				return super.getStartNode(startAtFeet(pos));
+			}
+
+			@Override public int getNeighbors(Node[] neighbors, Node node) {
+				if (!(mob instanceof SlimeBionicEntity bionic))
 					return super.getNeighbors(neighbors, node);
 				bionic.setEvaluatingJumpPath(true);
 				try { return super.getNeighbors(neighbors, node); }
@@ -91,7 +130,7 @@ public class SlimeBionicGroundNavigation extends GroundPathNavigation {
 			}
 		};
 		nodeEvaluator.setCanPassDoors(true);
-		return new net.minecraft.world.level.pathfinder.PathFinder(nodeEvaluator, visitedNodes);
+		return new PathFinder(nodeEvaluator, visitedNodes);
 	}
 
 	@Override
@@ -166,7 +205,7 @@ public class SlimeBionicGroundNavigation extends GroundPathNavigation {
 		Vec3 next = currentPath.getNextEntityPos(mob);
 		return Math.abs(mob.getX() - next.x) < horizontalDistance
 			&& Math.abs(mob.getZ() - next.z) < horizontalDistance
-			&& (Math.abs(mob.getY() - next.y) < 1.0d || mob.getY() > next.y && standingOnProsthesis());
+			&& Math.abs(pathY(mob.getY()) - next.y) < 1.0d;
 	}
 
 	private boolean atElevationChange(Path currentPath) {
@@ -191,12 +230,13 @@ public class SlimeBionicGroundNavigation extends GroundPathNavigation {
 			return true;
 
 		AABB baseBox = mob.getBoundingBox();
+		double sampleY = pathY(mob.getY());
 		int steps = Math.max(1, Mth.ceil(distance / COLLISION_STEP));
 		for (int step = 1; step <= steps; step++) {
 			double t = (double) step / steps;
 			double x = from.x + dx * t;
 			double z = from.z + dz * t;
-			if (!hasValidSamplePathType(x, z))
+			if (!hasValidSamplePathType(x, sampleY, z))
 				return false;
 
 			AABB movedBox = baseBox.move(x - mob.getX(), 0.0d, z - mob.getZ()).deflate(COLLISION_EPSILON);
@@ -206,9 +246,9 @@ public class SlimeBionicGroundNavigation extends GroundPathNavigation {
 		return true;
 	}
 
-	private boolean hasValidSamplePathType(double x, double z) {
+	private boolean hasValidSamplePathType(double x, double y, double z) {
 		if (nodeEvaluator == null)
 			return true;
-		return hasValidPathType(nodeEvaluator.getPathType(mob, BlockPos.containing(x, mob.getY(), z)));
+		return hasValidPathType(nodeEvaluator.getPathType(mob, BlockPos.containing(x, y, z)));
 	}
 }

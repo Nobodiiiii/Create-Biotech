@@ -7,8 +7,9 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 
 /** Local +Z faces the greenprint, +X runs along the front. The hatch occupies one whole floor cell. */
-record ChamberDimensions(int width, int height, int depth, int centerX) {
-	static final ChamberDimensions STANDARD = new ChamberDimensions(3, 4, 3, 1);
+record ChamberDimensions(int width, int height, int depth, int centerX, int frontX) {
+	static final int MIN_SPAN = 3;
+	static final ChamberDimensions STANDARD = new ChamberDimensions(MIN_SPAN, 4, MIN_SPAN, 1, 1);
 	static final int MAX = 32;
 
 	// Model roles, not absolute cell indices. Keep all 36 original roles for saved chambers and the item.
@@ -17,20 +18,37 @@ record ChamberDimensions(int width, int height, int depth, int centerX) {
 	static final int CAP = 54;
 	static final int LAST_PART = CAP + 14;
 
+	static boolean validFootprint(int width, int depth) {
+		return width >= MIN_SPAN && width <= MAX && depth >= MIN_SPAN && depth <= MAX;
+	}
+
+	static ChamberDimensions fromCore(int width, int height, int depth, int frontX) {
+		// For even widths keep the hatch on the nearer of the two middle columns.
+		return new ChamberDimensions(width, height, depth, Math.clamp(frontX, (width - 1) / 2, width / 2), frontX);
+	}
+
 	static boolean centered(int index, int span) {
 		return index == span / 2 || index == (span - 1) / 2;
 	}
 
 	static ChamberDimensions read(CompoundTag tag) {
 		int[] size = tag.getIntArray("ChamberSize");
-		if (size.length != 4 || size[0] < 3 || size[0] > MAX || size[1] < 4 || size[1] > MAX
-			|| size[2] < 3 || size[2] > MAX || !centered(size[3], size[0]))
+		if (size.length != 4 || !validFootprint(size[0], size[2]) || size[1] < 4 || size[1] > MAX
+			|| !centered(size[3], size[0]))
 			return STANDARD;
-		return new ChamberDimensions(size[0], size[1], size[2], size[3]);
+		// Older chambers always had the stand in the hatch column.
+		int front = tag.contains("FrontX") ? tag.getInt("FrontX") : size[3];
+		return new ChamberDimensions(size[0], size[1], size[2], size[3],
+			front > 0 && front < size[0] - 1 ? front : size[3]);
 	}
 
 	void write(CompoundTag tag) {
 		tag.putIntArray("ChamberSize", new int[] { width, height, depth, centerX });
+		tag.putInt("FrontX", frontX);
+	}
+
+	ChamberDimensions mirrored() {
+		return new ChamberDimensions(width, height, depth, width - 1 - centerX, width - 1 - frontX);
 	}
 
 	// For even depth the hatch uses the central row nearer the stand.
@@ -56,6 +74,18 @@ record ChamberDimensions(int width, int height, int depth, int centerX) {
 
 	int frontDistance() {
 		return depth - 1 - centerZ();
+	}
+
+	int frontOffset() {
+		return frontX - centerX;
+	}
+
+	BlockPos anchorFromCore(BlockPos core, Direction facing) {
+		return core.relative(facing.getOpposite(), frontDistance()).relative(facing.getClockWise(), frontOffset());
+	}
+
+	BlockPos coreFromAnchor(BlockPos anchor, Direction facing) {
+		return anchor.relative(facing, frontDistance()).relative(facing.getCounterClockWise(), frontOffset());
 	}
 
 	BlockPos port(BlockPos anchor, Direction facing, Direction side) {
@@ -99,13 +129,18 @@ record ChamberDimensions(int width, int height, int depth, int centerX) {
 		return part(index % width, index / layer(), index / width % depth);
 	}
 
+	int tile(int x, int z) {
+		int column = x == 0 ? 0 : x == width - 1 ? 2 : 1;
+		int row = z == 0 ? 0 : z == depth - 1 ? 2 : 1;
+		return row * 3 + column;
+	}
+
 	private int part(int x, int y, int z) {
-		int tileX = x == 0 ? 0 : x == width - 1 ? 2 : 1;
-		int tileZ = z == 0 ? 0 : z == depth - 1 ? 2 : 1;
-		int tile = tileZ * 3 + tileX;
+		int tile = tile(x, z);
 		if (y == 0) {
-			// Only the central row and column have a port, stand or hatch.
-			boolean plain = tileX == 1 && x != centerX || tileZ == 1 && z != centerZ();
+			if (tile == ChamberAssembly.FRONT)
+				return x == frontX ? tile : FLOOR_FILL + tile;
+			boolean plain = tile % 3 == 1 && x != centerX || tile / 3 == 1 && z != centerZ();
 			return plain ? FLOOR_FILL + tile : tile;
 		}
 		if (y == height - 1) {

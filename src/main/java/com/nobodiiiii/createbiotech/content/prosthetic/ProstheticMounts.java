@@ -12,7 +12,9 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.entity.PartEntity;
 
 /** Live, server-verified pairings. This is tracking data, never part of a surgical save. */
 public final class ProstheticMounts {
@@ -21,6 +23,12 @@ public final class ProstheticMounts {
 
 	private Map<UUID, Mount> bySpace = Map.of();
 	private Map<UUID, Mount> byDonor = Map.of();
+
+	/** NeoForge also tests individual hit parts as independent candidates. */
+	public static @Nullable SlimeBionicEntity hostOf(Entity candidate) {
+		Entity owner = candidate instanceof PartEntity<?> part ? part.getParent() : candidate;
+		return owner instanceof SlimeBionicEntity host && host.hasPhysicalSkeleton() ? host : null;
+	}
 
 	public Map<UUID, Mount> snapshot() { return byDonor; }
 

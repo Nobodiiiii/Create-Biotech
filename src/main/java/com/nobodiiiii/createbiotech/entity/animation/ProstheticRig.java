@@ -1,6 +1,7 @@
 package com.nobodiiiii.createbiotech.entity.animation;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -244,26 +245,56 @@ public final class ProstheticRig {
 		owner = host;
 		boolean changed = false;
 		for (var endpoint : endpoints)
-			changed |= endpoint.resolve(host, rig.assembly, plan.bodies().getFirst().bounds().getCenter().x);
+			changed |= endpoint.resolve(host, plan.bodies().getFirst().bounds().getCenter().x);
 		if (changed) assignPhysicalGaits();
 		if (changed)
 			links = endpoints.stream().map(endpoint -> endpoint.link).filter(java.util.Objects::nonNull).toList();
 		ProstheticPhysics.bind(host, plan, links);
 	}
 
-	/** Phase only physical hips. A new machine cannot re-number a biological gait. */
+	/** Plan by the footprint, independently of table source order and biological channels. */
 	private void assignPhysicalGaits() {
-		int[] rows = new int[4];
+		var knees = new HashSet<Endpoint>();
+		var right = new ArrayList<Endpoint>();
+		var left = new ArrayList<Endpoint>();
 		for (var endpoint : endpoints) {
 			endpoint.gait = null;
-			if (endpoint.link == null || endpoint.link.role() != ProstheticRole.HIP) continue;
-			var direction = endpoint.link.direction();
+			if (endpoint.link == null) continue;
+			if (endpoint.link.role() == ProstheticRole.KNEE) {
+				var hip = endpoint.articulatedParent();
+				if (hip != null) knees.add(hip);
+			}
+			if (endpoint.link.role() != ProstheticRole.HIP) continue;
+			Vec3 direction = endpoint.link.direction();
 			boolean lateral = direction.horizontalDistance() >= Math.abs(direction.y)
 				* SlimeBionicAnimator.SPIDER_HORIZONTAL_TO_VERTICAL_RATIO;
-			boolean left = lateral && Math.abs(direction.x) > 1e-5 ? direction.x > 0 : endpoint.left;
-			int row = rows[(lateral ? 2 : 0) + (left ? 1 : 0)]++;
-			endpoint.gait = new GaitChannel(lateral ? LegStyle.SPIDER : LegStyle.HUMANOID,
-				left, ((row + (left ? 1 : 0)) & 1) * Mth.PI, true);
+			boolean side = lateral && Math.abs(direction.x) > 1e-5 ? direction.x > 0 : endpoint.left;
+			endpoint.gait = new GaitChannel(lateral ? LegStyle.SPIDER : LegStyle.HUMANOID, side, 0, true);
+			(side ? left : right).add(endpoint);
+		}
+		var order = Comparator.comparingDouble((Endpoint hip) -> hip.socket.contact().z)
+			.thenComparingDouble(hip -> hip.socket.contact().x).thenComparingInt(hip -> hip.socket.source());
+		right.sort(order);
+		left.sort(order);
+		int count = right.size() + left.size();
+		for (var side : List.of(right, left)) {
+			for (int row = 0; row < side.size(); row++) {
+				var hip = side.get(row);
+				var gait = hip.gait;
+				float phase;
+				if ((count & 1) != 0 && count > 1) {
+					// Distribute odd footprints around the perimeter instead of lifting a majority together.
+					int slot = gait.left() ? count - 1 - row : row;
+					phase = Mth.TWO_PI * slot / count;
+				} else {
+					// A straight shaft cannot retract. Transfer weight to the opposite
+					// side to lift it. Knees and lateral legs can clear the floor in pairs.
+					boolean retracts = gait.style() == LegStyle.SPIDER || knees.contains(hip);
+					int offset = retracts || left.isEmpty() || right.isEmpty() ? row : 0;
+					phase = ((offset + (gait.left() ? 1 : 0)) & 1) * Mth.PI;
+				}
+				hip.gait = new GaitChannel(gait.style(), gait.left(), phase, true);
+			}
 		}
 	}
 
@@ -385,7 +416,7 @@ public final class ProstheticRig {
 			return cursor;
 		}
 
-		boolean resolve(SlimeBionicEntity host, SurgicalAssembly assembly, double midline) {
+		boolean resolve(SlimeBionicEntity host, double midline) {
 			var upstream = parent == null ? null : parent.link;
 			ProstheticJointBlockEntity joint = parent != null && upstream == null ? null
 				: ProstheticLinks.resolve(host, socket.donor());
@@ -395,7 +426,7 @@ public final class ProstheticRig {
 				return true;
 			}
 			int allowed = parent == null ? ProstheticTree.allowed(carrier.type()) : parent.childChoices;
-			var role = ProstheticTree.effective(joint.configuredRole(assembly, socket.source()), allowed);
+			var role = ProstheticTree.effective(joint.role(), allowed);
 			childChoices = role == ProstheticRole.ATTACH ? allowed : ProstheticTree.allowed(role.type());
 			Direction next = joint.getBlockState().getValue(ProstheticJointBlock.FACING);
 			Vec3 tip = null;
@@ -518,16 +549,17 @@ public final class ProstheticRig {
 			var type = link.role().type();
 			var joint = link.joint();
 			var telemetry = ProstheticPhysics.telemetry(joint);
-			var angles = new Quaterniond(nativeRotation.x(), nativeRotation.y(), nativeRotation.z(), nativeRotation.w())
-				.getEulerAnglesZYX(new Vector3d());
-			var input = new JointProgram.Input(type, type != null,
-				host.walkAnimation.speed() > 0.03f || host.getDeltaMovement().horizontalDistanceSqr() > 0.0004,
-				host.onGround() || host.hasProstheticSupport(), host.getTarget() != null, host.hurtTime > 0,
-				phase(host), joint.inputSignal(), host.level().getGameTime(),
-				Math.toDegrees(angles.x), Math.toDegrees(angles.y), Math.toDegrees(angles.z));
-			var output = joint.evaluate(input, telemetry);
-			joint.applyOutput(type, output.signal());
-			return new Target(link, desired(socket, nativeRotation, output), output, stance(host, walk));
+			var output = joint.drive(type, telemetry, () -> {
+				var angles = new Quaterniond(nativeRotation.x(), nativeRotation.y(), nativeRotation.z(), nativeRotation.w())
+					.getEulerAnglesZYX(new Vector3d());
+				return new JointProgram.Input(type,
+					host.walkAnimation.speed() > 0.03f || host.getDeltaMovement().horizontalDistanceSqr() > 0.0004,
+					host.onGround() || host.hasProstheticSupport(), host.getTarget() != null, host.hurtTime > 0,
+					phase(host), joint.inputSignal(), host.level().getGameTime(),
+					Math.toDegrees(angles.x), Math.toDegrees(angles.y), Math.toDegrees(angles.z), telemetry);
+			});
+			var target = output == JointProgram.NATIVE ? nativeRotation : desired(socket, nativeRotation, output);
+			return new Target(link, target, output, stance(host, walk));
 		}
 	}
 

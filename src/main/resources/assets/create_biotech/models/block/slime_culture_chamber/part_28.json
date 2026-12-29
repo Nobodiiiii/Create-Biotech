@@ -2,7 +2,7 @@
   "parent": "minecraft:block/block",
   "ambientocclusion": false,
   "textures": {
-    "particle": "create:block/zinc_block",
+    "particle": "create_biotech:block/slime_culture_chamber/atlas",
     "atlas": "create_biotech:block/slime_culture_chamber/atlas"
   },
   "render_type": "minecraft:cutout",

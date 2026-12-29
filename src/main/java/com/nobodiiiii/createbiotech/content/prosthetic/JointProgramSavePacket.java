@@ -72,7 +72,6 @@ public record JointProgramSavePacket(ResourceLocation dimension, BlockPos pos, @
 			return;
 		}
 		ComputerCatalog catalog = ComputerCatalog.server();
-		// Resolving the parent may import a legacy binding and advance the revision.
 		int choices = joint.allowedRoles();
 		Result result;
 		if (catalogRevision != catalog.revision()) {

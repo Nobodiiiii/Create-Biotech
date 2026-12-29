@@ -8,9 +8,13 @@
     "SimBlockMovementChecksMixin",
     "ProstheticCollisionMixin",
     "ProstheticContactMixin",
+    "ProstheticPlacementMixin",
     "ProstheticVehicleMixin",
     "UniversalJointEndpointBlockSableMixin",
     "UniversalJointBlockEntitySableMixin"
+  ],
+  "client": [
+    "ProstheticPickMixin"
   ],
   "injectors": {
     "defaultRequire": 1

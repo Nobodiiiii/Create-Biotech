@@ -19,7 +19,11 @@ final class SkeletonBalance {
 	SurgicalCubeRotation torso = SurgicalCubeRotation.IDENTITY;
 	Vec3 intent = Vec3.ZERO;
 	boolean flying, swimming, supported, fallen;
-	double pitch, roll, centerX, centerZ, speed;
+	double pitch, roll;
+	double groundY = Double.NaN;
+	private double footing, platformX, platformZ;
+	private boolean walking;
+	private Vec3 supportError = Vec3.ZERO;
 	private Vec3 supportCenter = Vec3.ZERO;
 	private double supportWeight, leanX, leanZ, stanceSide, totalMass, organicMass;
 	private int proneTicks;
@@ -39,12 +43,14 @@ final class SkeletonBalance {
 		proneTicks = fallen ? Math.min(100, proneTicks + 1) : 0;
 		supportWeight = totalMass = organicMass = stanceSide = 0;
 		supportCenter = Vec3.ZERO;
+		groundY = Double.NaN;
+		footing = platformX = platformZ = 0;
+		int hips = 0;
+		double midline = skeleton.plan.bodies().getFirst().bounds().getCenter().x;
 		var center = new Vector3d();
-		var velocity = new Vector3d();
 		for (var part : skeleton.plan.bodies()) {
 			var box = skeleton.bodies[part.id()];
 			center.fma(part.mass(), box.getPose().position());
-			velocity.fma(part.mass(), skeleton.pipeline.getLinearVelocity(box, tmp));
 			totalMass += part.mass();
 			organicMass += part.mass();
 			var point = OrganicGround.contact(host, part, pose.bone(part.limbIndex() + 1));
@@ -55,21 +61,32 @@ final class SkeletonBalance {
 				double mass = edge.child.getMassTracker().getMass();
 				totalMass += mass;
 				center.fma(mass, edge.pose().position());
-				velocity.fma(mass, skeleton.pipeline.getLinearVelocity(edge.child, tmp));
-				if (edge.support != null)
+				if (edge.support != null) {
 					support(edge.support, Math.max(0.1, mass * (0.25 + edge.stance)));
+					// Select an actual loaded surface, not an average between two stair treads.
+					double weight = edge.pressure * (0.25 + edge.stance);
+					if (edge.foot && weight > footing) {
+						footing = weight;
+						groundY = edge.support.y;
+						platformX = edge.platformX;
+						platformZ = edge.platformZ;
+					}
+				}
 			}
-			if (edge.type == SurgicalLimbType.HIP)
-				stanceSide += Math.signum(edge.pivot.x) * edge.stance;
+			if (edge.type == SurgicalLimbType.HIP && edge.attached) {
+				// Measure unloading relative to rest so an odd leg count does not
+				// command a permanent lean, and extra pairs do not amplify it.
+				stanceSide += Math.signum(edge.pivot.x - midline) * (edge.stance - 1);
+				hips++;
+			}
 		}
-		speed = velocity.div(totalMass).length();
+		stanceSide *= Math.min(1, host.walkAnimation.speed() * 10) / Math.max(1, hips * 0.5);
+		walking = hips > 0 && host.usesProstheticStride();
 		Vec3 com = vec(center.div(totalMass));
-		var offset = com.subtract(pose.root().translation()).yRot(yaw);
-		centerX = offset.x;
-		centerZ = offset.z;
 		supported = supportWeight > 0;
 		if (supported) {
-			var error = com.subtract(supportCenter.scale(1 / supportWeight)).yRot(yaw);
+			supportError = com.subtract(supportCenter.scale(1 / supportWeight));
+			var error = supportError.yRot(yaw);
 			leanX = Math.clamp(error.x, -0.45, 0.45);
 			leanZ = Math.clamp(error.z, -0.45, 0.45);
 		} else leanX = leanZ = 0;
@@ -120,10 +137,22 @@ final class SkeletonBalance {
 		if (enabled && (supported || flying || aquatic) && (!fallen || proneTicks >= 8)) {
 			// Bias weight towards the planted side so a straight opposite leg can clear
 			// the ground without displacing either joint pivot or shortening a bone.
-			double weightShift = Math.clamp(stanceSide, -1, 1) * (fallen ? 0 : 0.14);
-			double forward = fallen ? 0 : Math.clamp(intent.yRot(host.yBodyRot * Mth.DEG_TO_RAD).z * 0.42, -0.16, 0.16);
-			desired.rotationY(-host.yBodyRot * Mth.DEG_TO_RAD)
-				.rotateX(forward - 0.38 * leanZ).rotateZ(0.38 * leanX - weightShift);
+			float yaw = host.yBodyRot * Mth.DEG_TO_RAD;
+			var local = intent.yRot(yaw);
+			boolean stepping = walking && supported && !flying && !submerged;
+			// Following each corner of a rolling sole at full gain reverses the
+			// weight transfer before the swing foot can clear the ground.
+			double lean = stepping ? 0.10 : 0.38;
+			double weightShift = Math.clamp(stanceSide, -1, 1) * (stepping ? 0.09 : 0.14);
+			double forward = Math.clamp(local.z * (stepping ? 0.14 : 0.42), -0.16, 0.16);
+			double side = lean * leanX - weightShift;
+			if (stepping && footing > 0) {
+				double lateral = (motion.x - platformX) * Mth.cos(yaw) + (motion.z - platformZ) * Mth.sin(yaw);
+				// Correct sideways drift by banking, never by overwriting momentum.
+				double straight = Math.abs(local.z) / Math.max(0.01, local.horizontalDistance());
+				side += straight * Math.clamp(lateral * 0.055, -0.08, 0.08);
+			}
+			desired.rotationY(-yaw).rotateX(fallen ? 0 : forward - lean * leanZ).rotateZ(fallen ? 0 : side);
 			if (!fallen) desired.mul(torso.x(), torso.y(), torso.z(), torso.w());
 			// Quaternion error in world axes, using the short arc even when inverted.
 			desired.mul(new Quaterniond(orientation).conjugate());
@@ -137,7 +166,17 @@ final class SkeletonBalance {
 			double gain = Math.min(fallen ? 90 : 390, 0.25 / (dt * dt));
 			torque.mul(inertia * gain).fma(-1.95 * Math.sqrt(gain) * inertia, angular);
 			// A heavy or asymmetric structure can overpower muscle and topple the host.
-			clamp(torque, (fallen ? 18 : 26) * mass * Math.min(1, 3 * mass / carried));
+			double limit = (fallen ? 18 : 26) * mass;
+			if (stepping) {
+				// On a steep lean, weight acting through the offset COM can exceed the
+				// normal righting moment. Counter it only while there is external support.
+				double upY = 1 - 2 * (orientation.x() * orientation.x() + orientation.z() * orientation.z());
+				double recovery = Math.clamp((0.94 - upY) / 0.4, 0, 1);
+				double restoring = recovery * Math.max(0, -gravity.y) * carried;
+				torque.add(-supportError.z * restoring, 0, supportError.x * restoring);
+				limit += Math.min(40 * mass, supportError.horizontalDistance() * restoring);
+			}
+			clamp(torque, limit * Math.min(1, 3 * mass / carried));
 		}
 		if (!force.isFinite() || !torque.isFinite()) return;
 		orientation.transformInverse(force.mul(dt));

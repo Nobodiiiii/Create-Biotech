@@ -8,6 +8,7 @@ import com.nobodiiiii.createbiotech.foundation.block.ChamberCoreBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -18,6 +19,7 @@ import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -25,10 +27,11 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 /** The unassembled front panel. Once assembled, the floor controller owns all machine state. */
 public class LargeCultureChamberBlock extends ChamberCoreBlock {
 	public static final MapCodec<LargeCultureChamberBlock> CODEC = simpleCodec(LargeCultureChamberBlock::new);
+	static final BooleanProperty JOINED = BooleanProperty.create("joined");
 
 	public LargeCultureChamberBlock(Properties properties) {
 		super(properties);
-		registerDefaultState(defaultBlockState().setValue(FACING, Direction.SOUTH));
+		registerDefaultState(defaultBlockState().setValue(FACING, Direction.SOUTH).setValue(JOINED, false));
 	}
 
 	@Override
@@ -38,7 +41,7 @@ public class LargeCultureChamberBlock extends ChamberCoreBlock {
 
 	@Override
 	protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-		builder.add(FACING);
+		builder.add(FACING, JOINED);
 	}
 
 	@Override
@@ -59,6 +62,17 @@ public class LargeCultureChamberBlock extends ChamberCoreBlock {
 	@Override
 	protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
 		return SlimeCultureChamberBlock.partShape(ChamberAssembly.FRONT, state.getValue(FACING));
+	}
+
+	@Override
+	protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState next, boolean moving) {
+		if (level instanceof ServerLevel server && (!next.is(this) || state.getValue(FACING) != next.getValue(FACING))
+			&& level.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity core) {
+			core.releaseFloor(server);
+			if (next.is(this))
+				core.requestStructureCheck();
+		}
+		super.onRemove(state, level, pos, next, moving);
 	}
 
 	@Override

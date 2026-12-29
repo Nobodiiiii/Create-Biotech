@@ -73,9 +73,7 @@ public record SkeletonPlan(List<Body> bodies, List<Socket> sockets) {
 	/** Both motor types express rest-relative angular deltas in the parent body's axes.
 	 * Stance is the desired fraction of support, with zero for a recovering foot or a non-leg. */
 	public record Motor(int body, SurgicalCubeRotation rotation, double stance) {}
-	public record Target(Link link, SurgicalCubeRotation rotation, JointProgram.Output output, double stance) {
-		public double power() { return output.power(); }
-	}
+	public record Target(Link link, SurgicalCubeRotation rotation, JointProgram.Output output, double stance) {}
 
 	/** Build once alongside the cached rendering or hit-part rig. Includes connector cubes. */
 	public Map<CombinationMember, Integer> limbIndices() {

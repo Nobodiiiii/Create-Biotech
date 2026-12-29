@@ -5,7 +5,6 @@ import java.util.List;
 import com.mojang.serialization.MapCodec;
 import com.nobodiiiii.createbiotech.foundation.block.CBWrenchHelper;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
-import com.simibubi.create.AllItems;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 import com.simibubi.create.foundation.block.ProperWaterloggedBlock;
 
@@ -17,16 +16,12 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -130,35 +125,17 @@ public class ProstheticJointBlock extends DirectionalBlock implements EntityBloc
 			joint.placedFromItem(placer instanceof Player player ? player.getUUID() : null);
 	}
 
-	@Override
-	protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
-		Player player, InteractionHand hand, BlockHitResult hit) {
-		boolean repair = AllItems.BRASS_SHEET.isIn(stack);
-		if (!repair && !stack.is(Items.SLIME_BALL)) return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
-		if (level.isClientSide) return ItemInteractionResult.SUCCESS;
-		if (!(level.getBlockEntity(pos) instanceof ProstheticJointBlockEntity joint) || !joint.canEdit(player)) {
-			player.displayClientMessage(Component.translatable("create_biotech.prosthetic_joint.cannot_edit"), true);
-			return ItemInteractionResult.FAIL;
-		}
-		if (joint.service(repair)) {
-			stack.consume(1, player);
-			level.playSound(null, pos, repair ? SoundEvents.ANVIL_USE : SoundEvents.SLIME_BLOCK_HIT,
-				SoundSource.BLOCKS, 0.6f, 1.2f);
-		}
-		var status = joint.status();
-		player.displayClientMessage(condition(status.energy(), status.wear()), true);
-		return ItemInteractionResult.CONSUME;
-	}
-
-	private static Component condition(double energy, double wear) {
-		return Component.translatable("create_biotech.prosthetic_joint.condition", (int) energy,
-			(int) Math.ceil(wear)).withStyle(wear >= 100 ? ChatFormatting.RED :
-				energy < 20 || wear >= 70 ? ChatFormatting.GOLD : ChatFormatting.AQUA);
+	/** Let normal block placement run before the editor, including an offhand
+	 * block when the main hand is empty. Wrenches keep their own use-on action. */
+	public static boolean isBuilding(Player player) {
+		ItemStack main = player.getMainHandItem();
+		ItemStack tool = main.isEmpty() ? player.getOffhandItem() : main;
+		return tool.getItem() instanceof BlockItem || CBWrenchHelper.isWrench(tool);
 	}
 
 	@Override
 	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-		if (player.isSpectator() || CBWrenchHelper.isWrench(player.getMainHandItem()))
+		if (player.isSpectator() || isBuilding(player))
 			return InteractionResult.PASS;
 		if (player instanceof ServerPlayer serverPlayer && level.getBlockEntity(pos) instanceof ProstheticJointBlockEntity joint) {
 			if (!joint.canEdit(player))
@@ -217,11 +194,6 @@ public class ProstheticJointBlock extends DirectionalBlock implements EntityBloc
 		}
 		if (data.contains(ProstheticJointBlockEntity.PROGRAM))
 			tooltip.add(Component.translatable("create_biotech.prosthetic_joint.programmed").withStyle(ChatFormatting.AQUA));
-		if (data.contains(JointActuator.TAG)) {
-			var actuator = new JointActuator();
-			actuator.load(data.copyTag());
-			tooltip.add(condition(actuator.energy(), actuator.wear()));
-		}
 	}
 
 	@Override

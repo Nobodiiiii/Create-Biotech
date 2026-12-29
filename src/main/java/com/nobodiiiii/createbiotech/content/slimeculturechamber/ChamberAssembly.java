@@ -50,22 +50,18 @@ final class ChamberAssembly {
 		}
 	}
 
-	static boolean tryForm(ServerLevel level, BlockPos core) {
-		if (level.restoringBlockSnapshots || level.captureBlockSnapshots || !isPane(level.getBlockState(core.above())))
+	static boolean tryForm(ServerLevel level, BlockPos core, Direction facing, @Nullable ChamberFloor floor) {
+		if (!isPane(level.getBlockState(core.above())))
 			return false;
-		for (Direction facing : Direction.Plane.HORIZONTAL) {
-			ChamberDimensions size = measure(level, core, facing);
-			if (size == null)
-				continue;
-			BlockPos anchor = core.relative(facing.getOpposite(), size.frontDistance());
-			if (!size.loaded(level, anchor, facing) || !checkMaterials(level, anchor, facing, size, 0))
-				continue;
-			return form(level, core, anchor, facing, size);
-		}
-		return false;
+		ChamberDimensions size = measure(level, core, facing);
+		if (size == null)
+			return false;
+		BlockPos anchor = size.anchorFromCore(core, facing);
+		return size.loaded(level, anchor, facing) && checkMaterials(level, anchor, facing, size, 0, floor)
+			&& form(level, core, anchor, facing, size);
 	}
 
-	/** Measure from the first hollow cell, so unrelated panes and casings outside the shell don't extend it. */
+	/** A front edge has air immediately behind its pane. A corner has a side pane there. */
 	@Nullable
 	private static ChamberDimensions measure(Level level, BlockPos core, Direction facing) {
 		BlockPos inside = core.above().relative(facing.getOpposite());
@@ -74,13 +70,15 @@ final class ChamberAssembly {
 		int left = distance(level, inside, facing.getClockWise());
 		int right = distance(level, inside, facing.getCounterClockWise());
 		int width = left + 1 + right;
-		if (left < 1 || right < 1 || width > MAX || !ChamberDimensions.centered(left, width))
+		if (left < 1 || right < 1)
 			return null;
 		int depth = distance(level, inside, facing.getOpposite()) + 2;
-		int height = distance(level, inside, Direction.UP) + 2;
-		if (depth < 3 || height < 4 || depth > MAX || height > MAX)
+		if (!ChamberDimensions.validFootprint(width, depth))
 			return null;
-		return new ChamberDimensions(width, height, depth, left);
+		int height = distance(level, inside, Direction.UP) + 2;
+		if (height < SlimeCultureChamberBlock.HEIGHT || height > MAX)
+			return null;
+		return ChamberDimensions.fromCore(width, height, depth, left);
 	}
 
 	private static int distance(Level level, BlockPos inside, Direction direction) {
@@ -98,10 +96,16 @@ final class ChamberAssembly {
 		return -1;
 	}
 
-	private static boolean checkMaterials(Level level, BlockPos anchor, Direction facing, ChamberDimensions size, int start) {
-		for (int i = start; i < size.volume(); i++)
-			if (sourceOf(level.getBlockState(size.position(anchor, facing, i)), size.part(i)) == null)
+	private static boolean checkMaterials(Level level, BlockPos anchor, Direction facing, ChamberDimensions size,
+		int start, @Nullable ChamberFloor floor) {
+		for (int i = start; i < size.volume(); i++) {
+			BlockPos pos = size.position(anchor, facing, i);
+			BlockState state = level.getBlockState(pos);
+			if (state.is(CBBlocks.BIOTECH_CASING.get()) && !ChamberFloor.accepts(state, pos, floor))
 				return false;
+			if (sourceOf(state, size.part(i)) == null)
+				return false;
+		}
 		return true;
 	}
 
@@ -165,7 +169,10 @@ final class ChamberAssembly {
 
 	private static boolean install(ServerLevel level, BlockPos pos, BlockState base, int part) {
 		// A callback during a preceding swap may have changed this position since the initial scan.
-		Source source = sourceOf(level.getBlockState(pos), part);
+		BlockState state = level.getBlockState(pos);
+		Source source = sourceOf(state, part);
+		if (source != null && part == FRONT && state.getValue(FACING) != base.getValue(FACING))
+			return false;
 		return source != null && level.setBlock(pos, base.setValue(PART, part).setValue(SOURCE, source), SWAP_FLAGS);
 	}
 
@@ -207,7 +214,7 @@ final class ChamberAssembly {
 		if (!built(base) || !canChangeShell(level, anchor, base, size))
 			return false;
 		Direction facing = base.getValue(FACING);
-		if (!checkMaterials(level, anchor, facing, size, size.layer()))
+		if (!checkMaterials(level, anchor, facing, size, size.layer(), null))
 			return false;
 		for (int i = size.layer(); i < size.volume(); i++) {
 			if (!belongs(level.getBlockState(anchor), base, ANCHOR_PART)
@@ -250,8 +257,8 @@ final class ChamberAssembly {
 		}
 		if (part == ANCHOR_PART)
 			return cursor.immutable();
-		// Pipes, funnels and the stand already line up with the hatch.
-		Direction outward = part == FRONT ? facing : ChamberPort.outward(part, facing);
+		// Only the three ports are guaranteed to line up with the hatch.
+		Direction outward = ChamberPort.outward(part, facing);
 		if (outward == null) {
 			BlockPos floor = cursor.immutable();
 			outward = facing.getOpposite();

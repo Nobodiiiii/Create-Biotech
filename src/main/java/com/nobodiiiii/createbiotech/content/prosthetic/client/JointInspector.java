@@ -4,7 +4,6 @@ import static com.nobodiiiii.createbiotech.content.prosthetic.client.JointProgra
 import static com.nobodiiiii.createbiotech.content.prosthetic.client.JointProgramScreen.text;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 
@@ -128,16 +127,11 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 		};
 		boolean foot = sample == Event.SUPPORT || sample == Event.SLIPPING;
 		boolean fallen = sample == Event.FALLEN;
-		boolean tired = sample == Event.EXHAUSTED;
-		var simulated = new JointTelemetry(pitch, 0, 0, moving ? 90 : 0, 0, 0,
-			sample == Event.OVERLOADED ? 1.3 : 0.35, 75, foot, foot ? 110 : 0,
-			sample == Event.SLIPPING ? 0.6 : 0, fallen ? 85 : sample == Event.TILTED ? 25 : 0, 0,
-			moving ? 2 : 0, 0, foot ? 0.1 : 0, fallen);
-		return new Input(type, type != null, moving, sample != Event.AIRBORNE,
+		var simulated = new JointTelemetry(pitch, 0, 0, foot ? 0.65 : 0.35, foot,
+			sample == Event.SLIPPING ? 0.6 : 0, fallen ? 85 : sample == Event.TILTED ? 25 : 0, 0, fallen);
+		return new Input(type, moving, sample != Event.AIRBORNE,
 			sample == Event.TARGET || phase != Phase.NONE, sample == Event.HURT, phase, redstone, tick,
-			pitch, type == SurgicalLimbType.NECK ? 35 : 0, type == SurgicalLimbType.SHOULDER ? 10 : 0,
-			simulated, tired ? 0 : sample == Event.LOW_ENERGY ? 10 : 100,
-			sample == Event.BROKEN ? 100 : sample == Event.DAMAGED ? 80 : 0, 0.35, tired);
+			pitch, type == SurgicalLimbType.NECK ? 35 : 0, type == SurgicalLimbType.SHOULDER ? 10 : 0, simulated);
 	}
 
 	private static ScreenRectangle bar(ScreenRectangle area) {
@@ -158,7 +152,7 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 			lastVisible = tick;
 			readInterval = page == LIVE ? 10 : 40;
 			if (page == ROLES) roles(g, area, x, y, tooltip);
-			else instruments(g, area, x, y, tooltip);
+			else instruments(g, area);
 			return;
 		}
 		if (page == TEMPLATES) {
@@ -173,6 +167,7 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 				center(g, text(key), box.left() + box.width() / 2 + 7, box.top() + 5, INK);
 				if (hover) tooltip.accept(text(key + ".hint"));
 			}
+			center(g, text("native"), cx, top + 60, 0xffbad0e1);
 			return;
 		}
 		Input input = preview();
@@ -191,14 +186,22 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 		center(g, text("preview", text(id("event", sample))), cx, top + 5, INK);
 		center(g, text("preview_native", Math.round(input.nativePitch()), Math.round(input.nativeYaw()),
 			Math.round(input.nativeRoll())), cx, top + 19, 0xffbad0e1);
-		center(g, text("output", Math.round(lastOutput.blend() * 100), Math.round(lastOutput.power() * 100),
-			input.redstone(), lastOutput.signal()), cx, top + 31, ACCENT);
-		Component target = lastOutput.mode() == JointProgram.Mode.VELOCITY
-			? text("rates", Math.round(lastOutput.pitchRate()), Math.round(lastOutput.yawRate()), Math.round(lastOutput.rollRate()))
-			: text("angles", Math.round(lastOutput.pitch()), Math.round(lastOutput.yaw()), Math.round(lastOutput.roll()));
-		center(g, text(id("mode", lastOutput.mode())).copy().append("  ·  ").append(target), cx, top + 43, INK);
-		center(g, text(id("link", opened.link())).copy().append("  ·  ").append(text("signals", opened.input(), opened.output())),
-			cx, top + 55, 0xffbab4aa);
+		var action = text(id("mode", lastOutput.mode())).copy();
+		switch (lastOutput.mode()) {
+			case VELOCITY -> action.append("  ·  ").append(text("rates", Math.round(lastOutput.pitchRate()),
+				Math.round(lastOutput.yawRate()), Math.round(lastOutput.rollRate())));
+			case POSE -> {
+				if (lastOutput.blend() != 1)
+					action.append("  ·  ").append(text("blend", Math.round(lastOutput.blend() * 100)));
+				if (lastOutput.pitch() != 0 || lastOutput.yaw() != 0 || lastOutput.roll() != 0)
+					action.append("  ·  ").append(text("offset", Math.round(lastOutput.pitch()),
+						Math.round(lastOutput.yaw()), Math.round(lastOutput.roll())));
+			}
+			case ANGLE -> action.append("  ·  ").append(angles(lastOutput.pitch(), lastOutput.yaw(), lastOutput.roll()));
+			case LOCK, RELAX -> {}
+		}
+		center(g, action, cx, top + 33, ACCENT);
+		center(g, text("signals", input.redstone(), lastOutput.signal()), cx, top + 48, INK);
 		ScreenRectangle bar = bar(area);
 		boolean over = bar.containsPoint(x, y);
 		for (int level = 0; level < 16; level++) {
@@ -237,51 +240,37 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 		center(g, text("role.rule." + rule), cx, area.top() + 60, 0xffbad0e1);
 	}
 
-	/** Readouts come from the server. Previewing a draft never spends energy or changes this snapshot. */
-	private void instruments(GuiGraphics g, ScreenRectangle box, int x, int y, Consumer<Component> tooltip) {
-		int left = box.left() + 6, top = box.top() + 3, mid = box.left() + box.width() / 2;
+	private static Component angles(double pitch, double yaw, double roll) {
+		return text("angles", Math.round(pitch), Math.round(yaw), Math.round(roll));
+	}
+
+	/** Live readings describe the saved program, independently of the local draft. */
+	private void instruments(GuiGraphics g, ScreenRectangle box) {
+		int top = box.top() + 7, mid = box.left() + box.width() / 2;
 		if (tick - observed > 40 || latest.result() == JointProgramOpenPacket.Result.OUT_OF_RANGE) {
 			center(g, text("result.unavailable"), mid, top + 29, 0xffffa09c);
 			return;
 		}
+		var title = text(id("link", latest.link())).copy();
+		switch (latest.link()) {
+			case STATIONARY, AVAILABLE, RESERVED, SUSPENDED -> {
+				center(g, title, mid, top + 10, INK);
+				center(g, text("live.waiting"), mid, top + 25, 0xffbad0e1);
+				center(g, text("signals", latest.input(), latest.output()), mid, top + 45, ACCENT);
+				return;
+			}
+			default -> {}
+		}
 		var status = latest.status();
 		var t = status.physical();
-		String warning = status.wear() >= 100 ? "broken" : status.exhausted() ? "exhausted" :
-			t.fallen() ? "fallen" : t.load() > 1 ? "overloaded" : status.energy() < 20 ? "low_energy" : "";
-		var title = text(id("link", latest.link())).copy().append("  ·  ").append(text(id("mode", status.mode())));
-		if (!warning.isEmpty()) title.append("  ·  ").append(text("input." + warning));
-		center(g, title, mid, top, warning.isEmpty() ? INK : 0xffffae7d);
-		int width = box.width() / 2 - 10;
-		meter(g, left, top + 12, width, "energy", status.energy(), status.energy() < 20 ? 0xffee9456 : 0xff74d8ad);
-		meter(g, mid + 4, top + 12, width, "wear", status.wear(), status.wear() >= 70 ? 0xffec7463 : 0xffddb568);
-		if (y >= top + 11 && y < top + 22 && box.containsPoint(x, y)) tooltip.accept(text("maintenance"));
-		line(g, left, top + 25, width, text("live.angles", Math.round(t.pitch()), Math.round(t.yaw()), Math.round(t.roll())));
-		line(g, left, top + 37, width, text("live.rates", Math.round(t.pitchRate()), Math.round(t.yawRate()), Math.round(t.rollRate())));
-		line(g, left, top + 49, width, text("live.drive", Math.round(t.load() * 100), Math.round(status.effort() * 100)));
-		line(g, left, top + 61, width, text("live.force", Math.round(t.force()), Math.round(t.pressure())));
-		line(g, mid + 4, top + 25, width, text("live.slip", text(t.grounded() ? "live.contact" : "live.free"), decimal(t.slip())));
-		line(g, mid + 4, top + 37, width, text("live.tilt", Math.round(t.tiltPitch()), Math.round(t.tiltRoll())));
-		line(g, mid + 4, top + 49, width, text("live.offset", decimal(t.centerX()), decimal(t.centerZ())));
-		line(g, mid + 4, top + 61, width, text("live.speed", decimal(t.speed()), latest.input(), latest.output()));
-	}
-
-	private static String decimal(double value) {
-		return String.format(Locale.ROOT, "%.2f", value);
-	}
-
-	private static void line(GuiGraphics g, int x, int y, int width, Component message) {
-		var font = Minecraft.getInstance().font;
-		g.drawString(font, font.plainSubstrByWidth(message.getString(), width), x, y, 0xffc5deed, false);
-	}
-
-	private static void meter(GuiGraphics g, int x, int y, int width, String key, double percent, int color) {
-		var font = Minecraft.getInstance().font;
-		Component label = text("live." + key, Math.round(percent));
-		g.drawString(font, label, x, y, color, false);
-		int start = x + font.width(label) + 5, end = x + width;
-		if (start >= end) return;
-		g.fill(start, y + 2, end, y + 7, 0xff27313e);
-		g.fill(start, y + 2, start + (int)Math.round((end - start) * percent / 100), y + 7, color);
+		title.append("  ·  ").append(text(id("mode", status.mode())));
+		if (t.fallen()) title.append("  ·  ").append(text("input.fallen"));
+		center(g, title, mid, top, t.fallen() ? 0xffffae7d : ACCENT);
+		center(g, angles(t.pitch(), t.yaw(), t.roll()), mid, top + 16, INK);
+		boolean slipping = t.grounded() && t.slip() >= 0.2;
+		Component support = text(slipping ? "input.slipping" : t.grounded() ? "live.contact" : "live.free");
+		center(g, text("live.support", support, Math.round(t.load() * 100)), mid, top + 32, slipping ? 0xffffae7d : INK);
+		center(g, text("signals", latest.input(), latest.output()), mid, top + 48, 0xffbad0e1);
 	}
 
 	private static ScreenRectangle arrow(ScreenRectangle area, int direction) {
@@ -308,7 +297,7 @@ final class JointInspector implements ScratchEditorScreen.Inspector {
 				if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || !cell(area, i).containsPoint(x, y)) continue;
 				JointPreset preset = PRESETS[i];
 				sample = preset.rules.getFirst().event();
-				insert.accept(JointPrograms.migrate(new JointProgram(preset.rules), ComputerCatalog.client()));
+				insert.accept(JointPrograms.preset(preset.rules, ComputerCatalog.client()));
 				break;
 			}
 		} else if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && bar(area).containsPoint(x, y)) {

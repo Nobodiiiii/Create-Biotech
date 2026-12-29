@@ -5,6 +5,8 @@ import java.util.Map;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.content.surgery.SurgicalGait;
+
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -24,6 +26,23 @@ import net.minecraft.world.entity.LivingEntity;
 public final class SlimeBionicAnimations {
 	private static final float WALK_PHASE_SCALE = 0.6662f;
 	public static final float WALK_CYCLE = Mth.TWO_PI / WALK_PHASE_SCALE;
+
+	/** Two swing radii per half-cycle. At low speed both radius and cadence
+	 * shrink, so planted-foot travel scales roughly quadratically. */
+	public static float groundCadence(float distance, double legLength) {
+		double stride = 4 * SurgicalGait.VILLAGER_LEG_LENGTH * Math.sin(SurgicalGait.VILLAGER_MAX_LEG_SWING);
+		double cadence = distance * WALK_CYCLE / stride;
+		double maxSwing = SurgicalGait.maximumHumanoidSwingAmount(legLength);
+		return (float) Math.max(cadence, Math.sqrt(cadence * maxSwing));
+	}
+
+	/** Start from intent even at rest. Limit the product of swing and cadence
+	 * on long shafts so the moving foot cannot outrun the weight transfer. */
+	public static float physicalCadence(float intent, double legLength) {
+		double length = Math.max(legLength, SurgicalGait.ENDERMAN_LEG_LENGTH);
+		double limit = 0.32 * Math.sqrt(SurgicalGait.ENDERMAN_LEG_LENGTH / length);
+		return (float) Math.min(limit, Math.sqrt(0.29 * Math.abs(intent)));
+	}
 
 	/** Lift the straight mechanical foot on the return sweep. Opposite rigid legs otherwise
 	 * touch down at the same height and cancel each other's traction. */

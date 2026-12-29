@@ -66,30 +66,33 @@ public final class SlimeCultureChamberRenderer implements BlockEntityRenderer<Sl
 	public void render(SlimeCultureChamberBlockEntity be, float partialTick, PoseStack pose,
 		MultiBufferSource buffer, int packedLight, int overlay) {
 		BlockState state = be.getBlockState();
-		if (be.getLevel() == null || !isController(be))
+		if (be.getLevel() == null || !isController(be) || !be.releasing() && be.greenprint().isEmpty())
 			return;
-		float time = be.releaseTime(partialTick);
-		float open = Mth.clamp(Math.min(time, RELEASE_TICKS - time) / OPEN_TICKS, 0, 1);
-		float drop = Mth.clamp((time - OPEN_TICKS) / DROP_TICKS, 0, 1);
 		int insideLight = LevelRenderer.getLightColor(be.getLevel(), be.getBlockPos().above());
-		ChamberHatch.render(state, pose, buffer, insideLight, open * open * (3 - 2 * open));
+		float drop = 0;
+		if (be.releasing()) {
+			float time = be.releaseTime(partialTick);
+			float open = Mth.clamp(Math.min(time, RELEASE_TICKS - time) / OPEN_TICKS, 0, 1);
+			drop = Mth.clamp((time - OPEN_TICKS) / DROP_TICKS, 0, 1);
+			ChamberHatch.render(state, pose, buffer, insideLight, open * open * (3 - 2 * open));
+		}
 		if (be.greenprint().isEmpty())
 			return;
 		Direction facing = state.getValue(SlimeCultureChamberBlock.FACING);
-		int front = be.dimensions().frontDistance();
-		int light = LevelRenderer.getLightColor(be.getLevel(), be.getBlockPos().relative(facing, front + 1));
+		ChamberDimensions size = be.dimensions();
+		int light = LevelRenderer.getLightColor(be.getLevel(), size.coreFromAnchor(be.getBlockPos(), facing).relative(facing));
 		pose.pushPose();
 		try {
 			pose.translate(.5, 0, .5);
 			pose.mulPose(Axis.YP.rotationDegrees(-facing.toYRot()));
 			ChamberGrowthRenderer.render(be, be.growth(partialTick), drop, partialTick, pose, buffer, insideLight);
-			pose.translate(-.5, 0, front - .5);
+			pose.translate(size.frontOffset() - .5, 0, size.frontDistance() - .5);
 			CachedBuffers.partial(PAPER, state).light(light).renderInto(pose, buffer.getBuffer(RenderType.cutout()));
 
-			// Match the front part's 8 x 8 sheet pivot and tip the flattened box face onto its surface.
+			// The inset sheet's front is half a pixel above the tilted backing.
 			pose.translate(.5, 7 / 16f, 15 / 16f);
 			pose.mulPose(Axis.XP.rotationDegrees(-22.5f));
-			pose.translate(0, 4 / 16f, 1 / 16f + 1 / 1024f);
+			pose.translate(0, 4 / 16f, .5f / 16f + 1 / 1024f);
 			pose.scale(.7f, .7f, .7f);
 			GreenprintPreview.of(be.specimen()).renderOnPaper(pose, buffer, light);
 		} finally {

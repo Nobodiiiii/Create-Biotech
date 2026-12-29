@@ -196,8 +196,7 @@ final class SableSkeleton {
 			edge.target = target.output().mode() == JointProgram.Mode.POSE && target.output().blend() > 0
 				? steer(edge, target.rotation(), steering) : target.rotation();
 			edge.output = target.output();
-			edge.weldRequested = edge.type == null && target.power() > 0
-				&& target.link().joint().program().commands().isEmpty();
+			edge.weldRequested = edge.type == null && target.output().atRest();
 			edge.stance = target.stance();
 		}
 	}
@@ -306,7 +305,7 @@ final class SableSkeleton {
 		balance.observe(this, solved);
 		lastFeet = solved.root().translation();
 		lastVelocity = vec(pipeline.getLinearVelocity(bodies[0], new Vector3d())).scale(0.05);
-		host.acceptPhysicalMotion(lastFeet, lastVelocity, balance.supported, balance.fallen);
+		host.acceptPhysicalMotion(lastFeet, lastVelocity, balance.supported, balance.fallen, balance.groundY);
 	}
 
 	JointTelemetry telemetry(ProstheticJointBlockEntity joint) {

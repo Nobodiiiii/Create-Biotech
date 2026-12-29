@@ -1,6 +1,5 @@
 package com.nobodiiiii.createbiotech.content.biocomputing;
 
-import static com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalog.id;
 import static com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.bool;
 import static com.nobodiiiii.createbiotech.content.biocomputing.ComputerRuntime.numeric;
 
@@ -10,13 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockDefinition.Saved;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Block;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.DataType;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.EmptyInput;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Input;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Literal;
-import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram.Shape;
 import com.nobodiiiii.createbiotech.content.prosthetic.JointProgram;
 
 /** The same immutable workspace as the computer, with a bounded, synchronous pass for each joint. */
@@ -33,21 +30,21 @@ public final class JointPrograms {
 		return PALETTE.owns(base) ? base : CATALOGS.computeIfAbsent(base, PALETTE::derive);
 	}
 
-	/** A legacy stack maps to a declaration with one body. The canvas auto-positions unplaced hats. */
-	public static ComputerProgram migrate(JointProgram legacy, ComputerCatalog base) {
-		if (legacy.rules().isEmpty()) return ComputerProgram.EMPTY;
+	/** Bind presets to exactly the same dropdown variants as a hand-authored script. */
+	public static ComputerProgram preset(List<JointProgram.Rule> rules, ComputerCatalog base) {
+		if (rules.isEmpty()) return ComputerProgram.EMPTY;
 		ComputerCatalog catalog = catalog(base);
 		List<Block> commands = new ArrayList<>();
-		for (var rule : legacy.rules()) {
+		for (var rule : rules) {
 			List<Block> body = new ArrayList<>();
 			for (var command : rule.commands()) {
-				var action = new Saved(id("joint/action/" + JointPalette.key(command.op())), "", Shape.COMMAND, false);
+				var action = JointPalette.actionKey(command.op());
 				var value = new Literal(Integer.toString(command.value()), DataType.NUMBER);
 				List<Input> inputs = !command.op().takesValue() ? List.of() : command.op().wave()
 					? List.of(value, new Literal(Integer.toString(command.period()), DataType.NUMBER)) : List.of(value);
 				body.add(catalog.bind(action, inputs, List.of()));
 			}
-			var hat = new Saved(id("joint/event/" + JointPalette.key(rule.event())), "", Shape.COMMAND, true);
+			var hat = JointPalette.eventKey(rule.event());
 			commands.add(catalog.bind(hat, List.of(), List.of(body)));
 		}
 		return new ComputerProgram(commands, Map.of(), List.of(), List.of());

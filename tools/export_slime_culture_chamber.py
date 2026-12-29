@@ -39,6 +39,15 @@ FACE_PLANES = {
     "down": (1, 0),
 }
 Y_TURN_FACES = ("north", "west", "south", "east")
+RECESS = ((-8, 6, -8), (8, 16, 8))
+HATCH_PANELS = {
+    ((-8, 14, -8), (0, 16, 8)): "left",
+    ((0, 14, -8), (8, 16, 8)): "right",
+}
+PORT_YAW = {1: 0, 3: 270, 5: 90}
+PORT_SAMPLES = {"closed": 1, "item": 3, "fluid": 5}
+FACING_YAW = {"south": 0, "west": 90, "north": 180, "east": 270}
+CORNER_YAW = {0: 0, 2: 90, 8: 180, 6: 270}
 
 
 def face_vertices(bounds, direction):
@@ -184,32 +193,131 @@ def write_json(path, model):
     path.write_text(json.dumps(model, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
-def split_hatch(anchor):
-    """Split only the controller cell's zinc deck. Keep the original closed deck on the item."""
-    base, deck = anchor
-    if deck["from"] != [0, 6, 0] or deck["to"] != [16, 16, 16] or base["to"] != [16, 6, 16]:
-        raise ValueError("Unexpected geometry under the chamber hatch")
-    anchor.remove(deck)
+def take_lining(bounds, faces, lining):
+    """Move the five inward faces from the surrounding beams to the controller only."""
+    for direction in (*Y_TURN_FACES, "up"):
+        if direction not in faces:
+            continue
+        axis, side = FACE_PLANES[direction]
+        if bounds[side][axis] != RECESS[1 - side][axis]:
+            continue
+        if all(bounds[end][k] == RECESS[end][k] for end in (0, 1) for k in range(3) if k != axis):
+            lining[direction] = make_face(faces.pop(direction))
 
-    # Line the recess with dark iron. Its four faces point inwards.
-    def metal(u, v, height):
-        return make_face([(u, v), (u, v + height), (u + 16, v + height), (u + 16, v)])
 
-    base["faces"]["up"] = metal(171, 72, 16)
+def split_hatch(anchor, lining, panels):
+    """Part 40 also supplies the closed controller deck when the hatch is at rest."""
+    if set(lining) != {*Y_TURN_FACES, "up"} or set(panels) != {"left", "right"}:
+        raise ValueError("Expected a lined 16x16x10 recess and two 8x16x2 sliding panels")
+    base, = anchor
+    left = panels["left"]["faces"]["up"]["uv"]
+    right = panels["right"]["faces"]["up"]["uv"]
+    if left[2] != right[0] or left[1::2] != right[1::2]:
+        raise ValueError("The closed hatch panels must form one continuous deck texture")
+    top = {"texture": "#atlas", "uv": left[:2] + right[2:]}
+    filler = [deepcopy(base), {"from": [0, 6, 0], "to": [16, 16, 16], "faces": {"up": top}}]
+
+    base["faces"]["up"] = lining["up"]
     for direction in Y_TURN_FACES:
         axis, side = FACE_PLANES[direction]
         low, high = [0, 6, 0], [16, 16, 16]
         low[axis] = high[axis] = 0 if side else 16
-        anchor.append({"from": low, "to": high, "faces": {direction: metal(171, 72, 10)}})
+        anchor.append({"from": low, "to": high, "faces": {direction: lining[direction]}})
+    return filler
 
-    top = deck["faces"]["up"]
-    u0, v0, u1, v1 = top["uv"]
-    mid = (u0 + u1) / 2
-    for name, x, edge, left, right in (("left", 0, "east", u0, mid), ("right", 8, "west", mid, u1)):
-        # The copper leading edges are only visible while the two panels slide apart.
-        faces = {"up": dict(top, uv=[left, v0, right, v1]), edge: metal(236, 52, 2)}
-        panel = {"from": [x, 14, 0], "to": [x + 8, 16, 16], "faces": faces}
-        write_json(MODEL_DIR / f"hatch_{name}.json", make_model([panel]))
+
+def port_rim(part, piece):
+    """Only the outer four pixels change with a connection."""
+    lo, hi = piece
+    if part == 1 and lo[1] == 0:
+        # The rear beam supplies the uncut wooden lip on all three closed sides.
+        return lo, (hi[0], hi[1], lo[2] + 4)
+    if part in (3, 5) and (hi[0] <= -20 or lo[0] >= 20):
+        # The two side beams supply the notched lips, seats and sockets.
+        return piece
+    return None
+
+
+def model(name, yaw):
+    result = {"model": f"{NAMESPACE}:block/{NAME}/{name}"}
+    if yaw % 360:
+        result["y"] = yaw % 360
+    return result
+
+
+def write_states(name, variants, multipart=None):
+    text = '{\n  "variants": {\n' + ",\n".join(variants) + "\n  }"
+    if multipart:
+        text += ',\n  "multipart": [\n' + ",\n".join("    " + json.dumps(entry) for entry in multipart) + "\n  ]"
+    (ASSETS / "blockstates" / f"{name}.json").write_text(text + "\n}\n", encoding="utf-8", newline="\n")
+
+
+def add_corner_cap(caps, faces, bounds, origin, angle, offset):
+    # The posts normally continue into the glass layer. Close the two bevels
+    # on the loose floor, just below the zinc to avoid coplanar pixels.
+    lo, hi = bounds
+    half = math.sqrt(8)  # Half of the diagonal across a 4 x 4 corner.
+    x0, x1 = (hi[0] - half, hi[0]) if origin[0] == hi[0] else (lo[0], lo[0] + half)
+    surface = ((x0, hi[1], lo[2]), (x1, hi[1], lo[2] + half))
+    shift = (offset[0], 16 - 1 / 64 - hi[1], offset[2])
+    add_piece(caps, {"up": faces["up"]}, bounds, surface, origin, "y", angle, shift)
+
+
+def write_preview(caps):
+    if len(caps) != 2:
+        raise ValueError("Expected two beveled halves of the rear left corner")
+    write_json(MODEL_DIR / "corner_cap.json", make_model(caps))
+    casing = []
+    core = []
+    for facing, yaw in FACING_YAW.items():
+        for tile in range(9):
+            when = {"base": str(tile), "facing": facing}
+            # Use the closed center and the plain front extension without a stand.
+            part = {4: 40, 7: 43}.get(tile, tile)
+            casing.append({"when": when, "apply": model(f"part_{part}", yaw)})
+            if tile in PORT_YAW:
+                casing.append({"when": when, "apply": model("port_closed", yaw + PORT_YAW[tile])})
+            if tile in CORNER_YAW:
+                casing.append({"when": when, "apply": model("corner_cap", yaw + CORNER_YAW[tile])})
+        standalone = {"model": f"{NAMESPACE}:block/large_culture_chamber"}
+        if yaw:
+            standalone["y"] = yaw
+        core.append(f'    "facing={facing},joined=false": {json.dumps(standalone)}')
+        core.append(f'    "facing={facing},joined=true": {json.dumps(model("part_7", yaw))}')
+    plain = [f'    "base=9": {{"model": "{NAMESPACE}:block/biotech_casing"}}']
+    write_states("biotech_casing", plain, casing)
+    write_states("large_culture_chamber", core)
+
+
+def write_blockstates(parts, full):
+    # Explicit variants override the multipart fallback for cells without a socket.
+    # Each port cell has one fixed deck and one independently rotated outer lip.
+    variants = []
+    multipart = []
+
+    for part, elements in enumerate(parts):
+        if 36 <= part < 45 and not elements:
+            if part - 36 in PORT_YAW:
+                continue  # The corresponding side below also covers its plain extension.
+            name = f"part_{part - 36}"
+        else:
+            name = f"part_{part}" if elements else "empty"
+            if full or part >= 36 and elements:
+                write_json(MODEL_DIR / f"{name}.json", make_model(elements))
+        for facing, rotation in FACING_YAW.items():
+            if part not in PORT_YAW:
+                variants.append(f'    "facing={facing},part={part}": {json.dumps(model(name, rotation))}')
+                continue
+            extension = part + 36
+            multipart.append({"when": {"facing": facing, "part": f"{part}|{extension}"},
+                              "apply": model(name, rotation)})
+            for port, sample in PORT_SAMPLES.items():
+                yaw = rotation + PORT_YAW[part] - PORT_YAW[sample]
+                when = {"facing": facing, "part": str(part), "port": port}
+                multipart.append({"when": when, "apply": model(f"port_{port}", yaw)})
+            multipart.append({"when": {"facing": facing, "part": str(extension)},
+                              "apply": model("port_closed", rotation + PORT_YAW[part])})
+    write_states(NAME, variants, multipart)
 
 
 def extend_walls(parts, full):
@@ -273,6 +381,10 @@ def main():
     block_elements = [[] for _ in cells]
     item_elements = []
     paper = []
+    lining = {}
+    panels = {}
+    rims = {part: [] for part in PORT_YAW}
+    caps = []
 
     for cube in source["elements"]:
         if not cube.get("export", True):
@@ -285,54 +397,52 @@ def main():
             # The sheet and its projected entity are drawn together by the controller renderer.
             add_piece(paper, faces, bounds, bounds, origin, axis, angle, (8, 0, -8))
             continue
+        if not angle and bounds in HATCH_PANELS:
+            # Moving leaves retain their leading edges, hidden on the closed inventory model.
+            panel = []
+            add_piece(panel, faces, bounds, bounds, origin, axis, angle, (8, 0, 8))
+            panels[HATCH_PANELS[bounds]] = panel[0]
+            add_piece(item_elements, {"up": faces["up"]}, bounds, bounds, origin, axis, angle, (8, 0, 8), scale=0.25)
+            continue
+        if not angle:
+            take_lining(bounds, faces, lining)
         add_piece(item_elements, faces, bounds, bounds, origin, axis, angle, (8, 0, 8), scale=0.25)
         for part, piece in split_cube(bounds, origin, axis, angle, cells, cube["name"]):
             offset = tuple(-start for start in cells[part])
-            add_piece(block_elements[part], faces, bounds, piece, origin, axis, angle, offset)
+            if part == 0 and angle and piece[1][1] == 16:
+                add_corner_cap(caps, faces, bounds, origin, angle, offset)
+            fixed = faces
+            rim = port_rim(part, piece)
+            if rim:
+                # Keep the original underside with its cell, even when the lip is rotated.
+                fixed = {"down": faces["down"]} if piece[0][1] == 0 else {}
+                rim_faces = {d: uv for d, uv in faces.items() if d not in fixed}
+                add_piece(rims[part], rim_faces, bounds, rim, origin, axis, angle, offset)
+            add_piece(block_elements[part], fixed, bounds, piece, origin, axis, angle, offset)
 
     if len(paper) != 1:
         raise ValueError("Expected one removable greenprint on the front stand")
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     # Parts 36..44 reuse the closed edge and keep an uncut deck in the middle.
     floor = [[] for _ in range(9)]
-    floor[4] = deepcopy(block_elements[4])
-    del floor[4][0]["faces"]["up"]  # Hidden by the uncut deck.
+    floor[4] = split_hatch(block_elements[4], lining, panels)
+    # Front extensions have the same grain and zinc as the front, without the stand.
+    floor[7] = [el for el in block_elements[7] if el["from"][0] == 0 and el["to"][0] == 16]
     block_elements.extend(floor)
     block_elements.extend(extend_walls(block_elements, full))  # Parts 45..53.
     cover, = (cube for cube in source["elements"] if cube["name"] == "检修舱盖")
     block_elements.extend(extend_lid(cover, block_elements[31]))
     if full:
+        write_preview(caps)
         TEXTURE_DIR.mkdir(parents=True, exist_ok=True)
-        split_hatch(block_elements[4])
+        for name, sample in PORT_SAMPLES.items():
+            write_json(MODEL_DIR / f"port_{name}.json", make_model(rims[sample]))
+        for name, panel in panels.items():
+            write_json(MODEL_DIR / f"hatch_{name}.json", make_model([panel]))
         write_json(MODEL_DIR / "greenprint.json", make_model(paper))
         (TEXTURE_DIR / ATLAS).write_bytes(base64.b64decode(atlas["source"].split(",", 1)[1]))
 
-    # Reuse the back, left and right midsections as three interchangeable skins.
-    ports = {"closed": 1, "item": 3, "fluid": 5}
-    side_yaw = {1: 0, 3: 270, 5: 90}
-    closed_edges = {37: 0, 39: 270, 41: 90, 43: 180}
-    variants = []
-    for part, elements in enumerate(block_elements):
-        if part in closed_edges:
-            model_name = "part_1"
-        elif 36 <= part < 45 and part != 40:
-            model_name = f"part_{part - 36}"
-        else:
-            model_name = f"part_{part}" if elements else "empty"
-            if full or part >= 36 and elements:
-                write_json(MODEL_DIR / f"{model_name}.json", make_model(elements))
-        for facing, rotation in (("south", 0), ("west", 90), ("north", 180), ("east", 270)):
-            for port, sample in (ports.items() if part in side_yaw else [(None, part)]):
-                target = f"part_{sample}" if port else model_name
-                yaw = (rotation + closed_edges.get(part, 0) + side_yaw.get(part, 0) - side_yaw.get(sample, 0)) % 360
-                model = {"model": f"{NAMESPACE}:block/{NAME}/{target}"}
-                if yaw:
-                    model["y"] = yaw
-                key = f"facing={facing},part={part}" + (f",port={port}" if port else "")
-                variants.append(f'    "{key}": {json.dumps(model)}')
-    (ASSETS / "blockstates" / f"{NAME}.json").write_text(
-        '{\n  "variants": {\n' + ",\n".join(variants) + "\n  }\n}\n", encoding="utf-8", newline="\n")
-
+    write_blockstates(block_elements, full)
     if not full:
         return
     item = make_model(item_elements)

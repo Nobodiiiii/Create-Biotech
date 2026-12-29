@@ -60,6 +60,12 @@ final class OrganicGround {
 			if (hit != null) return hit;
 			area = area.minmax(new AABB(sample, sample));
 		}
+		// A leaning torso may be resting on a step halfway across its downward
+		// face. The lowest corner can hang well below that step in open air.
+		if (body.id() == 0 && Math.abs(y.y) < 0.85 && host.getLocomotionLegCount() >= 2) {
+			Vec3 ledge = ledgeContact(level, corner.add(a).add(b), a, b);
+			if (ledge != null) return ledge;
+		}
 		int remaining = MAX_EXTERNAL_PLOTS;
 		for (var plot : SubLevelCompat.getAllIntersecting(level, area.inflate(SKIN))) {
 			if (host.ownsProstheticSpace(plot.getUniqueId())) continue;
@@ -69,6 +75,32 @@ final class OrganicGround {
 				if (sample.y > low.y + SKIN) continue;
 				Vec3 hit = probe(level, plot, sample);
 				if (hit != null) return hit;
+			}
+		}
+		return null;
+	}
+
+	/** Project nearby block corners onto the actual tilted face. Probe only
+	 * inside the face and require a real, upward-facing collision surface. */
+	@Nullable
+	private static Vec3 ledgeContact(Level level, Vec3 center, Vec3 a, Vec3 b) {
+		double det = a.x * b.z - a.z * b.x;
+		if (Math.abs(det) < 1e-8) return null;
+		// Bound work even on oversized bodies. Each grid corner can have up to
+		// four different surface heights on its adjacent tiles.
+		double rx = Math.min(2, Math.abs(a.x) + Math.abs(b.x));
+		double rz = Math.min(2, Math.abs(a.z) + Math.abs(b.z));
+		for (double x = Math.ceil(center.x - rx); x <= center.x + rx; x++) {
+			for (double z = Math.ceil(center.z - rz); z <= center.z + rz; z++) {
+				for (int quadrant = 0; quadrant < 4; quadrant++) {
+					double dx = x - center.x + ((quadrant & 1) == 0 ? -0.001 : 0.001);
+					double dz = z - center.z + ((quadrant & 2) == 0 ? -0.001 : 0.001);
+					double u = (dx * b.z - dz * b.x) / det;
+					double v = (dz * a.x - dx * a.z) / det;
+					if (Math.abs(u) > 1 || Math.abs(v) > 1) continue;
+					Vec3 hit = probe(level, null, center.add(dx, u * a.y + v * b.y, dz));
+					if (hit != null) return hit;
+				}
 			}
 		}
 		return null;

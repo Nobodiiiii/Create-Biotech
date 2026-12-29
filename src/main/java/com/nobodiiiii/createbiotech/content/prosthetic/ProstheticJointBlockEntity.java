@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.content.prosthetic;
 
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -9,7 +10,6 @@ import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalog;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramNbt;
 import com.nobodiiiii.createbiotech.content.biocomputing.JointPrograms;
-import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
 import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
@@ -21,8 +21,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
@@ -34,7 +32,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class ProstheticJointBlockEntity extends BlockEntity {
-	static final String PROGRAM = "Program";
+	static final String PROGRAM = "MotionProgram";
 	static final String ROLE = "PhysicalRole";
 	private static final String JOINT_ID = "JointId";
 	private static final String BINDING = "BindingId";
@@ -42,19 +40,20 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	private static final String OWNER = "Owner";
 	private static final Direction[] SIDES = Direction.values();
 
-	private final JointActuator actuator = new JointActuator();
 	private ComputerProgram program = ComputerProgram.EMPTY;
 	@Nullable private ComputerCatalog boundTo;
 	private boolean executable;
 	private long revision;
 	private ProstheticRole role = ProstheticRole.ATTACH;
-	private boolean legacyRole;
 	@Nullable private UUID jointId;
 	@Nullable private UUID bindingId;
 	@Nullable private UUID hostId;
 	@Nullable private UUID owner;
 	private long outputExpires;
 	private long lastProgramTick = Long.MIN_VALUE;
+	private JointTelemetry physical = JointTelemetry.EMPTY;
+	private JointProgram.Output output = JointProgram.NATIVE;
+	@Nullable private JointProgram.Output lock;
 	@Nullable private SurgicalLimbType channel;
 
 	public ProstheticJointBlockEntity(BlockPos pos, BlockState state) {
@@ -64,7 +63,7 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	/** A fresh item placement may restore the script but never a copied claim on a creature. */
 	void placedFromItem(@Nullable UUID placingPlayer) {
 		owner = placingPlayer;
-		legacyRole = false;
+		resetDrive();
 		jointId = UUID.randomUUID();
 		bindingId = null;
 		hostId = null;
@@ -139,20 +138,10 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 			ProstheticPhysics.stop(this);
 			setOutputSignal(0);
 		}
-		actuator.release();
-		lastProgramTick = Long.MIN_VALUE;
-		if (binding == null) legacyRole = false;
+		resetDrive();
 		bindingId = binding;
 		hostId = host;
 		setChanged();
-	}
-
-	/** A short-lived snapshot for the editor, never persisted or used to decide ownership. */
-	public void applyOutput(@Nullable SurgicalLimbType type, int signal) {
-		if (level == null) return;
-		channel = type;
-		lastProgramTick = level.getGameTime();
-		setOutputSignal(signal);
 	}
 
 	JointProgramOpenPacket.LinkState linkState() {
@@ -175,55 +164,43 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 		return program;
 	}
 
-	public JointProgram.Output evaluate(JointProgram.Input input) {
-		return evaluate(input, JointTelemetry.EMPTY);
+	private void resetDrive() {
+		lastProgramTick = Long.MIN_VALUE;
+		physical = JointTelemetry.EMPTY;
+		output = JointProgram.NATIVE;
+		lock = null;
+		channel = null;
 	}
 
-	/** Only the server spends energy, once per game tick even when physics takes several substeps. */
-	public JointProgram.Output evaluate(JointProgram.Input input, JointTelemetry telemetry) {
+	/** Unprogrammed joints need only the native pose. Sample script inputs lazily so
+	 * normal locomotion never scans redstone neighbours or converts rotations to Euler angles. */
+	public JointProgram.Output drive(@Nullable SurgicalLimbType type, JointTelemetry telemetry,
+		Supplier<JointProgram.Input> inputs) {
 		if (!(level instanceof ServerLevel server)) return JointProgram.NATIVE;
 		long now = server.getGameTime();
-		if (actuator.applied(now)) return actuator.last();
+		if (lastProgramTick == now) return output;
 		ComputerProgram current = program();
-		var request = executable && !current.commands().isEmpty()
-			? JointPrograms.evaluate(current, actuator.feedback(input, telemetry)) : JointProgram.NATIVE;
-		double energy = actuator.energy(), wear = actuator.wear();
-		var result = actuator.apply(now, telemetry, request);
-		// Persist motor state without sending comparator notifications on every small change.
-		if (energy != actuator.energy() || wear != actuator.wear())
-			server.blockEntityChanged(worldPosition);
-		if (wear < 100 && actuator.broken())
-			server.playSound(null, worldPosition, SoundEvents.ITEM_BREAK, SoundSource.BLOCKS, 0.8f, 0.7f);
-		return result;
+		var request = !executable || current.commands().isEmpty() ? JointProgram.NATIVE
+			: JointPrograms.evaluate(current, inputs.get());
+		if (lastProgramTick != now - 1 || request.mode() != JointProgram.Mode.LOCK) lock = null;
+		if (request.mode() == JointProgram.Mode.LOCK && lock == null && telemetry != JointTelemetry.EMPTY)
+			lock = request;
+		physical = telemetry;
+		lastProgramTick = now;
+		channel = type;
+		output = lock == null ? request : request.withLock(lock);
+		setOutputSignal(output.signal());
+		return output;
 	}
 
-	JointProgramOpenPacket.Status status() { return actuator.status(); }
-
-	boolean service(boolean repair) {
-		if (!actuator.service(repair)) return false;
-		setChanged();
-		return true;
+	JointProgramOpenPacket.Status status() {
+		return physical == JointTelemetry.EMPTY || level == null || lastProgramTick < level.getGameTime() - 1
+			? JointProgramOpenPacket.Status.EMPTY : new JointProgramOpenPacket.Status(physical, output.mode());
 	}
 
 	long revision() { return revision; }
 
 	public ProstheticRole role() { return role; }
-
-	/** An older machine has no explicit role. Import only its own old child endpoint once.
-	 * The surgical joint stays recoverable and cannot subsequently override an explicit choice. */
-	public ProstheticRole configuredRole(SurgicalAssembly assembly, int source) {
-		if (legacyRole && assembly.sources().get(source).donorId().equals(bindingId)) {
-			for (var limb : assembly.limbs()) {
-				if (limb.childSource() != source) continue;
-				role = ProstheticRole.of(limb.type());
-				break;
-			}
-			legacyRole = false;
-			revision++;
-			setChanged();
-		}
-		return role;
-	}
 
 	int allowedRoles() {
 		return bindingId == null || !(level instanceof ServerLevel server) ? ProstheticRole.ALL
@@ -233,14 +210,10 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	boolean setProgram(ComputerProgram replacement, ProstheticRole selected) {
 		if (selected == null || !JointPrograms.valid(replacement)) return false;
 		if (role != selected && (allowedRoles() & selected.bit()) == 0) return false;
-		if (program().equals(replacement) && role == selected && !legacyRole) return true;
-		if (role != selected) {
-			actuator.release();
-			lastProgramTick = Long.MIN_VALUE;
-			setOutputSignal(0);
-		}
+		if (program().equals(replacement) && role == selected) return true;
+		resetDrive();
+		if (role != selected) setOutputSignal(0);
 		role = selected;
-		legacyRole = false;
 		program = replacement;
 		executable = true;
 		revision++;
@@ -313,7 +286,6 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	void expireOutput() {
 		if (!(level instanceof ServerLevel server)) return;
 		if (outputSignal() > 0 && server.getGameTime() >= outputExpires) setOutputSignal(0);
-		if (actuator.idle(server.getGameTime())) server.blockEntityChanged(worldPosition);
 	}
 
 	@Override
@@ -330,7 +302,6 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 
 	void copyProgramTo(ItemStack stack) {
 		CompoundTag data = new CompoundTag();
-		actuator.save(data);
 		if (role != ProstheticRole.ATTACH) data.putString(ROLE, role.id());
 		if (!program.equals(ComputerProgram.EMPTY)) data.put(PROGRAM, ComputerProgramNbt.write(program));
 		if (!data.isEmpty()) BlockItem.setBlockEntityData(stack, getType(), data);
@@ -339,8 +310,7 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	@Override
 	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.saveAdditional(tag, registries);
-		actuator.save(tag);
-		if (!legacyRole) tag.putString(ROLE, role.id());
+		tag.putString(ROLE, role.id());
 		if (jointId != null) tag.putUUID(JOINT_ID, jointId);
 		if (bindingId != null) tag.putUUID(BINDING, bindingId);
 		if (hostId != null) tag.putUUID(HOST, hostId);
@@ -352,20 +322,17 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	@Override
 	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.loadAdditional(tag, registries);
-		actuator.load(tag);
+		resetDrive();
 		jointId = tag.hasUUID(JOINT_ID) ? tag.getUUID(JOINT_ID) : null;
 		bindingId = jointId != null && tag.hasUUID(BINDING) ? tag.getUUID(BINDING) : null;
 		hostId = bindingId != null && tag.hasUUID(HOST) ? tag.getUUID(HOST) : null;
 		owner = tag.hasUUID(OWNER) ? tag.getUUID(OWNER) : null;
 		revision = tag.getLong("ProgramRevision");
 		role = ProstheticRole.byId(tag.getString(ROLE));
-		legacyRole = bindingId != null && !tag.contains(ROLE);
-		var data = tag.getCompound(PROGRAM);
 		boundTo = ComputerCatalog.server();
-		var catalog = JointPrograms.catalog(boundTo);
-		// Old ordered event lists are converted once. Preserve isolated tiles and their positions on every save.
-		program = data.contains("Rules") ? JointPrograms.migrate(JointProgram.load(data), catalog)
-			: ComputerProgramNbt.read(data, catalog, JointPrograms.MAX_NODES);
+		// A shared calculation block may be unavailable until its catalog finishes reloading.
+		program = ComputerProgramNbt.read(tag.getCompound(PROGRAM), JointPrograms.catalog(boundTo),
+			JointPrograms.MAX_NODES);
 		if (!JointPrograms.bounded(program)) program = ComputerProgram.EMPTY;
 		executable = JointPrograms.valid(program);
 		outputExpires = 0;

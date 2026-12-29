@@ -2,7 +2,7 @@
   "parent": "minecraft:block/block",
   "ambientocclusion": false,
   "textures": {
-    "particle": "create:block/zinc_block",
+    "particle": "create_biotech:block/slime_culture_chamber/atlas",
     "atlas": "create_biotech:block/slime_culture_chamber/atlas"
   },
   "render_type": "minecraft:cutout",
@@ -11,38 +11,20 @@
       "from": [
         4,
         7,
-        15
+        14.5
       ],
       "to": [
         12,
         15,
-        16
+        15.5
       ],
       "faces": {
-        "east": {
-          "texture": "#atlas",
-          "uv": [
-            15.0625,
-            11.625,
-            15.125,
-            12.625
-          ]
-        },
         "south": {
           "texture": "#atlas",
           "uv": [
             14.625,
             11.625,
             15.125,
-            12.625
-          ]
-        },
-        "west": {
-          "texture": "#atlas",
-          "uv": [
-            14.625,
-            11.625,
-            14.6875,
             12.625
           ]
         },

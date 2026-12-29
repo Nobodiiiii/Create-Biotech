@@ -100,16 +100,13 @@ public final class ProstheticTree {
 			int mask = node.parentSource() < 0 ? allowed(owner == null ? null : owner.type())
 				: children.get(node.parentSource());
 			var id = assembly.sources().get(node.source()).donorId();
+			if (donor.equals(id)) return mask;
 			var parent = ProstheticLinks.lookup(level, id);
-			if (donor.equals(id)) {
-				if (parent != null) parent.configuredRole(assembly, node.source());
-				return mask;
-			}
 			if (parent == null) {
 				children.put(node.source(), ProstheticRole.ATTACH.bit());
 				continue;
 			}
-			var role = effective(parent.configuredRole(assembly, node.source()), mask);
+			var role = effective(parent.role(), mask);
 			children.put(node.source(), role == ProstheticRole.ATTACH ? mask : allowed(role.type()));
 		}
 		return hostId == null ? ProstheticRole.ALL : ProstheticRole.ATTACH.bit();

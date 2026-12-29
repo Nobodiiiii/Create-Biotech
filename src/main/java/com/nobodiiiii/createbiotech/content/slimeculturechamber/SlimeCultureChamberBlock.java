@@ -58,7 +58,7 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 
 	public static final MapCodec<SlimeCultureChamberBlock> CODEC = simpleCodec(SlimeCultureChamberBlock::new);
 	// The placeable item and the source model keep the original 3×4×3 grid.
-	static final int WIDTH = 3;
+	static final int WIDTH = ChamberDimensions.MIN_SPAN;
 	static final int HEIGHT = ChamberLayout.HEIGHT;
 	static final int PART_COUNT = WIDTH * WIDTH * HEIGHT;
 	static final int ANCHOR_PART = 4;
@@ -348,19 +348,24 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 			return;
 		}
 		ChamberDimensions size = be.dimensions();
+		// Structure mirrors transform the states but leave the controller's saved offsets unchanged.
+		// On even floors the side port moves relative to the hatch. On odd floors only the stand moves.
+		if (size.width() % 2 == 0 || size.frontOffset() != 0) {
+			ChamberDimensions mirrored = size.mirrored();
+			boolean even = size.width() % 2 == 0;
+			Direction left = facing.getClockWise();
+			BlockPos original = even ? size.port(anchor, facing, left) : size.coreFromAnchor(anchor, facing);
+			BlockPos reflected = even ? mirrored.port(anchor, facing, left) : mirrored.coreFromAnchor(anchor, facing);
+			int marker = even ? 3 : ChamberAssembly.FRONT;
+			if (level.isLoaded(reflected) && ChamberAssembly.belongs(level.getBlockState(reflected), state, marker)
+				&& (!level.isLoaded(original) || !ChamberAssembly.belongs(level.getBlockState(original), state, marker))) {
+				size = mirrored;
+				be.setDimensions(size);
+			}
+		}
 		if (!size.loaded(level, anchor, facing)) {
 			level.scheduleTick(anchor, this, ChamberLayout.RECHECK_INTERVAL_TICKS);
 			return;
-		}
-		// Mirroring flips the two central columns on even-width floors, but leaves saved NBT unchanged.
-		if (size.width() % 2 == 0) {
-			Direction left = facing.getClockWise();
-			int mirrored = size.width() - 1 - size.centerX();
-			if (!ChamberAssembly.belongs(level.getBlockState(anchor.relative(left, size.centerX())), state, 3)
-				&& ChamberAssembly.belongs(level.getBlockState(anchor.relative(left, mirrored)), state, 3)) {
-				size = new ChamberDimensions(size.width(), size.height(), size.depth(), mirrored);
-				be.setDimensions(size);
-			}
 		}
 		int expected = be.ruptured() ? size.layer() : size.volume();
 		for (int i = 0; i < expected; i++) {

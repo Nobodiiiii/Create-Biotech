@@ -28,7 +28,10 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.client.model.data.ModelData;
+import net.neoforged.neoforge.client.model.data.ModelProperty;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 
@@ -36,6 +39,8 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	static final int OPEN_TICKS = 8;
 	static final int DROP_TICKS = 12;
 	static final int RELEASE_TICKS = OPEN_TICKS * 2 + DROP_TICKS;
+	static final ModelProperty<Boolean> HATCH_ACTIVE = new ModelProperty<>();
+	private static final ModelData ACTIVE_DECK = ModelData.builder().with(HATCH_ACTIVE, true).build();
 
 	@Nullable
 	private final ChamberInventory inventory;
@@ -219,6 +224,21 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		return releaseTicks > 0;
 	}
 
+	@Override
+	public ModelData getModelData() {
+		return releasing() ? ACTIVE_DECK : ModelData.EMPTY;
+	}
+
+	private void setClientReleaseTicks(int ticks) {
+		boolean wasActive = releasing();
+		releaseTicks = ticks;
+		// Rebuild the section only when the moving panels take over or hand back the deck.
+		if (wasActive == releasing() || level == null || !level.isClientSide)
+			return;
+		requestModelDataUpdate();
+		level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_IMMEDIATE);
+	}
+
 	boolean ruptured() {
 		return ruptured;
 	}
@@ -234,7 +254,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 			animationTicks++;
 			pulse.clientTick();
 			if (releasing())
-				releaseTicks--;
+				setClientReleaseTicks(releaseTicks - 1);
 			return;
 		}
 		if (releasing()) {
@@ -440,7 +460,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		boolean wasRuptured = ruptured;
 		ruptured = tag.getBoolean("Ruptured");
 		pulse.read(tag, feed.consumed(), !tag.contains("Greenprint") && wasRuptured == ruptured);
-		releaseTicks = tag.getInt("ReleaseTicks");
+		setClientReleaseTicks(tag.getInt("ReleaseTicks"));
 		clientBoxes = tag.getInt("BoxCount");
 		clientPackage = tag.getBoolean("Packaged");
 	}

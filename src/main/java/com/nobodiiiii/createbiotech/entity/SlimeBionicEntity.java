@@ -372,6 +372,7 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		entityData.set(PROSTHETIC_SPACES, prostheticMounts.trackingData());
 		BionicLocomotionPolicy.refreshMovementSpeed(this);
 		if (mounts.isEmpty()) {
+			footSurface = Double.NaN;
 			entityData.set(PROSTHETIC_SUPPORT, false);
 			setBoundingBox(makeBoundingBox());
 		}
@@ -382,15 +383,23 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			&& getBionicTraits().has(BionicTrait.TAMEABLE) ? 0.8f : 1.0f;
 	}
 
+	// Server-only navigation datum. A suspended or airborne foot supplies no path height.
+	private double footSurface = Double.NaN;
+
+	public double prostheticGroundY() {
+		return hasProstheticSupport() && !prostheticHips().isEmpty() ? footSurface : Double.NaN;
+	}
+
 	public boolean hasProstheticSupport() {
 		return entityData.get(PROSTHETIC_SUPPORT);
 	}
 
 	/** Commit one completed server solve. Vanilla travel must not integrate this position again. */
-	public void acceptPhysicalMotion(Vec3 feet, Vec3 velocity, boolean support, boolean fallen) {
+	public void acceptPhysicalMotion(Vec3 feet, Vec3 velocity, boolean support, boolean fallen, double groundY) {
 		if (level().isClientSide || !hasPhysicalSkeleton() || !isAlive()) return;
 		double motionY = feet.y - getY();
 		boolean landed = support && !hasProstheticSupport();
+		footSurface = support && !fallen ? groundY : Double.NaN;
 		entityData.set(PROSTHETIC_SUPPORT, support);
 		setPos(feet);
 		setDeltaMovement(velocity);
@@ -799,8 +808,19 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	}
 
 	private void requestStride(Vec3 input, double speed) {
-		float magnitude = (float) (input.horizontalDistance() * speed);
-		strideIntent = input.z < 0 ? -magnitude : magnitude;
+		double magnitude = input.horizontalDistance() * speed;
+		var pose = SkeletonPose.current(this);
+		if (pose != null && magnitude > 0) {
+			var q = pose.root().rotation();
+			double up = 1 - 2 * (q.x() * q.x() + q.z() * q.z());
+			// Shorten the stroke while regaining balance or facing a new waypoint.
+			// Never keep kicking at full speed while the torso is lying on a ledge.
+			double upright = Math.clamp((up - 0.55) / 0.38, 0, 1);
+			var facing = q.rotate(new Vec3(0, 0, 1)).yRot(yBodyRot * Mth.DEG_TO_RAD);
+			double alignment = Math.clamp(facing.z / Math.max(0.01, facing.horizontalDistance()), 0.0, 1.0);
+			magnitude *= upright * alignment;
+		}
+		strideIntent = (float) (input.z < 0 ? -magnitude : magnitude);
 	}
 
 	/** Low byte is the swing amount, bit 8 the reverse flag and the high 16 bits the wrapped phase. */
@@ -817,7 +837,7 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			if (level().isClientSide) {
 				walkAnimation.update((gait & 255) / 255f, 1);
 			} else {
-				float amount = Math.min(0.5f, Math.abs(strideIntent) * 1.25f);
+				float amount = SlimeBionicAnimations.physicalCadence(strideIntent, mountedLegs().length());
 				walkAnimation.update(amount, 0.4f);
 				int speed = Math.round(Math.min(walkAnimation.speed(), 1) * 255);
 				boolean reverse = strideIntent == 0 ? (gait & 256) != 0 : strideIntent < 0;
@@ -835,9 +855,16 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			walkAnimation.update(0.0f, 0.4f);
 			return;
 		}
-		// Vanilla clamps movement * 4 to 1, so speeds above roughly 0.25 blocks/tick cannot raise
-		// cadence. Preserve the full configured bionic range and let the renderer cap swing angle.
-		float animationSpeed = Math.min(movement * 4.0f, SurgicalGait.maximumWalkAnimationSpeed(level()));
+		float animationSpeed = movement * 4.0f;
+		if (!hasPhysicalSkeleton() && onGround() && !isInLiquid() && !isPassenger() && !usesWildSlimeMovement()) {
+			// Match planted-foot travel to actual displacement, including slow walks.
+			// This is animation only. Ordinary creatures retain their vanilla movement.
+			var assembly = getAssembly();
+			var bounds = assembly == null ? null : assembly.bodyBounds();
+			if (bounds != null && bounds.groundedLegCount() >= 2)
+				animationSpeed = SlimeBionicAnimations.groundCadence(movement, bounds.legLength());
+		}
+		animationSpeed = Math.min(animationSpeed, SurgicalGait.maximumWalkAnimationSpeed(level()));
 		walkAnimation.update(animationSpeed, 0.4f);
 	}
 

@@ -1,8 +1,12 @@
 {
   "variants": {
-    "facing=south": { "model": "create_biotech:block/large_culture_chamber" },
-    "facing=west": { "model": "create_biotech:block/large_culture_chamber", "y": 90 },
-    "facing=north": { "model": "create_biotech:block/large_culture_chamber", "y": 180 },
-    "facing=east": { "model": "create_biotech:block/large_culture_chamber", "y": 270 }
+    "facing=south,joined=false": {"model": "create_biotech:block/large_culture_chamber"},
+    "facing=south,joined=true": {"model": "create_biotech:block/slime_culture_chamber/part_7"},
+    "facing=west,joined=false": {"model": "create_biotech:block/large_culture_chamber", "y": 90},
+    "facing=west,joined=true": {"model": "create_biotech:block/slime_culture_chamber/part_7", "y": 90},
+    "facing=north,joined=false": {"model": "create_biotech:block/large_culture_chamber", "y": 180},
+    "facing=north,joined=true": {"model": "create_biotech:block/slime_culture_chamber/part_7", "y": 180},
+    "facing=east,joined=false": {"model": "create_biotech:block/large_culture_chamber", "y": 270},
+    "facing=east,joined=true": {"model": "create_biotech:block/slime_culture_chamber/part_7", "y": 270}
   }
 }

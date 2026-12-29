@@ -24,19 +24,15 @@ public record JointProgramOpenPacket(ResourceLocation dimension, BlockPos pos, @
 	public enum LinkState { STATIONARY, AVAILABLE, RESERVED, SUSPENDED, FIXED, NECK, SHOULDER, ELBOW, HIP, KNEE }
 	public enum Result { OPEN, SAVED, CONFLICT, UNAVAILABLE, INVALID, CATALOG_CHANGED, SAMPLE, OUT_OF_RANGE, ROLE_RESTRICTED }
 
-	public record Status(JointTelemetry physical, double energy, double wear, double effort,
-		boolean exhausted, JointProgram.Mode mode) {
-		static final Status EMPTY = new Status(JointTelemetry.EMPTY, 100, 0, 0, false, JointProgram.Mode.RELAX);
+	public record Status(JointTelemetry physical, JointProgram.Mode mode) {
+		static final Status EMPTY = new Status(JointTelemetry.EMPTY, JointProgram.Mode.RELAX);
 
 		Status(FriendlyByteBuf in) {
-			this(JointTelemetry.read(in), in.readFloat(), in.readFloat(), in.readFloat(),
-				in.readBoolean(), in.readEnum(JointProgram.Mode.class));
+			this(JointTelemetry.read(in), in.readEnum(JointProgram.Mode.class));
 		}
 
 		void write(FriendlyByteBuf out) {
 			physical.write(out);
-			out.writeFloat((float) energy).writeFloat((float) wear).writeFloat((float) effort);
-			out.writeBoolean(exhausted);
 			out.writeEnum(mode);
 		}
 	}

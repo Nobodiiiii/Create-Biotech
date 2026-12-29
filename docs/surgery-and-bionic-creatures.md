@@ -28,7 +28,7 @@ Combine one surgical joint, two electron tubes, one bionic mechanism and a brass
 1. Start with a short hammer on its own Sable body. Put the joint at the handle end and prepare a creature on a stationary surgical table.
 2. With both hands empty, sneak and right-click the joint. Within 60 seconds, stand within 12 blocks of the joint and right-click a free spot on the table. Selecting the same joint again cancels.
 3. Use a wrench to point the green face of the six-pixel socket toward the machine. Glue it to the side of the torso. The socket stays fixed at the position and angle you set on the table. The machine pivots where its joint block meets the socket. **Leave the socket seam free of anatomical joint items.**
-4. Stop sneaking and right-click the joint block on the machine. Open **Physical limb** in the lower panel and choose **Shoulder**. Optionally add **Hammer swing** from **Presets**. Click the check mark or press Ctrl+S to save the joint type and program together.
+4. Stop sneaking and right-click the joint block on the machine with empty hands. Open **Physical limb** in the lower panel and choose **Shoulder**. Optionally add **Hammer swing** from **Presets**. Click the check mark or press Ctrl+S to save the joint type and program together.
 5. Box the connected creature and release it near the hammer with space for the machine to approach and align. The machine keeps its mass, gravity and collision. Each physical body accepts one connection. Build separate machines for multiple arms.
 
 When the creature selects this arm to attack, a block on the machine must sweep through the target during the contact window. Each swing can hit once. Each machine contributes up to eight blocks of reach from its pad. Independent physical arms use standard unarmed damage and cadence and cannot hold weapons or other items.
@@ -44,6 +44,8 @@ Right-click the joint block to change its role. The default, **Attach only**, fo
 | Anatomical or physical thigh under a hip | Attach only, Knee |
 | Head, forearm or lower leg | Attach only |
 
+Right-click with empty hands to edit the joint. Hold a block to build directly on the face you aim at. An empty main hand lets you place a block from your offhand. The creature yields to its own joint under the crosshair. While holding a block or wrench, you can also target the other blocks on that machine. Terrain and other creatures still obstruct the ray and placement.
+
 An elbow or knee directly on the torso works as a programmable hinge on one axis. It adds no attacking arm or walking leg. To make a segmented limb, glue the second socket to the first. The second machine connects at the far end of the first machine. For example, choose Shoulder for the upper arm and Elbow for the forearm. An intermediate **Attach only** mount passes the parent’s restrictions to the next socket.
 
 You can choose a type before mounting. If you move the socket, unavailable types appear dimmed. An incompatible saved choice temporarily acts as **Attach only**. Restore a compatible mounting point or choose an available type and save.
@@ -52,48 +54,45 @@ You can choose a type before mounting. If you move the socket, unavailable types
 
 Glue one socket to each side of the lower torso. Attach a separate Sable body to each socket with the green pad facing the creature and the sole facing the ground. Right-click each joint block, select **Hip** under **Physical limb** and save. To add lower legs, glue a second socket to each hip socket and choose **Knee** on each lower leg. Each hip and its knee share a stride.
 
-Start with empty programs and give the creature a movement target. The legs can start a stride even when the organic body is off the ground. One foot lifts while the other pushes back. Autonomous walkers with entirely mechanical legs need traction to move. Swinging in midair supplies no thrust. Ground support counts for program conditions, and bracing against a wall can push the creature back. The body shifts its weight toward a planted foot and tries to right itself after a fall if it can find support. A heavy arm can tip the creature over. If the feet move without making progress, check their reach, clearance and drive power.
+Leave the programs empty and give the creature a destination on flat ground. Multi-legged creatures coordinate their steps by hip position and shorten their stride on sharp turns or when losing balance. The feet need traction, but the organic body can be off the ground. The creature shifts its weight toward the planted foot and uses ground support to stand up after a fall. Hitting a wall can push it back. If it swings its legs in place, check both hip settings, ground contact and clearance between the feet.
 
 ### Program the drive
 
-Right-click the joint to open the same free-form canvas as the biocomputer. Drag an event hat anywhere, snap commands below it and drop values, operators and sensors into their sockets. Drag on empty space to select, middle-drag to pan, scroll to zoom and right-click for the context menu. Use Ctrl+C/V, Ctrl+Z/Y and Ctrl+S for copy/paste, undo/redo and save. The lower panel previews events and redstone signals or inserts preset scripts.
+**Choose a physical limb and save an empty program to start.** The motor adjusts to the machine’s mass, rotational inertia, support and current action. It limits force when blocked. Add a program to customize motion or control redstone.
 
-For example, place an if block under the shoulder event. Compare the redstone input with 7 using the greater-than operator. Inside that branch, add pitch equal to the input times 3. Signal 7 leaves the arm at its native pose. Signal 12 adds 36 degrees.
+Right-click the joint to open the same canvas as the biocomputer. **Events** and **Drive** each offer eight blocks. Drag an event hat onto the canvas and snap drive blocks below it. Use the dropdowns on the blocks to change events, axes and modes. Choose readings from **Sensors** and combine them with operators in argument sockets.
 
-The workspace holds 128 steps plus one free hat, up to 512 nodes including empty sockets and disconnected blocks, and 30 KiB of encoded canvas data. Detached blocks retain their positions without executing. Variables are shared between stacks for the current tick. Legacy event lists load as equivalent stacks.
+To start a tool only after the arm lifts, drag out **On native drive** and choose **On shoulder drive** from its dropdown. Add an if block with the condition **actual pitch < −20°** and put **Set redstone output** with a value of 15 inside the branch. If an obstacle stops the arm short, the tool stays off.
 
-An empty program keeps the motion generated for the selected physical joint. This is the native motion used by the drive events and blend setting. Attach only can respond to movement, injury, targets and redstone. Matching event stacks run from top to bottom each tick. Angles add up to ±180° per axis. The last blend, power and redstone values win. Zero native blend keeps the pivot attached while you control orientation. Zero drive power lets the joint swing freely around the attached pivot. Wave periods range from 4 to 400 ticks. The four side faces read the strongest redstone input and the foot powers its supporting block.
-
-Try the hammer preset to tilt −30° on windup, raise power to 170% and emit signal 15 at contact, then recover at 75% power. For a servo, set native blend to zero and map side input to 90° pitch. Arm events only run for the selected arm, including on creatures with multiple arms per side.
-
-### Motor control and feedback
-
-The preview uses simulated readings and spends no charge. The **Live** tab samples the running joint every 10 game ticks while you are in reach. You can compare its motion with a draft before saving. The native angles describe what the creature wants to do. Actual angles and rates under **Feedback** come from the physical joint. For example, add a condition to the shoulder event that sends signal 15 only when actual pitch falls below −20°. The tool waits for the arm to move even when something blocks its path.
-
-| Motor block | Effect |
+| Goal | Controls |
 | --- | --- |
-| Stiffness, damping and torque limit | Each defaults to 100% and accepts 0–200%. Stiffness pulls toward the target, damping resists oscillation and the torque limit caps motor torque. Zero torque limit or zero power releases the motor. |
-| Target pitch, yaw or roll | Set an angle relative to the parent along local X, Y or Z, up to ±180°. Unspecified axes start at the measured angles for this tick. |
-| Pitch, yaw or roll rate | Request up to ±720°/s per axis. Other axes default to zero. Joint limits, available torque and load still constrain movement. |
-| Hold, release or resume native motion | Holding continuously targets the angles measured when the hold started. Release lets the limb swing. Resuming native motion clears angle offsets and sets blend back to 100%. The last mode chosen in a tick wins. |
+| Adjust native motion | The creature generates native motion for the selected joint. A blend of 100% keeps it all. At 0%, the program controls orientation while the pivot stays attached. Add pitch, yaw or roll, scale the offset with redstone, or use a wave with a period of 4–400 ticks. |
+| Set an angle or rate | Target angles are relative to the parent, up to ±180° per axis. Rates go up to ±720°/s per axis. Elbows and knees bend along one axis. |
+| Pause or resume | **Hold current joint angles** maintains the pose measured when the hold began. **Release joint** lets it swing freely. **Resume native motion** clears offsets and restores 100% native motion. |
+| Control redstone | The four side faces read the strongest signal. The base sends 0–15 to its supporting block. Output returns to zero on ticks without an output command. **When this arm attacks** responds only to that arm. |
 
-Grounding applies to the whole creature. Support applies to this limb alone. Joint force and support force are in newtons. Slip and center of mass speed use blocks per second. Center offsets use blocks relative to the creature. The slip event needs contact and at least 0.2 blocks per second of slip. The tilt event starts when the combined magnitude of body pitch and roll reaches 20°. A separate event detects falls.
+Open **Presets** to add scripts to the existing canvas.
 
-- **Plant foot** holds a loaded foot. When it slips, damping rises to 160% and the base emits signal 8.
-- **Rotor** requests 90°/s of yaw with redstone power and holds the angle when power stops. Choose a joint that can turn about Y. Elbows and knees have a limited hinge axis.
-- **Load limit** sets the torque cap to 65% and sends signal 10 above 100% load. It releases the motor at low charge and sends signal 15 after a breakdown.
+| Preset | Effect |
+| --- | --- |
+| Hammer swing | Adds −30° pitch during windup, then +15° and signal 15 during the strike. The arm recovers automatically. |
+| Sentry scan | Sweeps 35° to each side over a 120-tick cycle while idle. Outputs 15 with a target. |
+| Redstone servo | Maps input 0–15 to pitch 0–90°. |
+| Redstone clutch | Releases the joint with a signal and resumes native motion when the signal stops. |
+| Attack relay | Outputs 15 while this arm attacks. |
+| Rotor | Turns at 90°/s around the yaw axis with a signal and holds when the signal stops. Choose a joint that allows yaw. |
 
-### Charge and maintenance
+Preview events and redstone input without moving the machine. **Live** shows the saved program running on the server, including actual joint angles, load, support and redstone input and output. Under **Sensors**, you can also check for slip, body tilt and falls. Grounding applies to the whole creature. Support applies to this part alone.
 
-Each joint starts with 100 charge and recovers under light use. Heavy loads, rapid movement and higher power settings increase consumption. Load reflects forces and tracking error. Effort reports how hard the motor worked last tick. Below 20 charge the drive weakens. An empty motor rests until it reaches 15 charge. Released and idle joints recharge faster. Right-click with a **Slimeball** to add 35 charge.
-
-A powered joint accumulates wear after more than 40 consecutive ticks above 100% load. It starts losing strength at 70 wear. At 100 wear the motor stops, but the program can still monitor sensors and output redstone. Right-click with a **Brass Sheet** to remove 40 wear. Only useful repairs and refills consume materials. Charge and wear stay with the block when you pick it up.
+- Drag on empty space to select, middle-drag to pan, scroll to zoom and right-click for the menu. Use Ctrl+C/V to copy and paste, Ctrl+Z/Y to undo and redo, and Ctrl+S to save.
+- Each tick starts with native motion. Matching scripts run from top to bottom. Angle offsets add up. The last mode, blend and redstone settings win. Variables are shared for that tick. Loose blocks stay on the canvas without running.
+- Each joint allows 128 steps plus one free event hat. The limit is 512 nodes including empty sockets and loose blocks, and 30 KiB of saved canvas data.
 
 ### Disconnecting and troubleshooting
 
 If the table reports that an anatomical joint cannot connect directly to a prosthetic socket (`limb_prosthetic`), it leaves the joint item in your inventory. Glue the socket in place, then right-click the machine's joint block and choose **Physical limb**. To add an anatomical joint to a body part that carries a socket, pick a seam between two tissue parts.
 
-When an old pairing first loads, a joint that directly drove a socket supplies its type to the prosthetic block once. The old joint remains on the table for wrench recovery only. Change the type through **Physical limb** from then on.
+**Upgrading an older world** preserves pairings and physical limb types already saved on the blocks. Old motor programs no longer load. Rebuild any scripts you still need. If an anatomical joint used to drive a socket directly, recover it with a wrench and select the type manually under **Physical limb**.
 
 When a machine splits, the piece carrying the original joint block stays paired with the same limb. Disassembly into stationary blocks preserves the pairing. Reassemble to restore the drive. If two paired joints share one physical body, both drives pause until the machines separate.
 
