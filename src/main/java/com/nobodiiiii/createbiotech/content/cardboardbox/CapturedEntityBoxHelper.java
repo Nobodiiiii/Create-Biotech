@@ -10,8 +10,10 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -86,6 +88,10 @@ public class CapturedEntityBoxHelper {
 	private static final LoadingCache<CustomData, CaptureMetadata> CAPTURED_METADATA = CacheBuilder.newBuilder()
 		.weakKeys()
 		.build(CacheLoader.from(CapturedEntityBoxHelper::readCaptureMetadata));
+	// Replacing or clearing the capture replaces the component. Cache only species, never the assembly.
+	private static final LoadingCache<CustomData, Set<EntityType<?>>> BIONIC_DONORS = CacheBuilder.newBuilder()
+		.weakKeys().maximumSize(256)
+		.build(CacheLoader.from(CapturedEntityBoxHelper::readBionicDonors));
 	// Computed lazily, once per immutable component. Values never retain the weak key or its NBT.
 	private static final LoadingCache<CustomData, HashCode> CAPTURE_FINGERPRINTS = CacheBuilder.newBuilder()
 		.weakKeys()
@@ -479,6 +485,28 @@ public class CapturedEntityBoxHelper {
 	public static EntityType<?> getCapturedEntityType(ItemStack stack) {
 		ResourceLocation entityId = ResourceLocation.tryParse(captureMetadata(stack).entityId());
 		return entityId == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(entityId).orElse(null);
+	}
+
+	public static void collectCapturedDonors(ItemStack stack, Set<EntityType<?>> donors) {
+		EntityType<?> type = getCapturedEntityType(stack);
+		if (type == null)
+			return;
+		if (type != CBEntityTypes.SLIME_BIONIC.get()) {
+			donors.add(type);
+			return;
+		}
+		CustomData component = CBItemData.getReadOnlyComponent(stack);
+		if (component != null)
+			donors.addAll(BIONIC_DONORS.getUnchecked(component));
+	}
+
+	private static Set<EntityType<?>> readBionicDonors(CustomData component) {
+		CompoundTag entity = capturedEntityTag(component);
+		if (entity == null)
+			return Set.of();
+		var donors = new HashSet<EntityType<?>>();
+		SlimeBionicEntity.forEachSavedDonorType(entity, id -> BuiltInRegistries.ENTITY_TYPE.getOptional(id).ifPresent(donors::add));
+		return Set.copyOf(donors);
 	}
 
 	/**

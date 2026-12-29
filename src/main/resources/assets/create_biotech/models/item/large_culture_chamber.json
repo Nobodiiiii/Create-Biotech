@@ -1,3 +1,6 @@
 {
-  "parent": "create_biotech:block/large_culture_chamber"
+  "parent": "create_biotech:block/large_culture_chamber",
+  "display": {
+    "gui": { "rotation": [25, 35, 0], "scale": [0.625, 0.625, 0.625] }
+  }
 }

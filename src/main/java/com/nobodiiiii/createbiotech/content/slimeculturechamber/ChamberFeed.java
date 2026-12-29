@@ -1,6 +1,9 @@
 package com.nobodiiiii.createbiotech.content.slimeculturechamber;
 
+import javax.annotation.Nullable;
+
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintData;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintModelSize;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
 import com.nobodiiiii.createbiotech.registry.CBFluids;
@@ -21,6 +24,7 @@ final class ChamberFeed implements IFluidHandler {
 	private long intakeTick = Long.MIN_VALUE;
 	private int intake;
 	private float maxHealth;
+	private boolean oversized;
 	private long required;
 	private long consumed;
 
@@ -28,24 +32,38 @@ final class ChamberFeed implements IFluidHandler {
 		this.owner = owner;
 	}
 
-	// Resolve attributes (including surgical assemblies) once, never during pipe simulation.
-	void bind(ServerLevel level) {
-		maxHealth = 0;
-		required = 0;
+	@Nullable
+	LivingEntity createBody(ServerLevel level) {
 		CompoundTag tag = GreenprintData.cultivationEntity(owner.specimen());
 		if (tag == null)
-			return;
+			return null;
 		Entity entity = EntityType.loadEntityRecursive(tag, level, e -> e);
 		if (!(entity instanceof LivingEntity living) || living instanceof Player || !living.isAlive()
 			|| living instanceof SlimeBionicEntity bionic && bionic.getAssembly() == null)
+			return null;
+		return living;
+	}
+
+	// Resolve attributes (including surgical assemblies) once, never during pipe simulation.
+	void bind(ServerLevel level) {
+		maxHealth = 0;
+		oversized = false;
+		required = 0;
+		GreenprintModelSize size = GreenprintModelSize.read(owner.specimen());
+		if (size == null)
+			return;
+		LivingEntity living = createBody(level);
+		if (living == null)
 			return;
 		float health = living.getMaxHealth();
 		if (!Float.isFinite(health) || health <= 0)
 			return;
 		maxHealth = health;
+		oversized = ChamberSpace.oversized(size);
 		// Use the dish's price per health point, independently of its tank capacity.
 		required = (long) (Math.ceil(health) * CBConfigs.SERVER.petriDish.fluidPerHealth.get());
-		consumed = Math.min(consumed, required);
+		if (!owner.ruptured())
+			consumed = Math.min(consumed, required);
 	}
 
 	void reset() {
@@ -58,8 +76,13 @@ final class ChamberFeed implements IFluidHandler {
 		return maxHealth;
 	}
 
+	boolean oversized() {
+		return oversized;
+	}
+
 	long required() {
-		return required;
+		// A ruptured chamber paid in full. A price change on reload applies only to the next body.
+		return owner.ruptured() && consumed > 0 && required > 0 ? consumed : required;
 	}
 
 	long consumed() {
@@ -67,7 +90,7 @@ final class ChamberFeed implements IFluidHandler {
 	}
 
 	boolean mature() {
-		return required > 0 && consumed == required;
+		return consumed > 0 && consumed == required();
 	}
 
 	void save(CompoundTag tag) {
@@ -82,6 +105,7 @@ final class ChamberFeed implements IFluidHandler {
 	void readClient(CompoundTag tag) {
 		required = tag.getLong("Required");
 		consumed = tag.getLong("Consumed");
+		oversized = tag.getBoolean("Oversized");
 	}
 
 	@Override
@@ -107,7 +131,7 @@ final class ChamberFeed implements IFluidHandler {
 
 	@Override
 	public int fill(FluidStack resource, FluidAction action) {
-		if (!(owner.getLevel() instanceof ServerLevel level) || owner.isRemoved() || owner.hasPackage()
+		if (!(owner.getLevel() instanceof ServerLevel level) || owner.isRemoved() || owner.hasPackage() || owner.ruptured()
 			|| required <= consumed || !isFluidValid(0, resource))
 			return 0;
 		long now = level.getGameTime();

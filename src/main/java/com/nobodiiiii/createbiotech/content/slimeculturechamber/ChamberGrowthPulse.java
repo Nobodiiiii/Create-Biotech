@@ -27,6 +27,19 @@ final class ChamberGrowthPulse {
 		return required > 0 && to >= required && age >= READY_AT;
 	}
 
+	boolean settled(long required) {
+		return required > 0 && to >= required && age >= ANIMATION_TICKS;
+	}
+
+	// Use the existing pause before extraction, even if a chunk boundary delayed the break.
+	void beginExtension() {
+		age = ANIMATION_TICKS;
+	}
+
+	float extension(float partialTick) {
+		return smooth(ANIMATION_TICKS, READY_AT, age + partialTick);
+	}
+
 	Event tick(long consumed, long required) {
 		if (consumed == 0 || required == 0 || ready(required))
 			return Event.NONE;
@@ -74,7 +87,7 @@ final class ChamberGrowthPulse {
 		return smooth(SQUASH_END, EXPAND_END, t) - smooth(EXPAND_END, ANIMATION_TICKS, t);
 	}
 
-	private static float smooth(int start, int end, float tick) {
+	static float smooth(float start, float end, float tick) {
 		float t = Mth.clamp((tick - start) / (end - start), 0, 1);
 		return t * t * (3 - 2 * t);
 	}

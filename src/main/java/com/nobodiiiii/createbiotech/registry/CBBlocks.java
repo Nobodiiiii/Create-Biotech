@@ -185,7 +185,8 @@ public class CBBlocks {
 		BLOCKS.register("large_culture_chamber",
 			() -> new LargeCultureChamberBlock(CBSharedProperties.createStone()
 				.sound(SoundType.WOOD)
-				.mapColor(MapColor.COLOR_LIGHT_BLUE)));
+				.mapColor(MapColor.COLOR_LIGHT_BLUE)
+				.noOcclusion()));
 
 	public static final DeferredHolder<Block, ComputerChamberBlock> EMPTY_COMPUTER = BLOCKS.register("empty_biocomputer",
 		() -> new ComputerChamberBlock(CBSharedProperties.createSoftMetal()

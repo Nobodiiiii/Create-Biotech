@@ -71,8 +71,8 @@ public final class FrogPortalBeltTransfer {
 		return waiting ? new MouthTransfer(item.stack, nextSlot) : null;
 	}
 
-	public static List<Entity> mouthPassengers(ServerLevel level, BlockPos pos, Direction movement) {
-		BlockEntity segment = SubLevelCompat.getLoadedBlockEntity(level, pos);
+	public static List<Entity> mouthPassengers(BlockEntity segment, Direction movement) {
+		BlockPos pos = segment.getBlockPos();
 		if (segment instanceof BeltBlockEntity belt && Math.abs(belt.getSpeed()) >= 1
 			&& belt.getMovementFacing() == movement && BeltBlock.canTransportObjects(belt.getBlockState())) {
 			BeltBlockEntity controller = belt.getControllerBE();

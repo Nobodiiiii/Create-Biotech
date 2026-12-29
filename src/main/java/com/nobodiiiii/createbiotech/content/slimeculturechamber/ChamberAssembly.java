@@ -19,7 +19,11 @@ import com.simibubi.create.content.decoration.palettes.AllPaletteBlocks;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -29,8 +33,8 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 /** Converts a hand-built shell to the same parts, controller and ports used by the chamber item. */
 final class ChamberAssembly {
-	private static final int FRONT = ANCHOR_PART + WIDTH;
-	private static final int LAYER = WIDTH * WIDTH;
+	static final int FRONT = ANCHOR_PART + WIDTH;
+	static final int LAYER = WIDTH * WIDTH;
 	private static final int ROOF_START = PART_COUNT - LAYER;
 	private static final int SWAP_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 
@@ -127,6 +131,53 @@ final class ChamberAssembly {
 		return source != null && level.setBlock(pos, base.setValue(PART, part).setValue(SOURCE, source), SWAP_FLAGS);
 	}
 
+	static boolean canChangeShell(ServerLevel level, BlockPos anchor) {
+		return !level.isDebug() && !level.restoringBlockSnapshots && !level.captureBlockSnapshots
+			&& ChamberLayout.isLoaded(level, anchor.offset(-1, 0, -1), WIDTH);
+	}
+
+	/** The controller has already marked the floor as independent of the shell. */
+	static void burst(ServerLevel level, BlockPos anchor, BlockState base) {
+		Direction facing = base.getValue(FACING);
+		List<BlockPos> changed = new ArrayList<>(PART_COUNT - LAYER);
+		for (int part = LAYER; part < PART_COUNT; part++) {
+			BlockPos pos = partPos(anchor, facing, part);
+			BlockState state = level.getBlockState(pos);
+			if (!belongs(state, base, part))
+				continue;
+			if (!level.setBlock(pos, state.getFluidState().createLegacyBlock(), SWAP_FLAGS | Block.UPDATE_SUPPRESS_DROPS))
+				continue;
+			changed.add(pos);
+			BlockState material = original(state);
+			if (!material.isAir())
+				level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, material),
+					pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, 5, .25, .25, .25, .08);
+		}
+		for (BlockPos pos : changed)
+			notifyNeighbors(level, pos);
+		level.playSound(null, anchor.above(2), SoundEvents.GLASS_BREAK, SoundSource.BLOCKS, 1.2f, .8f);
+	}
+
+	/** A rebuilt shell can be joined to the existing controller without replacing its inventory or ports. */
+	static boolean tryRepair(ServerLevel level, BlockPos anchor, BlockState base) {
+		if (!built(base) || !canChangeShell(level, anchor))
+			return false;
+		Direction facing = base.getValue(FACING);
+		for (int part = LAYER; part < PART_COUNT; part++)
+			if (sourceOf(level.getBlockState(partPos(anchor, facing, part)), part) == null)
+				return false;
+		for (int part = LAYER; part < PART_COUNT; part++) {
+			if (!belongs(level.getBlockState(anchor), base, ANCHOR_PART)
+				|| !install(level, partPos(anchor, facing, part), base, part)) {
+				restoreShell(level, anchor, base, LAYER);
+				return false;
+			}
+		}
+		for (int part = LAYER; part < PART_COUNT; part++)
+			notifyNeighbors(level, partPos(anchor, facing, part));
+		return true;
+	}
+
 	static boolean built(BlockState state) {
 		return state.getValue(SOURCE) != Source.PLACED;
 	}
@@ -137,9 +188,12 @@ final class ChamberAssembly {
 	}
 
 	static BlockState original(BlockState state) {
-		Block fixed = fixedMaterial(state.getValue(PART));
-		if (fixed != null)
-			return fixed.defaultBlockState();
+		int part = state.getValue(PART);
+		Block fixed = fixedMaterial(part);
+		if (fixed != null) {
+			BlockState material = fixed.defaultBlockState();
+			return part == FRONT ? material.setValue(FACING, state.getValue(FACING)) : material;
+		}
 		Source source = state.getValue(SOURCE);
 		Block pane = source == Source.FRAMED || source == Source.WET_FRAMED
 			? AllPaletteBlocks.FRAMED_GLASS_PANE.get() : Blocks.GLASS_PANE;
@@ -157,8 +211,12 @@ final class ChamberAssembly {
 	}
 
 	static void restoreShell(Level level, BlockPos anchor, BlockState reference) {
+		restoreShell(level, anchor, reference, 0);
+	}
+
+	private static void restoreShell(Level level, BlockPos anchor, BlockState reference, int firstPart) {
 		List<BlockPos> changed = new ArrayList<>(PART_COUNT);
-		for (int part = 0; part < PART_COUNT; part++) {
+		for (int part = firstPart; part < PART_COUNT; part++) {
 			if (part == ANCHOR_PART)
 				continue;
 			BlockPos pos = partPos(anchor, reference.getValue(FACING), part);

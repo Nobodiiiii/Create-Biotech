@@ -3,6 +3,7 @@ package com.nobodiiiii.createbiotech.compat.jei;
 import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
+import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxIconRenderer;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxItem;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityRenderTime;
 import com.nobodiiiii.createbiotech.foundation.render.CachedRenderEntity;
@@ -13,6 +14,7 @@ import com.nobodiiiii.createbiotech.registry.CBItems;
 import mezz.jei.api.gui.ingredient.IRecipeSlotDrawable;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -52,6 +54,7 @@ public final class CapturedEntityBoxJeiRenderer {
 			CAPTURED_ENTITY.clear();
 			return false;
 		}
+		CapturedEntityBoxIconRenderer.prepareGuiLighting(graphics);
 		if (CURRENT_SLOT_HOVERED.get()) {
 			ItemStack displayedBox = getHoveredBoxStack(stack);
 			graphics.renderItem(displayedBox, x, y);
@@ -72,6 +75,7 @@ public final class CapturedEntityBoxJeiRenderer {
 			GuiEntityItemElement.of(entity)
 				.blockCentered()
 				.autoScale(1.0f)
+				.packedLight(LightTexture.FULL_BRIGHT)
 				.renderInGuiSlot(graphics, ENTITY_ITEM_TRANSFORM, x, y));
 	}
 

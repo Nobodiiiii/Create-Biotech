@@ -63,6 +63,8 @@ public final class BakedCapturedEntityIcon {
 	private final float[] geometry;
 	private final int[] attributes;
 	@Nullable
+	private int[] printColors;
+	@Nullable
 	private final EntityGeometry.Bounds bodyBounds;
 	private final int[] quadParts;
 	private final List<BodyPart> parts;
@@ -169,15 +171,56 @@ public final class BakedCapturedEntityIcon {
 	}
 
 	public float span() {
-		return bodyBounds == null ? 0 : Math.max(bodyBounds.sizeX(), bodyBounds.sizeZ());
+		return Math.max(width(), depth());
+	}
+
+	public float width() {
+		return bodyBounds == null ? 0 : bodyBounds.sizeX();
+	}
+
+	public float depth() {
+		return bodyBounds == null ? 0 : bodyBounds.sizeZ();
 	}
 
 	public float height() {
 		return bodyBounds == null ? 0 : bodyBounds.sizeY();
 	}
 
+	EntityGeometry.Bounds projectedBounds(Matrix4f transform) {
+		EntityGeometry.Bounds bounds = new EntityGeometry.Bounds();
+		Vector3f point = new Vector3f();
+		for (int i = 0; i < geometry.length; i += FLOATS_PER_VERTEX) {
+			transform.transformPosition(geometry[i], geometry[i + 1], geometry[i + 2], point);
+			bounds.include(point);
+		}
+		return bounds;
+	}
+
 	void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
 		render(poseStack, buffer, packedLight, null);
+	}
+
+	/** Only a flattened print needs its original relief when the pack lights it as a single plane. */
+	void renderOnSurface(PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+		boolean shadePrint = bodyBounds == null && ShadersModHelper.isShaderPackInUse()
+			&& !ShadersModHelper.isRenderingShadowPass();
+		render(poseStack, buffer, packedLight, null, shadePrint ? printColors() : null);
+	}
+
+	private int[] printColors() {
+		if (printColors != null)
+			return printColors;
+		// The same cached icon can also appear in the GUI or be reused after a shader toggle.
+		int[] colors = new int[attributes.length / INTS_PER_VERTEX];
+		for (int v = 0; v < colors.length; v++) {
+			int attr = v * INTS_PER_VERTEX;
+			int normal = v * FLOATS_PER_VERTEX + 5;
+			int argb = Integer.rotateRight(attributes[attr], 8);
+			colors[v] = attributes[attr + 1] == LIGHT_SENTINEL
+				? CapturedEntityBoxIconRenderer.shadePrint(argb, geometry[normal], geometry[normal + 1], geometry[normal + 2])
+				: argb;
+		}
+		return printColors = colors;
 	}
 
 	@FunctionalInterface
@@ -192,13 +235,18 @@ public final class BakedCapturedEntityIcon {
 
 	public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
 		@Nullable Deformation deformation) {
+		render(poseStack, buffer, packedLight, deformation, null);
+	}
+
+	private void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
+		@Nullable Deformation deformation, @Nullable int[] surfaceColors) {
 		if (isEmpty())
 			return;
 
 		// Both flattened icons and deformable bodies replay materials in capture order.
 		boolean startedGroup = renderTypes.length > 1 && IrisRenderGroups.maybeStartGroup(buffer);
 		try {
-			replay(poseStack, buffer, packedLight, deformation);
+			replay(poseStack, buffer, packedLight, deformation, surfaceColors);
 		} finally {
 			if (startedGroup)
 				IrisRenderGroups.endGroup(buffer);
@@ -206,9 +254,14 @@ public final class BakedCapturedEntityIcon {
 	}
 
 	private void replay(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
-		@Nullable Deformation deformation) {
+		@Nullable Deformation deformation, @Nullable int[] surfaceColors) {
 		PoseStack.Pose pose = poseStack.last();
 		Matrix4f matrix = pose.pose();
+		if (surfaceColors != null) {
+			// The shader should apply sunlight and received shadows to the paper, not shade the body twice.
+			var face = CapturedEntityBoxIconRenderer.ICON_FACE;
+			pose.transformNormal(face.getStepX(), face.getStepY(), face.getStepZ(), NORMAL_SCRATCH);
+		}
 		int vertex = 0;
 		for (int group = 0; group < renderTypes.length; group++) {
 			RenderType type = renderTypes[group];
@@ -230,12 +283,13 @@ public final class BakedCapturedEntityIcon {
 				if (deformation != null)
 					deformation.apply(quadParts[vertex / 4], POSITION_SCRATCH);
 				matrix.transformPosition(POSITION_SCRATCH);
-				pose.transformNormal(geometry[floatBase + 5], geometry[floatBase + 6], geometry[floatBase + 7],
-					NORMAL_SCRATCH);
-				int color = attributes[intBase];
+				if (surfaceColors == null)
+					pose.transformNormal(geometry[floatBase + 5], geometry[floatBase + 6], geometry[floatBase + 7],
+						NORMAL_SCRATCH);
+				int color = surfaceColors == null ? Integer.rotateRight(attributes[intBase], 8) : surfaceColors[vertex];
 				int light = attributes[intBase + 1];
 				consumer.addVertex(POSITION_SCRATCH.x(), POSITION_SCRATCH.y(), POSITION_SCRATCH.z(),
-					Integer.rotateRight(color, 8), geometry[floatBase + 3], geometry[floatBase + 4],
+					color, geometry[floatBase + 3], geometry[floatBase + 4],
 					attributes[intBase + 2], light == LIGHT_SENTINEL ? packedLight : light,
 					NORMAL_SCRATCH.x(), NORMAL_SCRATCH.y(), NORMAL_SCRATCH.z());
 			}

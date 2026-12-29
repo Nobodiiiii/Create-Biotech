@@ -142,7 +142,7 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 
 		if (GiantFrogBlock.isFactory(state)) {
 			be.tickServerBeltTransfer();
-			be.tickMouthBeltPassengers(serverLevel, pos, state);
+			be.tickFactoryMouth(serverLevel, pos, state);
 			return;
 		}
 		be.tickHunting(serverLevel, pos, state);
@@ -212,10 +212,21 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 				FrogStomachSpace.entityMouthEntryVelocity());
 	}
 
-	private void tickMouthBeltPassengers(ServerLevel level, BlockPos pos, BlockState state) {
+	private void tickFactoryMouth(ServerLevel level, BlockPos pos, BlockState state) {
 		Direction facing = getFacing(state);
 		BlockPos beltPos = GiantFrogBlock.getMouthExitPos(pos, facing);
-		List<Entity> passengers = FrogPortalBeltTransfer.mouthPassengers(level, beltPos, facing.getOpposite());
+		BlockEntity belt = SubLevelCompat.getLoadedBlockEntity(level, beltPos);
+		boolean hasBelt = belt instanceof BeltBlockEntity || belt instanceof SlimeBeltBlockEntity
+			|| belt instanceof MagmaBeltBlockEntity;
+		if (!hasBelt) {
+			if (!hasActiveBeltTransfer())
+				tickHunting(level, pos, state);
+			return;
+		}
+
+		// Even a stopped belt occupies the mouth. Cancel any pull started before it was placed.
+		pendingEat = null;
+		List<Entity> passengers = FrogPortalBeltTransfer.mouthPassengers(belt, facing.getOpposite());
 		if (passengers.isEmpty())
 			return;
 		MinecraftServer server = level.getServer();
@@ -620,7 +631,8 @@ public class GiantFrogBlockEntity extends SmartBlockEntity {
 		AABB bounds = getCaptureBounds(pos, state);
 		Vec3 frogCenter = getCaptureCenter(bounds);
 		List<Slime> slimes = level.getEntitiesOfClass(Slime.class, bounds,
-			slime -> slime.getType() == EntityType.SLIME && slime.canUsePortal(false) && !slime.isOnPortalCooldown());
+			slime -> (slime.getType() == EntityType.SLIME || slime.getType() == EntityType.MAGMA_CUBE)
+				&& slime.canUsePortal(false) && !slime.isOnPortalCooldown());
 		return slimes.stream()
 			.min(Comparator.comparingDouble(slime -> slime.distanceToSqr(frogCenter)))
 			.orElse(null);

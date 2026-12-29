@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 import com.mojang.logging.LogUtils;
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
@@ -14,6 +15,7 @@ import net.minecraft.Util;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 
 /** Meals remain durable until their placement snapshot is ready. New kills append behind the in-flight batch. */
 final class DevourGrowthQueue {
@@ -58,6 +60,11 @@ final class DevourGrowthQueue {
 	}
 
 	int size() { return meals.size(); }
+
+	void forEachDonorType(Consumer<ResourceLocation> consumer) {
+		for (var meal : meals)
+			consumer.accept(meal.profile().entityTypeId());
+	}
 
 	void add(Meal meal) { meals.add(meal); }
 

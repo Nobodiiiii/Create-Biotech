@@ -1,9 +1,14 @@
 package com.nobodiiiii.createbiotech.content.slimemimic;
 
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
+import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
+import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxItem;
 import com.nobodiiiii.createbiotech.network.CBPackets;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.nobodiiiii.createbiotech.registry.CBMenuTypes;
@@ -13,6 +18,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -61,6 +67,18 @@ public class GreenprintTableMenu extends AbstractContainerMenu {
 
 	boolean canWrite() {
 		return table != null && !busy() && accepts(getSlot(0).getItem()) && !getSlot(1).hasItem();
+	}
+
+	/** One captured mimic can supply several species. Never unpack or consume donors. */
+	static Set<EntityType<?>> carriedDonors(Inventory inventory) {
+		var carried = new HashSet<EntityType<?>>();
+		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+			ItemStack stack = inventory.getItem(slot);
+			if (stack.isEmpty() || !(CapturedEntityBoxItem.isBox(stack) || stack.getItem() instanceof CaptureNetItem))
+				continue;
+			CapturedEntityBoxHelper.collectCapturedDonors(stack, carried);
+		}
+		return carried;
 	}
 
 	private ItemStack previewStack() {

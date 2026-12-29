@@ -19,11 +19,18 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 	private static final int STEPS = 64;
 	private static final float FIRST_BUD = .29f;
 	private static final float LAST_BUD = .80f;
+	static final float SINK_START = .21f;
+	private static final float HEAD_DELAY = .32f;
 
 	private final Bud[] byPart;
 	private final Bud[] order;
 	private final Frame[] path = new Frame[STEPS + 1];
+	private final AABB fullBounds;
 	private float centerX, floor, centerZ;
+	private float radiusX, height, radiusZ;
+	private float pressureX, pressureY, pressureZ;
+	private float extension, drop;
+	private boolean growing;
 
 	ChamberGrowthPlan(BakedCapturedEntityIcon model) {
 		var parts = model.parts();
@@ -54,6 +61,7 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 			byPart[i] = owner;
 			owner.envelope = owner.envelope.minmax(parts.get(i).bounds());
 		}
+		fullBounds = bounds;
 		buildPath((float) (bounds.getXsize() + bounds.getYsize() + bounds.getZsize()));
 	}
 
@@ -172,7 +180,7 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 		int next = 1;
 		for (int i = 1; i <= 2 * STEPS && next < STEPS; i++) {
 			float age = (float) i / (2 * STEPS);
-			float size = measure(age) / fullSize;
+			float size = measure(age, true) / fullSize;
 			if (size <= previousSize)
 				continue;
 			Frame current = new Frame(age, centerX, floor, centerZ);
@@ -187,11 +195,10 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 		path[STEPS] = new Frame(1, 0, 0, 0);
 	}
 
-	private float measure(float age) {
+	private float measure(float age, boolean recenter) {
 		float minX = Float.POSITIVE_INFINITY, maxX = Float.NEGATIVE_INFINITY;
 		float minZ = minX, maxZ = maxX;
-		float top = maxX;
-		floor = minX;
+		float bottom = minX, top = maxX;
 		for (Bud bud : order) {
 			bud.grow(age);
 			if (bud.scale == 0)
@@ -201,15 +208,41 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 			maxX = Math.max(maxX, (float) box.maxX * bud.scale + bud.tx);
 			minZ = Math.min(minZ, (float) box.minZ * bud.scale + bud.tz);
 			maxZ = Math.max(maxZ, (float) box.maxZ * bud.scale + bud.tz);
-			floor = Math.min(floor, (float) box.minY * bud.scale + bud.ty);
+			bottom = Math.min(bottom, (float) box.minY * bud.scale + bud.ty);
 			top = Math.max(top, (float) box.maxY * bud.scale + bud.ty);
 		}
-		centerX = (minX + maxX) * .5f;
-		centerZ = (minZ + maxZ) * .5f;
-		return (maxX - minX) + (top - floor) + (maxZ - minZ);
+		if (recenter) {
+			centerX = (minX + maxX) * .5f;
+			centerZ = (minZ + maxZ) * .5f;
+			floor = bottom;
+		}
+		// On playback the spline supplies the origin. Include whichever side reaches farther.
+		radiusX = Math.max(centerX - minX, maxX - centerX);
+		radiusZ = Math.max(centerZ - minZ, maxZ - centerZ);
+		height = top - floor;
+		return (maxX - minX) + (top - bottom) + (maxZ - minZ);
 	}
 
-	void pose(float progress) {
+	void pose(float progress, float widthScale, float heightScale, float drop, float extension) {
+		this.drop = drop;
+		this.extension = extension;
+		growing = progress < 1;
+		if (growing) {
+			grow(progress);
+		} else {
+			radiusX = (float) Math.max(-fullBounds.minX, fullBounds.maxX);
+			radiusZ = (float) Math.max(-fullBounds.minZ, fullBounds.maxZ);
+			height = (float) fullBounds.maxY;
+		}
+		// Include the instantaneous breathing and pulse scales, without fitting the entire model.
+		float wall = ChamberSpace.WALL / widthScale;
+		pressureX = ChamberSpace.pressure(radiusX, wall);
+		pressureZ = ChamberSpace.pressure(radiusZ, wall);
+		float top = height * (1 - ChamberGrowthPulse.smooth(SINK_START + HEAD_DELAY, 1, drop));
+		pressureY = ChamberSpace.pressure(top, ChamberSpace.MAX_HEIGHT / heightScale);
+	}
+
+	private void grow(float progress) {
 		// A quadratic spline keeps velocity continuous when the supporting foot or widest
 		// limb changes. Extrapolate the end knots so both endpoints remain exact.
 		float index = progress * STEPS;
@@ -230,8 +263,7 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 		centerX = left * a.x + middle * b.x + right * c.x;
 		floor = left * a.y + middle * b.y + right * c.y;
 		centerZ = left * a.z + middle * b.z + right * c.z;
-		for (Bud bud : order)
-			bud.grow(age);
+		measure(age, false);
 	}
 
 	private record Frame(float age, float x, float y, float z) {
@@ -243,13 +275,22 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 
 	@Override
 	public boolean visible(int part) {
-		return byPart[part].scale > 0;
+		return !growing || byPart[part].scale > 0;
 	}
 
 	@Override
 	public void apply(int part, Vector3f point) {
-		Bud bud = byPart[part];
-		point.mul(bud.scale).add(bud.tx - centerX, bud.ty - floor, bud.tz - centerZ);
+		if (growing) {
+			Bud bud = byPart[part];
+			point.mul(bud.scale).add(bud.tx - centerX, bud.ty - floor, bud.tz - centerZ);
+		} else if (drop > SINK_START) {
+			// The feet sink first, with the head following last.
+			float y = point.y / Math.max(height, .001f);
+			point.mul(1 - ChamberGrowthPulse.smooth(SINK_START + HEAD_DELAY * y, 1, drop));
+		}
+		point.x = ChamberSpace.press(point.x, pressureX, extension);
+		point.z = ChamberSpace.press(point.z, pressureZ, extension);
+		point.y = ChamberSpace.press(Math.max(0, point.y), pressureY, extension);
 	}
 
 	private static final class Bud {

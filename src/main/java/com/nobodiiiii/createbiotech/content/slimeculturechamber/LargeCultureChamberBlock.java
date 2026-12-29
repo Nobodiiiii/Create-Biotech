@@ -1,15 +1,26 @@
 package com.nobodiiiii.createbiotech.content.slimeculturechamber;
 
+import static net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING;
+
 import com.mojang.serialization.MapCodec;
 import com.nobodiiiii.createbiotech.foundation.block.ChamberCoreBlock;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** The unassembled front panel. Once assembled, the floor controller owns all machine state. */
 public class LargeCultureChamberBlock extends ChamberCoreBlock {
@@ -17,11 +28,37 @@ public class LargeCultureChamberBlock extends ChamberCoreBlock {
 
 	public LargeCultureChamberBlock(Properties properties) {
 		super(properties);
+		registerDefaultState(defaultBlockState().setValue(FACING, Direction.SOUTH));
 	}
 
 	@Override
 	protected MapCodec<LargeCultureChamberBlock> codec() {
 		return CODEC;
+	}
+
+	@Override
+	protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+		builder.add(FACING);
+	}
+
+	@Override
+	public BlockState getStateForPlacement(BlockPlaceContext context) {
+		return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
+	}
+
+	@Override
+	protected BlockState rotate(BlockState state, Rotation rotation) {
+		return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
+	}
+
+	@Override
+	protected BlockState mirror(BlockState state, Mirror mirror) {
+		return state.setValue(FACING, mirror.mirror(state.getValue(FACING)));
+	}
+
+	@Override
+	protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+		return SlimeCultureChamberBlock.partShape(ChamberAssembly.FRONT, state.getValue(FACING));
 	}
 
 	@Override

@@ -56,7 +56,7 @@ public final class GreenprintTableBlockEntity extends SyncedBlockEntity implemen
 		if (!player.getUUID().equals(sender) || !uploading.equals(packet.name()))
 			return;
 		if (packet.offset() != received || packet.total() != bytes.length || packet.data().length == 0
-			|| packet.data().length > AllConfigs.server().schematics.maxSchematicPacketSize.get()
+			|| packet.data().length > GreenprintImportPacket.MAX_CHUNK
 			|| packet.data().length > bytes.length - received || !GreenprintTableMenu.accepts(inventory.getItem(0))
 			|| !inventory.getItem(1).isEmpty()) {
 			cancel();
@@ -71,8 +71,14 @@ public final class GreenprintTableBlockEntity extends SyncedBlockEntity implemen
 			return;
 		}
 		try {
-			CompoundTag file = GreenprintFiles.decode(bytes);
-			CompoundTag validated = GreenprintData.fromUpload(file, player.serverLevel());
+			var upload = GreenprintData.readUpload(GreenprintFiles.decode(bytes));
+			// The menu may have closed or a net may have emptied since the first chunk.
+			if (!player.isCreative()
+				&& !GreenprintTableMenu.carriedDonors(player.getInventory()).containsAll(upload.specimen().donors())) {
+				player.displayClientMessage(Component.translatable("message.create_biotech.greenprint_table.missing_donors"), false);
+				return;
+			}
+			CompoundTag validated = GreenprintData.fromUpload(upload, player.serverLevel());
 			ItemStack result = GreenprintFiles.store(player, uploading, GreenprintFiles.encode(validated));
 			// Only consume the sheet once the server has a usable file.
 			inventory.removeItem(0, 1);

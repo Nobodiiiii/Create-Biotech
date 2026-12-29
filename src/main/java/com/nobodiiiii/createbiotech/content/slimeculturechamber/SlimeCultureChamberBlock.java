@@ -215,13 +215,18 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 
 	@Override
 	protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-		int part = state.getValue(PART);
-		Direction facing = state.getValue(FACING);
+		VoxelShape base = partShape(state.getValue(PART), state.getValue(FACING));
+		Direction side = ChamberPort.outward(state);
+		return side != null && state.getValue(PORT) != ChamberPort.CLOSED
+			? Shapes.or(base, ChamberPort.shape(side)) : base;
+	}
+
+	static VoxelShape partShape(int part, Direction facing) {
 		int rotated = part;
 		for (Direction dir = Direction.SOUTH; dir != facing; dir = dir.getClockWise())
 			rotated = localY(rotated) * 9 + (localX(rotated) + 1) * 3 + 1 - localZ(rotated);
 		VoxelShape base = PART_SHAPES[rotated];
-		if (part == 7) {
+		if (part == ChamberAssembly.FRONT) {
 			// Only the ten-pixel greenprint holder projects from the front panel.
 			return Shapes.or(base, switch (facing) {
 			case NORTH -> box(3, 6, 0, 13, 15, 4);
@@ -231,13 +236,19 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 			default -> throw new IllegalStateException("Expected horizontal chamber facing");
 			});
 		}
-		Direction side = ChamberPort.outward(state);
-		return side != null && state.getValue(PORT) != ChamberPort.CLOSED
-			? Shapes.or(base, ChamberPort.shape(side)) : base;
+		return base;
+	}
+
+	// Approximate the four-pixel bevels with a single step at each corner.
+	private static VoxelShape beveledPlate(int radius, int bottom, int top) {
+		int min = 8 - radius, max = 8 + radius;
+		return Shapes.or(
+			box(min, bottom, min + 4, max, top, max - 4),
+			box(min + 4, bottom, min, max - 4, top, max),
+			box(min + 2, bottom, min + 2, max - 2, top, max - 2));
 	}
 
 	private static VoxelShape[] makePartShapes() {
-		// Approximate the bevels with steps and keep collision within each occupied cell.
 		// The four joined pane walls follow the two-unit width of centred glass panes.
 		VoxelShape glassWalls = Shapes.or(
 			box(-9, 16, -9, 25, 54, -7), box(-9, 16, 23, 25, 54, 25),
@@ -245,12 +256,9 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 		VoxelShape windowPosts = Shapes.or(
 			box(-11, 16, -11, -6.5, 54, -6.5), box(22.5, 16, -11, 27, 54, -6.5),
 			box(-11, 16, 22.5, -6.5, 54, 27), box(22.5, 16, 22.5, 27, 54, 27));
-		VoxelShape outline = Shapes.or(
-			box(-16, 0, -12, 32, 7, 28), box(-12, 0, -16, 28, 7, 32),
-			box(-13, 6, -9, 29, 16, 25), box(-9, 6, -13, 25, 16, 29),
-			glassWalls, windowPosts,
-			box(-13, 54, -9, 29, 62, 25), box(-9, 54, -13, 25, 62, 29),
-			box(-2, 62, -13, 18, 64, 29), box(-13, 62, -2, 29, 64, 18));
+		// The deck and lid share a 40-pixel footprint. Keep the raised center cap as one box.
+		VoxelShape outline = Shapes.or(beveledPlate(24, 0, 6), beveledPlate(20, 6, 16),
+			glassWalls, windowPosts, beveledPlate(20, 54, 62), box(0, 62, 1, 16, 63, 15));
 		VoxelShape[] shapes = new VoxelShape[PART_COUNT];
 		for (int part = 0; part < PART_COUNT; part++) {
 			VoxelShape local = outline.move(-localX(part), -localY(part), -localZ(part));
@@ -301,8 +309,13 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 				ChamberPort.refresh(level, pos, state, side);
 			return;
 		}
+		if (!level.isLoaded(anchor))
+			return;
+		// A ruptured chamber still needs its complete 3x3 floor, including all three ports.
+		int expected = level.getBlockEntity(anchor) instanceof SlimeCultureChamberBlockEntity be && be.ruptured()
+			? ChamberAssembly.LAYER : PART_COUNT;
 		Direction facing = state.getValue(FACING);
-		for (int part = 0; part < PART_COUNT; part++) {
+		for (int part = 0; part < expected; part++) {
 			BlockPos partPos = partPos(anchor, facing, part);
 			if (!CBMultiBlockLifecycle.isLoaded(level, partPos))
 				continue;
@@ -325,6 +338,9 @@ public class SlimeCultureChamberBlock extends HorizontalDirectionalBlock
 
 		BlockPos anchor = getMultiBlockAnchor(pos, state);
 		if (!pos.equals(anchor)) {
+			if (state.getValue(PART) >= ChamberAssembly.LAYER
+				&& level.getBlockEntity(anchor) instanceof SlimeCultureChamberBlockEntity be && be.ruptured())
+				return;
 			BlockState controller = level.getBlockState(anchor);
 			if (ChamberAssembly.belongs(controller, state, ANCHOR_PART))
 				removePart(level, anchor, controller);

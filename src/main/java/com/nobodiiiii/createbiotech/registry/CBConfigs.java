@@ -184,6 +184,7 @@ public class CBConfigs {
 		public final ModConfigSpec.BooleanValue showBionicTraitDonorsInJei;
 		public final ModConfigSpec.BooleanValue showBionicAttackRange;
 		public final ModConfigSpec.EnumValue<ComputerPanelStyle> computerPanelStyle;
+		public final ModConfigSpec.IntValue computerGuiScale;
 		public final ClientCreeperBlastChamber creeperBlastChamber;
 		public final ClientUniversalJoint universalJoint;
 		public final BeltParticles beltParticles;
@@ -208,6 +209,10 @@ public class CBConfigs {
 				.comment("Biocomputer editor borders. A = recessed wood, C = per-panel colors (default), E = brass corners.")
 				.translation("create_biotech.configuration.computerPanelStyle")
 				.defineEnum("computerPanelStyle", ComputerPanelStyle.C);
+			computerGuiScale = builder
+				.comment("Biocomputer GUI scale. 0 follows the current Minecraft GUI scale. Positive values select a separate scale for this editor.")
+				.translation("create_biotech.configuration.computerGuiScale")
+				.defineInRange("computerGuiScale", 0, 0, Integer.MAX_VALUE - 1);
 			creeperBlastChamber = new ClientCreeperBlastChamber(builder);
 			universalJoint = new ClientUniversalJoint(builder);
 			beltParticles = new BeltParticles(builder);

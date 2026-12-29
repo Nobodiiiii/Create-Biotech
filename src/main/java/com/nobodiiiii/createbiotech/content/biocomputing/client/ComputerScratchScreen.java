@@ -76,10 +76,14 @@ import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBlockItem;
 import com.simibubi.create.foundation.gui.AllGuiTextures;
 import com.simibubi.create.foundation.gui.AllIcons;
+import com.simibubi.create.foundation.gui.widget.Label;
+import com.simibubi.create.foundation.gui.widget.ScrollInput;
+import com.simibubi.create.foundation.gui.widget.SelectionScrollInput;
 
 import net.createmod.catnip.gui.element.GuiGameElement;
 import net.createmod.catnip.gui.element.ScreenElement;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Options;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.ConfirmScreen;
@@ -101,14 +105,12 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private static final ResourceLocation CUSTOM_CATEGORY = ComputerCatalog.id("custom");
 	private static final int PALETTE_PADDING = 4;
 	private static final int PALETTE_SCROLLBAR_GUTTER = 8;
+	private static final float NARROW_PALETTE_SCALE = 0.75f;
+	private static final int MAX_SIDEBAR_WIDTH = 240;
 	private static final int SCREEN_MARGIN = 6;
 	private static final int MIN_PANEL_WIDTH = 224;
 	private static final int MIN_PANEL_HEIGHT = 160;
 	private static final int MIN_LAYOUT_HEIGHT = 320;
-	private static final int PREFERRED_LAYOUT_WIDTH = 600;
-	private static final int PREFERRED_LAYOUT_HEIGHT = 360;
-	private static final float MIN_RELATIVE_TEXT_SCALE = 0.75f;
-	private static final float READABLE_PIXEL_SCALE = 2f;
 	private static final int RESIZE_GRIP_SIZE = 14;
 	private static final int PANEL_PADDING = 8;
 	private static final int PANE_GAP = 6;
@@ -122,7 +124,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	// FactoryPanelScreen places separate 18 px actions on a 22 px pitch.
 	private static final int ACTION_STEP = BUTTON_SIZE + 4;
 	// SchematicannonScreen starts its adjacent options 25 px from the settings button.
-	private static final int STYLE_OPTIONS_OFFSET = 25;
+	private static final int OPTIONS_OFFSET = 25;
 	private static final int DIVIDER_GAP = 4;
 	private static final int WIDE_CATEGORY_COLUMNS = 4;
 	private static final int NARROW_CATEGORY_COLUMNS = 2;
@@ -146,8 +148,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private static final int MIN_CONSOLE_WIDTH = ScratchTerminal.Mode.values().length * 18 + CONSOLE_CONTROLS_WIDTH;
 	// Both layouts keep the complete palette beside the terminal and inventory.
 	private static final int MIN_WORKSPACE_WIDTH = MIN_CONSOLE_WIDTH + PANE_GAP + INVENTORY_WIDTH;
-	private static final int MIN_LAYOUT_WIDTH = minLayoutWidth(NARROW_CATEGORY_COLUMNS);
-	private static final int MIN_WIDE_LAYOUT_WIDTH = minLayoutWidth(WIDE_CATEGORY_COLUMNS);
+	private static final int MIN_LAYOUT_WIDTH = 2 * PANEL_PADDING + minSidebarWidth(NARROW_CATEGORY_COLUMNS)
+		+ PANE_GAP + MIN_WORKSPACE_WIDTH;
 	// JEI's IngredientGridWithNavigationLayout insets each side by 6 + 5 + 2 with the background on.
 	private static final int JEI_WIDTH = 5 * SLOT_SIZE + 2 * (6 + 5 + 2);
 	private static final int JEI_BUTTON_SIZE = 20;
@@ -168,6 +170,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private long paletteRevision = -1;
 	private LibrarySet libraries;
 	private List<PaletteRow> paletteRows = List.of();
+	@Nullable private PalettePreview hoveredPalettePreview;
 	private Rect paletteViewport;
 	private int paletteContentWidth, paletteContentHeight;
 	private int paletteScrollX, paletteScrollY;
@@ -177,6 +180,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private int unavailableIndex = -1;
 	private ScratchCanvas canvas;
 	private float panelScale = 1;
+	private ScrollInput scaleScroll;
+	private Label scaleLabel;
+	private boolean scrollingScale;
 	private ResizeDrag resizeDrag;
 	private ScrollbarDrag scrollbarDrag;
 	private Rect panelArea, titleVillager, paletteArea, workspaceArea, canvasArea, consoleArea, consoleBody, inventoryArea, resizeGrip;
@@ -184,7 +190,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private Rect categoryArea;
 	private int categoryColumns, firstCategoryRow;
 	private final PanelButton[] consoleTabs = new PanelButton[ScratchTerminal.Mode.values().length];
-	private PanelButton help, styleToggle, inventoryToggle, independent, merge, run, stop, save, reset, reload;
+	private PanelButton help, styleToggle, scaleToggle, inventoryToggle, independent, merge, run, stop, save, reset, reload;
 	private final PanelButton[] styleButtons = new PanelButton[ComputerPanelStyle.values().length];
 	private boolean showPanelStyles;
 	private Drag drag;
@@ -238,6 +244,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		super.init();
 		resizeDrag = null;
 		scrollbarDrag = null;
+		scrollingScale = false;
 		drag = null;
 		inventoryPick = null;
 		panButton = -1;
@@ -255,7 +262,6 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 				option.name(), icon, () -> select(option)));
 			tabs[i].shortLabel = option.shortName();
 			tabs[i].selected = option == category;
-			syncOverflowTooltip(tabs[i]);
 		}
 
 		ScratchTerminal.Mode[] modes = ScratchTerminal.Mode.values();
@@ -281,6 +287,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			button.visible = showPanelStyles;
 			styleButtons[style.ordinal()] = button;
 		}
+		scaleToggle = iconButton("gui_scale", ScratchPanelArt.GUI_SCALE_ICON, () -> scaleToggle.selected = !scaleToggle.selected);
+		initScaleInput();
 		inventoryToggle = iconButton("inventory", AllIcons.I_TOOLBOX, this::toggleInventory);
 		updateInventoryToggle();
 		independent = mergeButton(false, AllIcons.I_FX_BLEND_OFF);
@@ -292,10 +300,37 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		reset.canvasOverlay = true;
 	}
 
+	private void initScaleInput() {
+		int max = minecraft.getWindow().calculateScale(Options.AUTO_GUI_SCALE, minecraft.isEnforceUnicode());
+		List<Component> scales = new ArrayList<>();
+		scales.add(Component.translatable("options.guiScale.auto"));
+		for (int i = 1; i <= max; i++)
+			scales.add(Component.literal(Integer.toString(i)));
+		// Match AllayPortScreen's selector, but render and route its input in scaled panel coordinates.
+		scaleLabel = new Label(0, 0, Component.empty()).withShadow();
+		scaleScroll = new SelectionScrollInput(0, 0, 53, 16)
+			.forOptions(scales)
+			.titled(null)
+			.writingTo(scaleLabel)
+			.setState(CBConfigs.CLIENT.computerGuiScale.get())
+			.calling(this::setEditorGuiScale);
+	}
+
 	private void togglePanelStyles() {
 		showPanelStyles = !showPanelStyles;
 		for (PanelButton button : styleButtons)
 			button.visible = showPanelStyles;
+		layoutStyleControls();
+	}
+
+	private void setEditorGuiScale(int scale) {
+		var preference = CBConfigs.CLIENT.computerGuiScale;
+		if (preference.get() == scale)
+			return;
+		preference.set(scale);
+		preference.save();
+		hoveredSlot = null;
+		sizePanel(imageWidth, imageHeight);
 	}
 
 	private static void selectPanelStyle(ComputerPanelStyle style) {
@@ -350,7 +385,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		// Preserve equal margins when the screen is odd-sized, even at the drag limits.
 		imageWidth = Math.clamp(requestedWidth, Math.min(MIN_PANEL_WIDTH + (width & 1), nativeWidth), maxWidth);
 		imageHeight = Math.clamp(requestedHeight, Math.min(MIN_PANEL_HEIGHT + (height & 1), nativeHeight), nativeHeight);
-		panelScale = fitPanelScale(nativeWidth, nativeHeight, minecraft.getWindow().getGuiScale());
+		panelScale = fitPanelScale();
 		leftPos = (width - imageWidth) / 2;
 		topPos = (height - imageHeight) / 2;
 		panelArea = new Rect(leftPos, topPos, Math.round(imageWidth / panelScale), Math.round(imageHeight / panelScale));
@@ -374,25 +409,24 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		return extraAreas;
 	}
 
-	private float fitPanelScale(int nativeWidth, int nativeHeight, double guiScale) {
-		int targetWidth = Math.clamp(nativeWidth, MIN_LAYOUT_WIDTH, PREFERRED_LAYOUT_WIDTH);
-		int targetHeight = Math.clamp(nativeHeight, MIN_LAYOUT_HEIGHT, PREFERRED_LAYOUT_HEIGHT);
-		float preferredFit = Math.min(imageWidth / (float) targetWidth, imageHeight / (float) targetHeight);
-		float pixelScale = (float) (READABLE_PIXEL_SCALE / guiScale);
-		float minScale = Math.clamp(pixelScale, MIN_RELATIVE_TEXT_SCALE, 1f);
-		float maxScale = Math.max(1f, Math.min(pixelScale, imageWidth / (float) nativeWidth));
-		float preferredScale = Math.clamp(preferredFit, minScale, maxScale);
-		// The entire editor must fit, even if that requires going below the preferred text scale.
+	private float fitPanelScale() {
+		var window = minecraft.getWindow();
+		int setting = scaleScroll.getState();
+		// Screen coordinates already use the player's current GUI scale, including vanilla Auto.
+		float relativeScale = setting == Options.AUTO_GUI_SCALE ? 1f
+			: (float) (window.calculateScale(setting, minecraft.isEnforceUnicode()) / window.getGuiScale());
 		float layoutFit = Math.min(imageWidth / (float) MIN_LAYOUT_WIDTH, imageHeight / (float) MIN_LAYOUT_HEIGHT);
-		return Math.min(layoutFit, preferredScale);
+		return Math.min(layoutFit, relativeScale);
 	}
 
-	private static int sidebarWidth(int columns) {
+	private static int minSidebarWidth(int columns) {
 		return columns * (CATEGORY_TAB_WIDTH + CATEGORY_GAP) - CATEGORY_GAP;
 	}
 
-	private static int minLayoutWidth(int columns) {
-		return 2 * PANEL_PADDING + sidebarWidth(columns) + PANE_GAP + MIN_WORKSPACE_WIDTH;
+	private int sidebarWidth() {
+		int available = panelArea.width() - 2 * PANEL_PADDING - PANE_GAP - MIN_WORKSPACE_WIDTH;
+		int preferred = Math.clamp(panelArea.width() / 3, minSidebarWidth(WIDE_CATEGORY_COLUMNS), MAX_SIDEBAR_WIDTH);
+		return Math.min(available, preferred);
 	}
 
 	private int categoryRows() {
@@ -402,8 +436,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private void layoutAreas() {
 		int left = leftPos + PANEL_PADDING;
 		int right = panelArea.right() - PANEL_PADDING;
-		categoryColumns = panelArea.width() < MIN_WIDE_LAYOUT_WIDTH ? NARROW_CATEGORY_COLUMNS : WIDE_CATEGORY_COLUMNS;
-		int sidebarWidth = sidebarWidth(categoryColumns);
+		int sidebarWidth = sidebarWidth();
+		int previousColumns = categoryColumns;
+		categoryColumns = sidebarWidth < minSidebarWidth(WIDE_CATEGORY_COLUMNS) ? NARROW_CATEGORY_COLUMNS : WIDE_CATEGORY_COLUMNS;
 		// Center the nose over the sidebar and align the first visible row with the panel top.
 		titleVillager = new Rect(left + sidebarWidth / 2 - 13, topPos - VILLAGER_TOP_PADDING, 37, 25);
 		int bodyY = titleVillager.bottom() + CATEGORY_GAP;
@@ -426,9 +461,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		layoutCategoryTabs(Math.clamp(firstCategoryRow, selectedRow - visibleRows + 1, selectedRow));
 
 		int paletteY = categoryArea.bottom() + CATEGORY_PALETTE_GAP;
-		boolean firstLayout = paletteArea == null;
+		boolean relayoutRows = paletteArea == null || previousColumns != categoryColumns;
 		paletteArea = new Rect(left + 2, paletteY + 2, sidebarWidth - 4, paletteBottom - paletteY - 4);
-		if (firstLayout)
+		if (relayoutRows)
 			rebuildPalette();
 		else
 			layoutPaletteViewport();
@@ -440,9 +475,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		int y = toolbarY + (TOOLBAR_HEIGHT - BUTTON_SIZE) / 2;
 		placeButton(help, left, y);
 		placeButton(styleToggle, left + ACTION_STEP, y);
-		int stylesX = styleToggle.panelBounds.x() + STYLE_OPTIONS_OFFSET;
-		for (int i = 0; i < styleButtons.length; i++)
-			placeButton(styleButtons[i], stylesX + i * BUTTON_SIZE, y);
+		layoutStyleControls();
 		placeButton(inventoryToggle, inventoryArea.x() + INVENTORY_ARROW_CENTER - BUTTON_SIZE / 2, y);
 		placeButton(save, panelArea.right() - CONFIRM_RIGHT_MARGIN - BUTTON_SIZE, y);
 		placeButton(stop, save.panelBounds.x() - ACTION_STEP, y);
@@ -450,6 +483,22 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		// Create's filter footer leaves five pixels before the divider and four after it.
 		placeButton(merge, dividerX() - 5 - BUTTON_SIZE, y);
 		placeButton(independent, merge.panelBounds.x() - BUTTON_SIZE, y);
+	}
+
+	private void layoutStyleControls() {
+		int y = styleToggle.panelBounds.y();
+		int lastX = styleToggle.panelBounds.x();
+		if (showPanelStyles) {
+			int optionsX = lastX + OPTIONS_OFFSET;
+			for (int i = 0; i < styleButtons.length; i++) {
+				lastX = optionsX + i * BUTTON_SIZE;
+				placeButton(styleButtons[i], lastX, y);
+			}
+		}
+		placeButton(scaleToggle, lastX + ACTION_STEP, y);
+		int x = scaleToggle.panelBounds.x() + OPTIONS_OFFSET;
+		scaleScroll.setPosition(x, y - 1);
+		scaleLabel.setPosition(x + 4, y + 5);
 	}
 
 	private void layoutConsoleTabs() {
@@ -505,12 +554,17 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	private void layoutCategoryTabs(int firstRow) {
 		int visibleRows = categoryArea.height() / CATEGORY_ROW_HEIGHT;
 		firstCategoryRow = Math.clamp(firstRow, 0, categoryRows() - visibleRows);
+		int span = categoryArea.width() - PANE_GAP + CATEGORY_GAP;
 		for (int i = 0; i < tabs.length; i++) {
 			int row = i / categoryColumns - firstCategoryRow;
 			tabs[i].visible = row >= 0 && row < visibleRows;
-			if (tabs[i].visible)
-				placeButton(tabs[i], categoryArea.x() + i % categoryColumns * (CATEGORY_TAB_WIDTH + CATEGORY_GAP),
-					categoryArea.y() + row * CATEGORY_ROW_HEIGHT);
+			if (!tabs[i].visible)
+				continue;
+			int column = i % categoryColumns;
+			int start = column * span / categoryColumns;
+			int width = (column + 1) * span / categoryColumns - start - CATEGORY_GAP;
+			placeButton(tabs[i], categoryArea.x() + start, categoryArea.y() + row * CATEGORY_ROW_HEIGHT, width);
+			syncOverflowTooltip(tabs[i]);
 		}
 	}
 
@@ -596,7 +650,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		Preview preview = element instanceof Datum datum && (datum.type == DataType.ITEM || datum.type == DataType.ITEM_TAG)
 			? canvas.previewItem(datum, text("data." + datum.type.key()).getString())
 			: canvas.preview(element, !enabled, true);
-		return new PaletteEntry(element.snapshot(), preview, dragPreview, enabled, y, Math.max(24, preview.bounds().height() + 6));
+		float scale = categoryColumns == NARROW_CATEGORY_COLUMNS ? NARROW_PALETTE_SCALE : 1;
+		return new PaletteEntry(element.snapshot(), preview, dragPreview, enabled, y, scale);
 	}
 
 	private ComputerBlockDefinition unavailableBlock() {
@@ -828,6 +883,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	@Override
 	protected void containerTick() {
 		super.containerTick();
+		scaleScroll.tick();
 		if (catalog != ComputerCatalog.client()) {
 			if (input != null)
 				finishInput();
@@ -1002,11 +1058,19 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 			layoutConsoleTabs();
 		}
 		reload.active = pendingAction == null;
+		hoveredPalettePreview = null;
 		// Container events and screen widgets use the original screen pose and mouse coordinates.
 		super.render(graphics, mouseX, mouseY, partialTick);
 		int panelX = (int) Math.floor(panelCoordinate(mouseX, leftPos));
 		int panelY = (int) Math.floor(panelCoordinate(mouseY, topPos));
 		pushPanelPose(graphics);
+		// Repeat the same preview above the canvas and slots, outside the palette scissor.
+		if (hoveredPalettePreview != null) {
+			graphics.pose().pushPose();
+			graphics.pose().translate(0, 0, 250);
+			hoveredPalettePreview.render(graphics);
+			graphics.pose().popPose();
+		}
 		if (drag != null && drag.moved) {
 			graphics.pose().pushPose();
 			graphics.pose().translate(0, 0, 250);
@@ -1057,6 +1121,8 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		pushPanelPose(graphics);
 		ScratchPanelArt.background(graphics, panelArea, titleVillager, paletteArea.inflate(2), workspaceArea, consoleArea, consoleTabs);
 		categoryScrollbar().render(graphics, mouseX, mouseY);
+		if (scaleToggle.selected)
+			drawScaleField(graphics, mouseX, mouseY, partialTick);
 		graphics.blit(AllGuiTextures.FILTER.location, dividerX(), panelArea.bottom() - TOOLBAR_HEIGHT + 2,
 			175, 71, 2, TOOLBAR_HEIGHT - 4);
 		boolean overGrip = overResizeGrip(screenX, screenY);
@@ -1081,6 +1147,18 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	@Override
 	protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {}
+
+	private void drawScaleField(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		// The station's door selector shares its frame with the Allay Port's return-mode selector.
+		AllGuiTextures station = AllGuiTextures.STATION;
+		graphics.blit(station.location, scaleScroll.getX() - 4, scaleScroll.getY() + 1,
+			station.getStartX() + 31, station.getStartY() + 103, 58, 18);
+		scaleScroll.render(graphics, mouseX, mouseY, partialTick);
+		scaleLabel.render(graphics, mouseX, mouseY, partialTick);
+		if (scaleScroll.isMouseOver(mouseX, mouseY) && !scrollingScale && drag == null && inventoryPick == null
+			&& contextActions == null && nameDropdown == null && scrollbarDrag == null && resizeDrag == null)
+			setTooltipForNextRenderPass(scaleToggle.getMessage());
+	}
 
 	private void pushPanelPose(GuiGraphics graphics) {
 		graphics.pose().pushPose();
@@ -1126,7 +1204,9 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		if (paletteArea.height() == 0)
 			return;
 		scissor(graphics, paletteViewport);
-		boolean canHover = drag == null && scrollbarDrag == null && paletteViewport.contains(mouseX, mouseY);
+		boolean canHover = drag == null && inventoryPick == null && scrollbarDrag == null && resizeDrag == null && !scrollingScale
+			&& nameDropdown == null && contextActions == null && marqueeStart == null && panButton == -1
+			&& paletteViewport.contains(mouseX, mouseY);
 		for (PaletteRow item : paletteRows) {
 			Rect row = paletteRow(item);
 			if (!row.intersects(paletteViewport))
@@ -1139,18 +1219,31 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 						setTooltipForNextRenderPass(heading.title());
 				}
 				case PaletteEntry entry -> {
-					boolean hovered = canHover && row.contains(mouseX, mouseY);
-					if (hovered && entry.enabled())
-						ScratchPanelArt.fill(graphics, row, 0xff4b3c2d);
-					entry.preview().render(graphics, entry.previewX(row), entry.previewY(row), 1);
-					if (hovered && !entry.enabled() && entry.template() instanceof Block block)
-						setTooltipForNextRenderPass(paletteTooltip(requiredLibrary(block.definition())));
+					PalettePreview placement = entry.place(row);
+					if (canHover && row.contains(mouseX, mouseY)) {
+						hoveredPalettePreview = foregroundPreview(placement, row);
+						if (entry.enabled())
+							ScratchPanelArt.fill(graphics, row, 0xff4b3c2d);
+						else if (entry.template() instanceof Block block)
+							setTooltipForNextRenderPass(paletteTooltip(requiredLibrary(block.definition())));
+					}
+					placement.render(graphics);
 				}
 			}
 		}
 		graphics.disableScissor();
 		paletteScrollbar().renderOnPalette(graphics, mouseX, mouseY);
 		paletteHorizontalScrollbar().renderOnPalette(graphics, mouseX, mouseY);
+	}
+
+	private PalettePreview foregroundPreview(PalettePreview placement, Rect row) {
+		// A custom call can exceed the screen itself. Manual horizontal scrolling keeps its controls at full size.
+		double available = panelCoordinate(width - SCREEN_MARGIN, leftPos) - placement.x();
+		Rect bounds = placement.preview().bounds();
+		if (paletteScrollX > 0 || bounds.width() * placement.scale() <= available)
+			return placement;
+		float fit = (float) (available / bounds.width());
+		return new PalettePreview(placement.preview(), placement.x(), row.centeredY((int) Math.ceil(bounds.height() * fit)), fit);
 	}
 
 	private static Component paletteTooltip(ComputerLibrary library) {
@@ -1490,6 +1583,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	@Override
 	public boolean mouseClicked(double screenX, double screenY, int button) {
+		scrollingScale = false;
 		if (resizeDrag != null || scrollbarDrag != null)
 			return true;
 		double mouseX = panelCoordinate(screenX, leftPos);
@@ -1521,6 +1615,12 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		}
 		if (drag != null || inventoryPick != null || panButton != -1 || marqueeStart != null)
 			return true;
+		if ((scaleToggle.selected && scaleScroll.isMouseOver(mouseX, mouseY))
+			|| (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && scaleToggle.isMouseOver(screenX, screenY))) {
+			if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
+				scaleScroll.setState(Options.AUTO_GUI_SCALE).onChanged();
+			return true;
+		}
 		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
 			scrollbarDrag = startScrollbarDrag(mouseX, mouseY);
 			if (scrollbarDrag != null) {
@@ -1576,14 +1676,15 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 					continue;
 				if (item instanceof PaletteEntry entry && entry.enabled()) {
 					selected.clear();
-					Rect modeField = entry.modeAt(row, mouseX, mouseY);
+					PalettePreview placement = foregroundPreview(entry.place(row), row);
+					Rect modeField = placement.modeAt(mouseX, mouseY);
 					if (modeField != null && entry.template() instanceof Block block) {
-						openModeMenu(block.definition(), modeField, 1, mode -> {
+						openModeMenu(block.definition(), modeField, placement.scale(), mode -> {
 							paletteModes.put(mode.id(), mode);
 							rebuildPalette();
 						});
 					} else {
-						drag = beginPaletteDrag(entry, row, mouseX, mouseY);
+						drag = beginPaletteDrag(entry, placement, mouseX, mouseY);
 					}
 				}
 				break;
@@ -1858,6 +1959,12 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 	}
 
 	@Override
+	public void mouseMoved(double mouseX, double mouseY) {
+		scrollingScale = false;
+		super.mouseMoved(mouseX, mouseY);
+	}
+
+	@Override
 	public boolean mouseScrolled(double screenX, double screenY, double horizontal, double vertical) {
 		double mouseX = panelCoordinate(screenX, leftPos);
 		double mouseY = panelCoordinate(screenY, topPos);
@@ -1866,6 +1973,14 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		int direction = (int) Math.signum(vertical);
 		if (nameDropdown != null) {
 			nameDropdown.scroll(-direction);
+			return true;
+		}
+		if (scaleToggle.selected && (scrollingScale || scaleScroll.isMouseOver(mouseX, mouseY) || scaleToggle.isMouseOver(screenX, screenY))) {
+			if (direction != 0 && drag == null && inventoryPick == null && panButton == -1) {
+				// Resizing moves the field under a stationary mouse. Keep the wheel until the pointer moves.
+				scrollingScale = true;
+				scaleScroll.mouseScrolled(mouseX, mouseY, horizontal, vertical);
+			}
 			return true;
 		}
 		if (super.mouseScrolled(screenX, screenY, horizontal, vertical))
@@ -2308,7 +2423,7 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		return super.keyPressed(key, scanCode, modifiers);
 	}
 
-	private Drag beginPaletteDrag(PaletteEntry entry, Rect row, double mouseX, double mouseY) {
+	private Drag beginPaletteDrag(PaletteEntry entry, PalettePreview placement, double mouseX, double mouseY) {
 		Element element = ScratchDraft.element(entry.template());
 		Preview preview = entry.dragPreview();
 		if (element instanceof Tile tile) {
@@ -2320,10 +2435,10 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 		}
 		// Resolving names on pickup can shorten the preview.
 		int paletteWidth = entry.preview().bounds().width();
-		double grabX = Math.clamp(mouseX - entry.previewX(row), 0, paletteWidth);
+		double grabX = Math.clamp((mouseX - placement.x()) / placement.scale(), 0, paletteWidth);
 		if (preview.bounds().width() < paletteWidth)
 			grabX *= preview.bounds().width() / (double) paletteWidth;
-		double grabY = Math.clamp(mouseY - entry.previewY(row), 0, entry.preview().bounds().height());
+		double grabY = Math.clamp((mouseY - placement.y()) / placement.scale(), 0, entry.preview().bounds().height());
 		return new Drag(element, null, preview, mouseX, mouseY, grabX, grabY);
 	}
 
@@ -2344,21 +2459,33 @@ public final class ComputerScratchScreen extends AbstractContainerScreen<Compute
 
 	private record PaletteHeading(int y, int height, int width, Component title) implements PaletteRow {}
 
-	private record PaletteEntry(Input template, Preview preview, Preview dragPreview, boolean enabled, int y, int height) implements PaletteRow {
+	private record PaletteEntry(Input template, Preview preview, Preview dragPreview, boolean enabled, int y, float scale) implements PaletteRow {
 		@Override
-		public int width() { return preview.bounds().width() + 2; }
+		public int width() { return (int) Math.ceil(preview.bounds().width() * scale) + 2; }
 
-		int previewX(Rect row) { return row.x() + 1; }
-		int previewY(Rect row) { return row.centeredY(preview.bounds().height()); }
+		@Override
+		public int height() { return (int) Math.ceil(Math.max(24, preview.bounds().height() + 6) * scale); }
+
+		PalettePreview place(Rect row) {
+			return new PalettePreview(preview, row.x() + 1, row.centeredY((int) Math.ceil(preview.bounds().height() * scale)), scale);
+		}
+	}
+
+	private record PalettePreview(Preview preview, int x, int y, float scale) {
+		void render(GuiGraphics graphics) {
+			preview.render(graphics, x, y, scale);
+		}
 
 		@Nullable
-		Rect modeAt(Rect row, double x, double y) {
-			int left = previewX(row) - preview.bounds().x();
-			int top = previewY(row) - preview.bounds().y();
-			Rect field = preview.modeAt(x - left, y - top);
+		Rect modeAt(double mouseX, double mouseY) {
+			float left = x - preview.bounds().x() * scale;
+			float top = y - preview.bounds().y() * scale;
+			Rect field = preview.modeAt((mouseX - left) / scale, (mouseY - top) / scale);
 			if (field == null)
 				return null;
-			return new Rect(left + field.x(), top + field.y(), field.width(), field.height());
+			int fx = Math.round(left + field.x() * scale);
+			int fy = Math.round(top + field.y() * scale);
+			return new Rect(fx, fy, Math.round(left + field.right() * scale) - fx, Math.round(top + field.bottom() * scale) - fy);
 		}
 	}
 

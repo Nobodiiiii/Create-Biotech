@@ -16,6 +16,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import static com.nobodiiiii.createbiotech.content.slimeculturechamber.SlimeCultureChamberBlockEntity.DROP_TICKS;
 import static com.nobodiiiii.createbiotech.content.slimeculturechamber.SlimeCultureChamberBlockEntity.OPEN_TICKS;
@@ -29,7 +30,25 @@ public final class SlimeCultureChamberRenderer implements BlockEntityRenderer<Sl
 
 	@Override
 	public AABB getRenderBoundingBox(SlimeCultureChamberBlockEntity be) {
-		return new AABB(be.getBlockPos()).inflate(1, 0, 1).expandTowards(0, 3, 0);
+		AABB chamber = new AABB(be.getBlockPos()).inflate(1, 0, 1).expandTowards(0, 3, 0);
+		if (!be.ruptured() || be.growth(0) <= 0)
+			return chamber;
+		var body = GreenprintPreview.growingBody(be.specimen());
+		if (body == null)
+			return chamber;
+		double extra = Math.max(0, body.span() * .52 - 1.5);
+		return chamber.inflate(extra, 0, extra).expandTowards(0, Math.max(0, body.height() * 1.03 - 3), 0);
+	}
+
+	@Override
+	public boolean shouldRenderOffScreen(SlimeCultureChamberBlockEntity be) {
+		return be.ruptured() && be.growth(0) > 0;
+	}
+
+	@Override
+	public boolean shouldRender(SlimeCultureChamberBlockEntity be, Vec3 camera) {
+		return BlockEntityRenderer.super.shouldRender(be, camera)
+			|| be.ruptured() && getRenderBoundingBox(be).distanceToSqr(camera) < Mth.square(getViewDistance());
 	}
 
 	@Override

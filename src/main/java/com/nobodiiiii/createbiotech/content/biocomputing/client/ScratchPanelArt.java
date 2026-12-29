@@ -36,7 +36,9 @@ final class ScratchPanelArt {
 	private static final ResourceLocation TITLE_VILLAGER = CreateBiotech.asResource("biocomputing/title_villager");
 	private static final ResourceLocation BRASS_CORNERS = CreateBiotech.asResource("biocomputing/brass/corners");
 	private static final ResourceLocation HELP = CreateBiotech.asResource("biocomputing/help");
+	private static final ResourceLocation GUI_SCALE = CreateBiotech.asResource("biocomputing/gui_scale");
 	static final ScreenElement HELP_ICON = (graphics, x, y) -> graphics.blitSprite(HELP, x, y, 16, 16);
+	static final ScreenElement GUI_SCALE_ICON = (graphics, x, y) -> graphics.blitSprite(GUI_SCALE, x, y, 16, 16);
 	static final int CONSOLE_BORDER = 2;
 	static final int CONSOLE_ICON_SIZE = 10;
 	private static final int ITEM_SIZE = 12;

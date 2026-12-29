@@ -1,6 +1,7 @@
 package com.nobodiiiii.createbiotech.content.slimemimic;
 
 import java.io.IOException;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 import org.jetbrains.annotations.Nullable;
@@ -11,6 +12,7 @@ import com.nobodiiiii.createbiotech.entity.PlayerMimicEntity;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
 
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
@@ -35,19 +37,64 @@ public final class GreenprintData {
 		return file;
 	}
 
-	/** Rebuild uploaded bodies from biological fields or a validated assembly. Never load arbitrary mob NBT. */
-	static CompoundTag fromUpload(CompoundTag file, ServerLevel level) throws IOException {
+	/** Both screens and the server derive donor species from the original specimen. */
+	record Specimen(CompoundTag source, EntityType<?> type, @Nullable SurgicalAssembly assembly,
+		List<EntityType<?>> donors) {}
+
+	record Upload(Specimen specimen, GreenprintModelSize size) {}
+
+	static Upload readUpload(CompoundTag file) throws IOException {
+		GreenprintModelSize size = GreenprintModelSize.read(file);
+		if (size == null)
+			throw new IOException("Missing or invalid Greenprint model size");
+		return new Upload(readSpecimen(file.getCompound(ENTITY_DATA)), size);
+	}
+
+	@Nullable
+	static Specimen mimicForView(CompoundTag file) {
+		// previewEntity clears the mimic flag on its display copy. A cured body still has its assembly.
 		CompoundTag source = file.getCompound(ENTITY_DATA);
+		if (!source.getBoolean(SlimeMimicHandler.SLIME_MIMIC_TAG))
+			return null;
+		try {
+			return readSpecimen(source);
+		} catch (IOException | RuntimeException ignored) {
+			// A missing donor must not prevent opening an otherwise displayable Greenprint.
+			return null;
+		}
+	}
+
+	private static Specimen readSpecimen(CompoundTag source) throws IOException {
 		EntityType<?> type = EntityType.byString(source.getString("id")).orElseThrow(IOException::new);
+		if (type == EntityType.PLAYER)
+			throw new IOException("Invalid Greenprint specimen");
+		if (type != CBEntityTypes.SLIME_BIONIC.get())
+			return new Specimen(source, type, null, List.of(type));
+
+		SurgicalAssembly assembly = SurgicalAssembly.loadCached(source.getCompound("SurgicalAssembly"));
+		if (assembly == null || !assembly.isReadyForEntity())
+			throw new IOException("Incomplete assembly");
+		// A donor can supply many parts, and several donors can belong to one species.
+		var donors = new LinkedHashSet<EntityType<?>>();
+		for (var part : assembly.sources()) {
+			var donor = BuiltInRegistries.ENTITY_TYPE.getOptional(part.profile().entityTypeId())
+				.orElseThrow(() -> new IOException("Unknown Greenprint donor"));
+			donors.add(donor);
+		}
+		return new Specimen(source, type, assembly, List.copyOf(donors));
+	}
+
+	/** Rebuild uploaded bodies from biological fields or a validated assembly. Never load arbitrary mob NBT. */
+	static CompoundTag fromUpload(Upload upload, ServerLevel level) throws IOException {
+		Specimen specimen = upload.specimen();
+		CompoundTag source = specimen.source();
+		EntityType<?> type = specimen.type();
 		LivingEntity body;
-		if (type == CBEntityTypes.SLIME_BIONIC.get()) {
-			SurgicalAssembly assembly = SurgicalAssembly.load(source.getCompound("SurgicalAssembly"));
-			if (assembly == null || !assembly.isReadyForEntity())
-				throw new IOException("Incomplete assembly");
+		if (specimen.assembly() != null) {
 			SlimeBionicEntity bionic = CBEntityTypes.SLIME_BIONIC.get().create(level);
 			if (bionic == null)
 				throw new IOException("Unknown bionic entity");
-			bionic.setAssembly(assembly);
+			bionic.setAssembly(specimen.assembly());
 			body = bionic;
 		} else if (type == CBEntityTypes.PLAYER_MIMIC.get()) {
 			GameProfile profile = PlayerMimicEntity.decodePlayerProfile(source.getCompound("ImitatedPlayer"));
@@ -62,13 +109,17 @@ public final class GreenprintData {
 				throw new IOException("Not a mob");
 		}
 		SlimeMimicHandler.setSlimeMimic(body, source.getBoolean(SlimeMimicHandler.SLIME_MIMIC_TAG));
-		return capture(body);
+		CompoundTag validated = capture(body);
+		upload.size().writeTo(validated);
+		return validated;
 	}
 
 	@Nullable
 	public static CompoundTag readForChamber(ItemStack stack) {
 		try {
 			CompoundTag file = GreenprintFiles.decode(GreenprintFiles.readUploaded(stack));
+			if (GreenprintModelSize.read(file) == null)
+				return null;
 			CompoundTag entity = file.getCompound(ENTITY_DATA);
 			EntityType<?> type = EntityType.byString(entity.getString("id")).orElse(null);
 			if (type == null || type == EntityType.PLAYER)
@@ -94,7 +145,7 @@ public final class GreenprintData {
 	}
 
 	@Nullable
-	public static CompoundTag specimen(@Nullable CompoundTag file) {
+	private static CompoundTag specimen(@Nullable CompoundTag file) {
 		if (file == null || !file.contains(ENTITY_DATA, Tag.TAG_COMPOUND))
 			return null;
 		CompoundTag entity = file.getCompound(ENTITY_DATA).copy();
@@ -108,6 +159,7 @@ public final class GreenprintData {
 		CompoundTag entity = specimen(file);
 		if (entity == null)
 			return null;
+		// Devourers restore mimic form on load if the flag is absent.
 		entity.putBoolean(SlimeMimicHandler.SLIME_MIMIC_TAG, false);
 		if (entity.contains("SurgicalAssembly", Tag.TAG_COMPOUND))
 			entity.putBoolean("BionicSourceForm", true);

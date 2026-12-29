@@ -1,5 +1,8 @@
 package com.nobodiiiii.createbiotech.content.slimemimic;
 
+import static com.nobodiiiii.createbiotech.content.slimemimic.GreenprintDonorPanel.FOOTER;
+import static com.nobodiiiii.createbiotech.content.slimemimic.GreenprintDonorPanel.GAP;
+import static com.nobodiiiii.createbiotech.content.slimemimic.GreenprintDonorPanel.HEADER;
 import static com.simibubi.create.foundation.gui.AllGuiTextures.PLAYER_INVENTORY;
 import static com.simibubi.create.foundation.gui.AllGuiTextures.SCHEMATIC_TABLE;
 import static com.simibubi.create.foundation.gui.AllGuiTextures.SCHEMATIC_TABLE_PROGRESS;
@@ -10,10 +13,10 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 import org.jetbrains.annotations.Nullable;
 
-import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.cardboardbox.GreenprintPreview;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.simibubi.create.AllDataComponents;
@@ -26,6 +29,7 @@ import net.createmod.catnip.gui.element.GuiGameElement;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.Rect2i;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
@@ -34,45 +38,66 @@ import net.minecraft.world.item.ItemStack;
 public class GreenprintTableScreen extends AbstractSimiContainerScreen<GreenprintTableMenu> {
 	private static final String UI = "gui.create_biotech.greenprint_table.";
 	private static final ResourceLocation SHEET = Create.asResource("gui/schematics_greenprint");
-	private static final ResourceLocation PREVIEW = CreateBiotech.asResource("greenprint_table/preview");
-	private static final int PREVIEW_HEIGHT = 96;
+	private static final int TABLE_HEIGHT = SCHEMATIC_TABLE.getHeight();
+	// The rightmost eight pixels belong to the output arrow, outside the rectangular panel.
+	private static final int TABLE_WIDTH = SCHEMATIC_TABLE.getWidth() - 8;
+	private static final int BUTTON_SIZE = 18;
+	private static final int BUTTON_GAP = 7;
+	private static final int FOLDER_X = 20;
+	private static final int REFRESH_X = TABLE_WIDTH - FOLDER_X - BUTTON_SIZE;
+	private static final int FILE_X = FOLDER_X + BUTTON_SIZE + BUTTON_GAP;
+	private static final int FILE_Y = 23;
+	private static final int FILE_WIDTH = REFRESH_X - BUTTON_GAP - FILE_X;
+	private final Inventory inventory;
 	private final ItemStack table = new ItemStack(CBItems.GREENPRINT_TABLE.get());
-	private final SelectionScrollInput fileSelector = new SelectionScrollInput(0, 0, 139, 18);
+	private final SelectionScrollInput fileSelector = new SelectionScrollInput(0, 0, FILE_WIDTH, BUTTON_SIZE);
+	private final Component missingHint = Component.translatable(UI + "missing_donors");
 	private List<Path> files = List.of();
 	private List<Rect2i> extraAreas = List.of();
+	private Rect2i fileArea;
+	private Rect2i slotArea;
+	private Rect2i tableArea;
+	private GreenprintButton folder;
 	private GreenprintButton confirm;
 	private GreenprintButton refresh;
+	private GreenprintDonorPanel donors;
+	@Nullable private CompletableFuture<LocalFile> loading;
+	@Nullable private byte[] fileData;
 	@Nullable private GreenprintPreview filePreview;
 	@Nullable private GreenprintPreview slotPreview;
 	@Nullable private GreenprintTableMenu.SlotPreview lastSlot;
 
 	public GreenprintTableScreen(GreenprintTableMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);
+		this.inventory = inventory;
 	}
 
 	@Override
 	protected void init() {
-		setWindowSize(SCHEMATIC_TABLE.getWidth(), SCHEMATIC_TABLE.getHeight() + 4 + PLAYER_INVENTORY.getHeight());
+		setWindowSize(SCHEMATIC_TABLE.getWidth(), TABLE_HEIGHT + GAP + PLAYER_INVENTORY.getHeight());
 		setWindowOffset(-11, 8);
 		super.init();
-		fileSelector.setPosition(leftPos + 45, topPos + 23);
+		donors = addRenderableWidget(new GreenprintDonorPanel(inventory));
+		fileSelector.setY(topPos + FILE_Y);
 		fileSelector.calling(index -> refreshFilePreview());
 		addRenderableWidget(fileSelector);
-		button(20, 23, AllIcons.I_OPEN_FOLDER, "folder", this::openFolder);
-		refresh = button(206, 23, AllIcons.I_REFRESH, "refresh", this::refresh);
-		confirm = button(44, 58, AllIcons.I_CONFIRM, "import", this::upload);
+		folder = button(FILE_Y, AllIcons.I_OPEN_FOLDER, "folder", this::openFolder);
+		refresh = button(FILE_Y, AllIcons.I_REFRESH, "refresh", this::refresh);
+		confirm = button(58, AllIcons.I_CONFIRM, "import", this::upload);
+		layoutPanels();
 		refresh();
 		refreshSlotPreview();
 	}
 
-	private GreenprintButton button(int x, int y, AllIcons icon, String tooltip, Runnable click) {
-		return addRenderableWidget(new GreenprintButton(leftPos + x, topPos + y, icon,
-			Component.translatable(UI + tooltip), click));
+	private GreenprintButton button(int y, AllIcons icon, String tooltip, Runnable click) {
+		return addRenderableWidget(new GreenprintButton(0, topPos + y, icon, Component.translatable(UI + tooltip), click));
 	}
 
 	@Override
 	protected void containerTick() {
 		super.containerTick();
+		if (loading != null && loading.isDone())
+			finishFilePreview();
 		updateButtons();
 		refreshSlotPreview();
 	}
@@ -81,7 +106,9 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 		boolean selecting = !menu.busy() && !menu.getSlot(1).hasItem();
 		fileSelector.visible = selecting && !files.isEmpty();
 		refresh.active = selecting;
-		confirm.active = !files.isEmpty() && menu.canWrite();
+		boolean missing = donors.visible && !donors.checkInventory();
+		confirm.active = fileData != null && !missing && menu.canWrite();
+		confirm.setDisabledReason(missing ? missingHint : null);
 	}
 
 	private void refresh() {
@@ -101,20 +128,54 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 			.titled(Component.translatable(UI + "available"))
 			.setState(current == null ? 0 : Math.max(0, files.indexOf(current)));
 		refreshFilePreview();
-		updateButtons();
 	}
 
 	private void refreshFilePreview() {
+		if (loading != null)
+			loading.cancel(false);
+		loading = null;
 		filePreview = null;
+		fileData = null;
+		donors.setSpecimen(null, null);
 		if (!files.isEmpty()) {
+			Path path = files.get(fileSelector.getState());
+			loading = CompletableFuture.supplyAsync(() -> LocalFile.read(path), Util.ioPool());
+		} else
+			layoutPanels();
+		updateButtons();
+		updateExtraAreas();
+	}
+
+	/** Only the current selection is polled. A slow read can never replace a later selection. */
+	private void finishFilePreview() {
+		LocalFile selected = loading.join();
+		loading = null;
+		try {
+			if (selected == null)
+				return;
+			filePreview = GreenprintPreview.forDisplay(selected.tag());
+			fileData = selected.bytes();
+			donors.setSpecimen(selected.specimen(), filePreview);
+		} catch (RuntimeException ignored) {
+			// A broken local preview must not prevent scrolling to the next file.
+		} finally {
+			layoutPanels();
+			updateExtraAreas();
+		}
+	}
+
+	private record LocalFile(byte[] bytes, CompoundTag tag, GreenprintData.Specimen specimen) {
+		@Nullable
+		static LocalFile read(Path path) {
 			try {
-				byte[] bytes = GreenprintFiles.read(files.get(fileSelector.getState()));
-				filePreview = GreenprintPreview.forDisplay(GreenprintFiles.decode(bytes));
+				byte[] bytes = GreenprintFiles.read(path);
+				CompoundTag file = GreenprintFiles.decode(bytes);
+				return new LocalFile(bytes, file, GreenprintData.readUpload(file).specimen());
 			} catch (IOException | RuntimeException ignored) {
 				// A missing or invalid file must not prevent scrolling to the next one.
+				return null;
 			}
 		}
-		updateExtraAreas();
 	}
 
 	private void refreshSlotPreview() {
@@ -133,21 +194,34 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 		updateExtraAreas();
 	}
 
-	private int previewWidth() {
-		return Math.min(96, leftPos - 6);
+	private void layoutPanels() {
+		leftPos = donors.layout(width, height, (width - imageWidth) / 2 + windowXOffset, topPos, imageWidth, true);
+		int panelWidth = donors.columnWidth();
+		int previewX = leftPos - panelWidth - GAP;
+		fileArea = new Rect2i(previewX, topPos, panelWidth, TABLE_HEIGHT);
+		slotArea = new Rect2i(previewX, topPos + TABLE_HEIGHT + GAP, panelWidth, TABLE_HEIGHT);
+		folder.setX(leftPos + FOLDER_X);
+		fileSelector.setX(leftPos + FILE_X);
+		refresh.setX(leftPos + REFRESH_X);
+		confirm.setX(leftPos + 44);
 	}
 
 	private void updateExtraAreas() {
 		var areas = new ArrayList<Rect2i>(4);
-		areas.add(new Rect2i(leftPos + imageWidth, topPos + SCHEMATIC_TABLE.getHeight() - 40, 48, 48));
-		areas.add(new Rect2i(refresh.getX(), refresh.getY(), refresh.getWidth(), refresh.getHeight()));
-		int w = previewWidth();
-		if (w >= 24) {
-			if (filePreview != null)
-				areas.add(new Rect2i(leftPos - w - 3, topPos, w, PREVIEW_HEIGHT));
-			if (slotPreview != null)
-				areas.add(new Rect2i(leftPos - w - 3, topPos + imageHeight - PREVIEW_HEIGHT, w, PREVIEW_HEIGHT));
+		if (donors.visible) {
+			areas.add(new Rect2i(donors.getX(), donors.getY(), donors.getWidth(), donors.getHeight()));
+			int y = Math.max(topPos + TABLE_HEIGHT - 40, donors.getBottom() + GAP);
+			int size = Math.clamp(topPos + imageHeight - y, 0, Math.min(48, donors.getWidth()));
+			tableArea = new Rect2i(donors.getX() + (donors.getWidth() - size) / 2, y, size, size);
+		} else {
+			tableArea = new Rect2i(leftPos + imageWidth, topPos + TABLE_HEIGHT - 40, 48, 48);
 		}
+		if (tableArea.getWidth() > 0)
+			areas.add(tableArea);
+		if (filePreview != null)
+			areas.add(fileArea);
+		if (slotPreview != null)
+			areas.add(slotArea);
 		extraAreas = List.copyOf(areas);
 	}
 
@@ -169,13 +243,8 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 	}
 
 	private void upload() {
-		if (files.isEmpty())
-			return;
-		try {
-			GreenprintUpload.start(menu, files.get(fileSelector.getState()));
-		} catch (IOException | RuntimeException e) {
-			fileError();
-		}
+		if (fileData != null && donors.checkInventory())
+			GreenprintUpload.start(menu, files.get(fileSelector.getState()).getFileName().toString(), fileData);
 	}
 
 	private void openFolder() {
@@ -194,44 +263,48 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 
 	@Override
 	protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-		renderPlayerInventory(graphics, getLeftOfCentered(PLAYER_INVENTORY.getWidth()),
-			topPos + SCHEMATIC_TABLE.getHeight() + 4);
+		renderPlayerInventory(graphics, getLeftOfCentered(PLAYER_INVENTORY.getWidth()), topPos + TABLE_HEIGHT + GAP);
 		GreenprintButton.drawRegion(graphics, SHEET, SCHEMATIC_TABLE, leftPos, topPos);
+		// Move the recessed field's right edge and restore the checkerboard up to the refresh button.
+		int originalEdge = SCHEMATIC_TABLE.getStartX() + 185;
+		int fieldY = SCHEMATIC_TABLE.getStartY() + FILE_Y;
+		graphics.blitSprite(SHEET, 256, 256, originalEdge, fieldY, fileSelector.getRight() - 1,
+			fileSelector.getY(), 1, BUTTON_SIZE);
+		graphics.blitSprite(SHEET, 256, 256, originalEdge + 2, fieldY, fileSelector.getRight(),
+			fileSelector.getY(), BUTTON_GAP, BUTTON_SIZE);
 		ItemStack output = menu.getSlot(1).getItem();
 		boolean busy = menu.busy(), done = !output.isEmpty();
 		Component heading = busy ? Component.translatable(UI + "uploading")
 			: done ? Component.translatable(UI + "finished") : title;
-		graphics.drawString(font, heading, leftPos + (imageWidth - 8 - font.width(heading)) / 2, topPos + 4,
+		graphics.drawString(font, heading, leftPos + (TABLE_WIDTH - font.width(heading)) / 2, topPos + 4,
 			0x505050, false);
 		String name = busy ? menu.table.filename() : done ? output.getOrDefault(AllDataComponents.SCHEMATIC_FILE, "")
 			: files.isEmpty() ? Component.translatable(UI + "no_files").getString()
 			: files.get(fileSelector.getState()).getFileName().toString();
-		if (font.width(name) > 128)
-			name = font.plainSubstrByWidth(name, 128 - font.width("…")) + "…";
-		graphics.drawString(font, name, leftPos + 51, topPos + 28,
-			busy || done ? 0xd5ffc8 : files.isEmpty() ? 0xd3d3d3 : 0xffffff);
+		int labelWidth = FILE_WIDTH - 12;
+		if (font.width(name) > labelWidth)
+			name = font.plainSubstrByWidth(name, labelWidth - font.width("…")) + "…";
+		boolean invalid = !files.isEmpty() && loading == null && fileData == null;
+		graphics.drawString(font, name, fileSelector.getX() + 6, fileSelector.getY() + 5,
+			busy || done ? 0xd5ffc8 : invalid ? 0xff8585 : files.isEmpty() ? 0xd3d3d3 : 0xffffff);
 		if (busy || done) {
 			int width = Math.round(SCHEMATIC_TABLE_PROGRESS.getWidth() * (busy ? menu.table.progress() : 1));
 			graphics.blitSprite(SHEET, 256, 256, SCHEMATIC_TABLE_PROGRESS.getStartX(),
 				SCHEMATIC_TABLE_PROGRESS.getStartY(), leftPos + 70, topPos + 59, width, SCHEMATIC_TABLE_PROGRESS.getHeight());
 		}
-		GuiGameElement.of(table).<GuiGameElement.GuiRenderBuilder>at(leftPos + imageWidth,
-			topPos + SCHEMATIC_TABLE.getHeight() - 40, -200).scale(3).render(graphics);
-		drawPreview(graphics, filePreview, topPos, "file_preview");
-		drawPreview(graphics, slotPreview, topPos + imageHeight - PREVIEW_HEIGHT, "item_preview");
+		if (tableArea.getWidth() > 0)
+			GuiGameElement.of(table).<GuiGameElement.GuiRenderBuilder>at(tableArea.getX(), tableArea.getY(), -200)
+				.scale(tableArea.getWidth() / 16f).render(graphics);
+		drawPreview(graphics, filePreview, fileArea, "file_preview");
+		drawPreview(graphics, slotPreview, slotArea, "item_preview");
 	}
 
-	private void drawPreview(GuiGraphics graphics, @Nullable GreenprintPreview preview, int y, String label) {
-		int w = previewWidth();
-		if (preview == null || w < 24)
+	private void drawPreview(GuiGraphics graphics, @Nullable GreenprintPreview preview, Rect2i area, String label) {
+		if (preview == null)
 			return;
-		int x = leftPos - w - 3;
-		graphics.blitSprite(PREVIEW, x, y, w, PREVIEW_HEIGHT);
-		Component caption = Component.translatable(UI + label);
-		if (font.width(caption) > w - 4)
-			caption = Component.translatable(UI + label + "_short");
-		graphics.drawString(font, caption, x + (w - font.width(caption)) / 2, y + 4, 0x505050, false);
-		preview.renderInTable(graphics, x + w / 2, y + 55, Math.min(w - 6, 75));
+		int x = area.getX(), y = area.getY(), width = area.getWidth();
+		GreenprintDonorPanel.drawPanel(graphics, font, x, y, width, area.getHeight(), label);
+		preview.renderInTable(graphics, x + width / 2, y + HEADER + (TABLE_HEIGHT - HEADER - FOOTER) / 2, width - 12);
 	}
 
 	@Override

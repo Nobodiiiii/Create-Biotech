@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.network.CBPackets;
 import com.nobodiiiii.createbiotech.registry.CBItems;
@@ -48,15 +50,21 @@ public final class GreenprintAndQuillItem extends Item {
 		return InteractionResult.sidedSuccess(player.level().isClientSide);
 	}
 
-	/** The client only chooses the filename. The specimen always comes from the original server interaction. */
-	public record Finish(int ticket, String file) {
+	/** The client supplies the filename and mesh dimensions. The server keeps the original specimen. */
+	public record Finish(int ticket, String file, @Nullable GreenprintModelSize size) {
 		public Finish(FriendlyByteBuf buffer) {
-			this(buffer.readVarInt(), buffer.readUtf(GreenprintFiles.MAX_NAME));
+			this(buffer.readVarInt(), buffer.readUtf(GreenprintFiles.MAX_NAME),
+				buffer.readNullable(buf -> new GreenprintModelSize(buf.readFloat(), buf.readFloat(), buf.readFloat())));
 		}
 
 		public void write(FriendlyByteBuf buffer) {
 			buffer.writeVarInt(ticket);
 			buffer.writeUtf(file, GreenprintFiles.MAX_NAME);
+			buffer.writeNullable(size, (buf, model) -> {
+				buf.writeFloat(model.width());
+				buf.writeFloat(model.height());
+				buf.writeFloat(model.depth());
+			});
 		}
 
 		public void handle(ServerPlayer player) {
@@ -66,12 +74,16 @@ public final class GreenprintAndQuillItem extends Item {
 			PENDING.remove(player);
 			if (file.isEmpty())
 				return;
-			if (!player.isSpectator() && player.getMainHandItem() == capture.quill()
-				&& capture.quill().is(CBItems.GREENPRINT_AND_QUILL.get())
-				&& (player.getServer().isSingleplayerOwner(player.getGameProfile())
-					|| capture.bytes().length <= GreenprintFiles.uploadLimit())) {
+			if (size != null && size.valid() && !player.isSpectator() && player.getMainHandItem() == capture.quill()
+				&& capture.quill().is(CBItems.GREENPRINT_AND_QUILL.get())) {
 				try {
-					ItemStack result = GreenprintFiles.store(player, file, capture.bytes());
+					var specimen = GreenprintFiles.decode(capture.bytes());
+					size.writeTo(specimen);
+					byte[] data = GreenprintFiles.encode(specimen);
+					if (!player.getServer().isSingleplayerOwner(player.getGameProfile())
+						&& data.length > GreenprintFiles.uploadLimit())
+						throw new IOException("Greenprint exceeds upload limit");
+					ItemStack result = GreenprintFiles.store(player, file, data);
 					player.setItemInHand(InteractionHand.MAIN_HAND, result);
 					return;
 				} catch (IOException | RuntimeException ignored) {

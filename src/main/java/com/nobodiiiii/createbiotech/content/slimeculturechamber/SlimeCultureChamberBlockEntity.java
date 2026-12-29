@@ -24,6 +24,8 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Containers;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
@@ -46,6 +48,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	@Nullable
 	private CompoundTag specimen;
 	private int releaseTicks;
+	private boolean ruptured;
 	private boolean syncGreenprint;
 
 	private int clientBoxes;
@@ -91,7 +94,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		super.onLoad();
 		if (level == null)
 			return;
-		if (feed == null || ChamberAssembly.built(getBlockState()))
+		if (feed == null || ruptured || ChamberAssembly.built(getBlockState()))
 			CBMultiBlockLifecycle.scheduleValidation(level, worldPosition, getBlockState().getBlock());
 		if (feed != null) {
 			if (level instanceof ServerLevel server && !greenprint.isEmpty() && specimen == null) {
@@ -136,7 +139,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	}
 
 	void exchangeGreenprint(Player player, InteractionHand hand) {
-		if (inventory == null || !(level instanceof ServerLevel server) || releasing())
+		if (inventory == null || !(level instanceof ServerLevel server) || releasing() || (ruptured && feed.mature()))
 			return;
 		ItemStack held = player.getItemInHand(hand);
 		CompoundTag file = held.isEmpty() ? null : GreenprintData.readForChamber(held);
@@ -193,7 +196,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	}
 
 	boolean readyToRelease() {
-		return feed != null && feed.mature() && pulse.ready(feed.required());
+		return feed != null && !ruptured && !feed.oversized() && feed.mature() && pulse.ready(feed.required());
 	}
 
 	ItemStack boxMimic(ItemStack input) {
@@ -203,6 +206,14 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 
 	boolean releasing() {
 		return releaseTicks > 0;
+	}
+
+	boolean ruptured() {
+		return ruptured;
+	}
+
+	float extension(float partialTick) {
+		return ruptured ? pulse.extension(partialTick) : 0;
 	}
 
 	void tick() {
@@ -227,6 +238,12 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 			return;
 		}
 
+		if (!(level instanceof ServerLevel server))
+			return;
+		if (ruptured) {
+			tickRuptured(server);
+			return;
+		}
 		switch (pulse.tick(feed.consumed(), feed.required())) {
 		case ADVANCED -> setChanged();
 		case STARTED, READY -> notifyUpdate();
@@ -240,6 +257,17 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		}
 		case NONE -> {}
 		}
+		if (feed.oversized()) {
+			if (!feed.mature() || !pulse.settled(feed.required()) || !ChamberAssembly.canChangeShell(server, worldPosition))
+				return;
+			// Mark the floor first: every upper part synchronously calls onRemove during the break.
+			ruptured = true;
+			inventory.resetPreview();
+			ChamberAssembly.burst(server, worldPosition, getBlockState());
+			pulse.beginExtension();
+			notifyUpdate();
+			return;
+		}
 		if (inventory.beginRequestedRelease()) {
 			feed.reset();
 			pulse.reset();
@@ -247,6 +275,41 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 			level.playSound(null, worldPosition, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, .55f, .8f);
 			notifyUpdate();
 		}
+	}
+
+	private void tickRuptured(ServerLevel server) {
+		boolean retry = Math.floorMod(server.getGameTime() + worldPosition.hashCode(), 20) == 0;
+		if (feed.consumed() == 0) {
+			if (retry && ChamberAssembly.tryRepair(server, worldPosition, getBlockState())) {
+				ruptured = false;
+				notifyUpdate();
+			}
+			return;
+		}
+		// The floor owns the finished body until the world accepts it. Never offer it to a funnel.
+		ChamberGrowthPulse.Event event = pulse.tick(feed.consumed(), feed.required());
+		if (event != ChamberGrowthPulse.Event.NONE)
+			setChanged();
+		if (!pulse.ready(feed.required()) || (event != ChamberGrowthPulse.Event.READY && !retry))
+			return;
+		LivingEntity body = feed.createBody(server);
+		if (body == null)
+			return;
+		float yaw = getBlockState().getValue(SlimeCultureChamberBlock.FACING).toYRot();
+		body.moveTo(worldPosition.above(), yaw, 0);
+		body.setYBodyRot(yaw);
+		body.setYHeadRot(yaw);
+		body.yBodyRotO = body.yHeadRotO = yaw;
+		body.setHealth(body.getMaxHealth());
+		if (body instanceof Mob mob && CapturedEntityBoxHelper.isAiDisabledByMod(mob)) {
+			mob.setNoAi(false);
+			CapturedEntityBoxHelper.unmarkAiDisabledByMod(mob);
+		}
+		if (!server.addFreshEntity(body))
+			return;
+		feed.reset();
+		pulse.reset();
+		notifyUpdate();
 	}
 
 	ChamberGrowthPulse pulse() {
@@ -284,9 +347,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		if (inventory == null)
 			return;
 		inventory.save(tag, registries);
-		feed.save(tag);
-		pulse.write(tag);
-		tag.putInt("ReleaseTicks", releaseTicks);
+		writeGrowth(tag);
 		if (!greenprint.isEmpty())
 			tag.put("Greenprint", greenprint.saveOptional(registries));
 	}
@@ -301,6 +362,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		inventory.load(tag, registries);
 		feed.load(tag);
 		pulse.read(tag, feed.consumed(), false);
+		ruptured = tag.getBoolean("Ruptured");
 		releaseTicks = hasPackage() ? Mth.clamp(tag.getInt("ReleaseTicks"), 0, RELEASE_TICKS) : 0;
 		// Contraptions may restore NBT onto an already placed controller in a watched chunk.
 		syncGreenprint = true;
@@ -311,13 +373,19 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		}
 	}
 
+	private void writeGrowth(CompoundTag tag) {
+		feed.save(tag);
+		pulse.write(tag);
+		tag.putBoolean("Ruptured", ruptured);
+		tag.putInt("ReleaseTicks", releaseTicks);
+	}
+
 	private CompoundTag writeProgress(CompoundTag tag) {
 		if (inventory == null)
 			return tag;
-		feed.save(tag);
-		pulse.write(tag);
+		writeGrowth(tag);
 		tag.putLong("Required", feed.required());
-		tag.putInt("ReleaseTicks", releaseTicks);
+		tag.putBoolean("Oversized", feed.oversized());
 		tag.putInt("BoxCount", inventory.getStackInSlot(ChamberInventory.INPUT).getCount());
 		tag.putBoolean("Packaged", hasPackage());
 		return tag;
@@ -351,7 +419,9 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 			specimen = tag.contains("Specimen") ? tag.getCompound("Specimen") : null;
 		}
 		feed.readClient(tag);
-		pulse.read(tag, feed.consumed(), !tag.contains("Greenprint"));
+		boolean wasRuptured = ruptured;
+		ruptured = tag.getBoolean("Ruptured");
+		pulse.read(tag, feed.consumed(), !tag.contains("Greenprint") && wasRuptured == ruptured);
 		releaseTicks = tag.getInt("ReleaseTicks");
 		clientBoxes = tag.getInt("BoxCount");
 		clientPackage = tag.getBoolean("Packaged");
@@ -366,6 +436,9 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		tooltip.add(Component.translatable(key + "boxes", clientBoxes).withStyle(ChatFormatting.GOLD));
 		if (clientPackage) {
 			tooltip.add(Component.translatable(key + (releasing() ? "packing" : "packed")).withStyle(ChatFormatting.GREEN));
+		} else if (ruptured) {
+			String action = ChamberAssembly.built(getBlockState()) ? "repair" : "replace";
+			tooltip.add(Component.translatable(key + (feed.consumed() > 0 ? "emerging" : action)).withStyle(ChatFormatting.RED));
 		} else if (feed.required() <= 0) {
 			tooltip.add(Component.translatable(key + "greenprint").withStyle(ChatFormatting.YELLOW));
 		} else if (readyToRelease()) {
@@ -376,6 +449,8 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		} else {
 			tooltip.add(Component.translatable(key + "growth", feed.consumed(), feed.required()).withStyle(ChatFormatting.AQUA));
 		}
+		if (feed.oversized() && !ruptured && !clientPackage)
+			tooltip.add(Component.translatable(key + "oversized").withStyle(ChatFormatting.RED));
 		return true;
 	}
 }

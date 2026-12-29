@@ -44,7 +44,7 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 	public ItemStack getStackInSlot(int slot) {
 		if (slot == INPUT)
 			return boxes.getStackInSlot(INPUT);
-		return slot == OUTPUT && !owner.releasing() ? output : ItemStack.EMPTY;
+		return slot == OUTPUT && !owner.releasing() && !owner.ruptured() ? output : ItemStack.EMPTY;
 	}
 
 	@Override
@@ -88,7 +88,7 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 
 	@Override
 	public ItemStack extractItem(int slot, int amount, boolean simulate) {
-		if (slot != OUTPUT || amount <= 0 || owner.isRemoved() || owner.releasing())
+		if (slot != OUTPUT || amount <= 0 || owner.isRemoved() || owner.releasing() || owner.ruptured())
 			return ItemStack.EMPTY;
 		if (!hasPackage()) {
 			// Create filters the deferred preview before simulating an extraction. Only that

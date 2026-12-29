@@ -727,6 +727,23 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		return base == null || growthQueue == null ? base : growthQueue.forPlacement(base);
 	}
 
+	/** Read the captured body's donors without spawning it or building placement geometry for queued prey. */
+	public static void forEachSavedDonorType(CompoundTag tag, Consumer<ResourceLocation> consumer) {
+		var assembly = SurgicalAssembly.loadCached(tag.getCompound(ASSEMBLY_TAG));
+		if (assembly == null || !assembly.isReadyForEntity())
+			return;
+		if (tag.contains(PENDING_GROWTH_TAG, Tag.TAG_COMPOUND)) {
+			// Pending growth is a full snapshot including the installed body.
+			var pending = SurgicalAssembly.loadCached(tag.getCompound(PENDING_GROWTH_TAG));
+			if (pending != null && pending.isReadyForEntity())
+				assembly = pending;
+		}
+		for (var source : assembly.sources())
+			consumer.accept(source.profile().entityTypeId());
+		if (tag.contains(QUEUED_PREY_TAG, Tag.TAG_LIST))
+			DevourGrowthQueue.load(tag.getList(QUEUED_PREY_TAG, Tag.TAG_COMPOUND)).forEachDonorType(consumer);
+	}
+
 	boolean hasDevourCapacity() {
 		var base = getPendingGrowth();
 		if (base == null) base = getAssembly();

@@ -1,5 +1,8 @@
 {
   "variants": {
-    "": { "model": "create_biotech:block/large_culture_chamber" }
+    "facing=south": { "model": "create_biotech:block/large_culture_chamber" },
+    "facing=west": { "model": "create_biotech:block/large_culture_chamber", "y": 90 },
+    "facing=north": { "model": "create_biotech:block/large_culture_chamber", "y": 180 },
+    "facing=east": { "model": "create_biotech:block/large_culture_chamber", "y": 270 }
   }
 }

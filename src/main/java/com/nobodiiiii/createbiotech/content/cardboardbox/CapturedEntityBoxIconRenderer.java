@@ -5,6 +5,7 @@ import java.util.List;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -23,6 +24,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -30,7 +32,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.ClientHooks;
 
 public final class CapturedEntityBoxIconRenderer {
-	private static final Direction ICON_FACE = Direction.EAST;
+	static final Direction ICON_FACE = Direction.EAST;
 	private static final float SMALL_BOX_MIN = 2.0f / 16.0f;
 	private static final float SMALL_BOX_MAX = 14.0f / 16.0f;
 	private static final float SMALL_BOX_HEIGHT = 12.0f / 16.0f;
@@ -45,6 +47,8 @@ public final class CapturedEntityBoxIconRenderer {
 	private static final float MIN_VISIBLE_FACE_DOT = 1.0e-4f;
 	private static final int MAX_CAPTURED_VERTICES = 262_144;
 	private static final float ITEM_PLANE_TO_FACE_Y_ROT = itemPlaneToFaceYRot(ICON_FACE);
+	private static final Vector3fc PRINT_LIGHT_0 = printLight(.2f, 1, -.7f);
+	private static final Vector3fc PRINT_LIGHT_1 = printLight(-.2f, 1, .7f);
 	private static final ItemStack ENTITY_ITEM_TRANSFORM = new ItemStack(CBItems.CAPTURED_SMALL_SLIME.get());
 	private static final EntityGeometry.Collector GEOMETRY_COLLECTOR =
 		EntityGeometry.Collector.caching(MAX_CAPTURED_VERTICES);
@@ -52,6 +56,24 @@ public final class CapturedEntityBoxIconRenderer {
 	private static final Vector3f FACE_NORMAL_SCRATCH = new Vector3f();
 
 	private CapturedEntityBoxIconRenderer() {}
+
+	// Inverse of the face-to-GUI rotation followed by vanilla's setupGui3DDiffuseLighting.
+	// The two Y reflections (screen and lights) cancel, leaving directions in baked box space.
+	private static Vector3fc printLight(float x, float y, float z) {
+		return new Matrix4f().rotationY(ITEM_PLANE_TO_FACE_Y_ROT * Mth.DEG_TO_RAD)
+			.rotateYXZ(1.0821041f, 3.2375858f, 0)
+			.rotateYXZ(-Mth.PI / 8, Mth.PI * .75f, 0)
+			.transformDirection(new Vector3f(x, y, z).normalize());
+	}
+
+	// The same two-light diffuse term as minecraft_mix_light, applied before the shader pack
+	// lights the entire printed surface. Neither the alpha channel nor the lightmap is baked in.
+	static int shadePrint(int argb, float nx, float ny, float nz) {
+		float diffuse = Math.max(0, PRINT_LIGHT_0.dot(nx, ny, nz)) + Math.max(0, PRINT_LIGHT_1.dot(nx, ny, nz));
+		float shade = Math.min(1, .4f + .6f * diffuse);
+		return FastColor.ARGB32.color(FastColor.ARGB32.alpha(argb), Math.round(FastColor.ARGB32.red(argb) * shade),
+			Math.round(FastColor.ARGB32.green(argb) * shade), Math.round(FastColor.ARGB32.blue(argb) * shade));
+	}
 
 	public static boolean renderInStockSlot(ItemStack stack, GuiGraphics graphics) {
 		if (!CapturedEntityBoxItem.isBox(stack) || !CBConfigs.CLIENT.shouldRenderCapturedEntitiesOnBoxes())
@@ -80,16 +102,21 @@ public final class CapturedEntityBoxIconRenderer {
 		PoseStack pose = beginGuiPreview(graphics, x, y);
 		try {
 			pose.scale(scale, scale, scale);
-			renderCentered(icon, face, pose, graphics.bufferSource(), LightTexture.FULL_BRIGHT);
+			centerOnFace(pose, face);
+			icon.render(pose, graphics.bufferSource(), LightTexture.FULL_BRIGHT);
 			graphics.flush();
 		} finally {
 			pose.popPose();
 		}
 	}
 
-	private static PoseStack beginGuiPreview(GuiGraphics graphics, int x, int y) {
+	public static void prepareGuiLighting(GuiGraphics graphics) {
 		graphics.flush();
 		Lighting.setupFor3DItems();
+	}
+
+	private static PoseStack beginGuiPreview(GuiGraphics graphics, int x, int y) {
+		prepareGuiLighting(graphics);
 		PoseStack pose = graphics.pose();
 		pose.pushPose();
 		pose.translate(x, y, 150);
@@ -97,36 +124,53 @@ public final class CapturedEntityBoxIconRenderer {
 		return pose;
 	}
 
-	/** Keep the box camera and normals, but retain depth so dragging reveals the other sides. */
-	static void renderGuiBody(GuiGraphics graphics, BakedCapturedEntityIcon body, int x, int y, float size,
-		float yawOffset, float pitchOffset) {
-		PoseStack pose = beginGuiPreview(graphics, x, y);
-		try {
-			pose.mulPose(Axis.XP.rotationDegrees(pitchOffset));
-			applyGuiCamera(pose);
-			pose.mulPose(Axis.YP.rotationDegrees(GuiEntityItemElement.baseYRotation(ItemDisplayContext.GUI) + yawOffset));
-			// Fit the complete rotation envelope without changing magnification as the model turns.
-			float diagonal = Mth.sqrt(2 * body.span() * body.span() + body.height() * body.height());
-			float unit = pose.last().pose().transformDirection(1, 0, 0, new Vector3f()).length();
-			float scale = size / Math.max(.001f, diagonal * unit);
-			pose.scale(scale, scale, scale);
-			pose.translate(0, -body.height() / 2, 0);
-			body.render(pose, graphics.bufferSource(), LightTexture.FULL_BRIGHT);
-			graphics.flush();
-		} finally {
-			pose.popPose();
+	/** Fit the baked vertices once at the box camera angle, even if the user dragged while loading. */
+	record GuiBodyView(BakedCapturedEntityIcon body, PoseStack.Pose camera, Vector3fc pivot, float extent,
+		float maxDepthScale) {
+		// Centered at GUI z=150, keep all rotations between the background and the tooltip layer.
+		private static final float DEPTH_RANGE = 200;
+
+		static GuiBodyView fit(BakedCapturedEntityIcon body) {
+			PoseStack initial = new PoseStack();
+			applyGuiCamera(initial);
+			initial.mulPose(Axis.YP.rotationDegrees(GuiEntityItemElement.baseYRotation(ItemDisplayContext.GUI)));
+			Matrix4f transform = initial.last().pose().setTranslation(0, 0, 0);
+			EntityGeometry.Bounds bounds = body.projectedBounds(transform);
+			float extent = Math.max(bounds.sizeX(), bounds.sizeY());
+			// The center of an asymmetric silhouette need not project from the body's original midpoint.
+			Vector3f pivot = transform.invert(new Matrix4f()).transformPosition(bounds.center());
+			float diameter = new Vector3f(bounds.sizeX(), bounds.sizeY(), bounds.sizeZ()).length();
+			return new GuiBodyView(body, initial.last(), pivot, Math.max(1e-6f, extent),
+				DEPTH_RANGE / Math.max(1e-6f, diameter));
+		}
+
+		void render(GuiGraphics graphics, int x, int y, float size, float yawOffset, float pitchOffset) {
+			PoseStack pose = beginGuiPreview(graphics, x, y);
+			try {
+				float scale = size / extent;
+				// Keep depth within the GUI layer at high zoom without scaling the lighting normals.
+				pose.last().pose().scale(scale, scale, Math.min(scale, maxDepthScale));
+				pose.mulPose(Axis.XP.rotationDegrees(pitchOffset));
+				pose.last().pose().mul(camera.pose());
+				pose.last().normal().mul(camera.normal());
+				pose.mulPose(Axis.YP.rotationDegrees(yawOffset));
+				pose.translate(-pivot.x(), -pivot.y(), -pivot.z());
+				body.render(pose, graphics.bufferSource(), LightTexture.FULL_BRIGHT);
+				graphics.flush();
+			} finally {
+				pose.popPose();
+			}
 		}
 	}
 
-	static void renderCentered(BakedCapturedEntityIcon icon, PoseStack pose, MultiBufferSource buffer, int light) {
-		renderCentered(icon, FaceBounds.LARGE, pose, buffer, light);
+	static void renderOnPaper(BakedCapturedEntityIcon icon, PoseStack pose, MultiBufferSource buffer, int light) {
+		centerOnFace(pose, FaceBounds.LARGE);
+		icon.renderOnSurface(pose, buffer, light);
 	}
 
-	private static void renderCentered(BakedCapturedEntityIcon icon, FaceBounds face, PoseStack pose,
-		MultiBufferSource buffer, int light) {
+	private static void centerOnFace(PoseStack pose, FaceBounds face) {
 		pose.mulPose(Axis.YP.rotationDegrees(-ITEM_PLANE_TO_FACE_Y_ROT));
 		pose.translate(-face.x() - FACE_OFFSET, -face.centerY(), -face.centerZ());
-		icon.render(pose, buffer, light);
 	}
 
 	public static void renderOnEntity(ItemStack stack, float yaw, PoseStack poseStack, MultiBufferSource buffer,
@@ -192,8 +236,12 @@ public final class CapturedEntityBoxIconRenderer {
 
 				BakedCapturedEntityIcon icon =
 					CapturedEntityRenderManager.getOrSchedule(renderData, face.large(), priority);
-				if (icon != null)
+				if (icon == null)
+					return;
+				if (orthographicView)
 					icon.render(iconPoseStack, iconBuffer, packedLight);
+				else
+					icon.renderOnSurface(iconPoseStack, iconBuffer, packedLight);
 			});
 	}
 
