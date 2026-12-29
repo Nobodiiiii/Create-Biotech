@@ -70,7 +70,7 @@ public final class SableMixinPlugin implements IMixinConfigPlugin {
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
 		if (!sableApiAvailable)
 			return false;
-		if (mixinClassName.endsWith(".ProstheticContactMixin") || mixinClassName.endsWith(".ProstheticRenderPoseMixin"))
+		if (mixinClassName.endsWith(".ProstheticContactMixin"))
 			return isPresent(targetClassName, SableMixinPlugin.class.getClassLoader());
 		if (mixinClassName.endsWith(".ProstheticCollisionMixin"))
 			return collisionApiAvailable;

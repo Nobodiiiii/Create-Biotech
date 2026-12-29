@@ -1,5 +1,7 @@
 package com.nobodiiiii.createbiotech.content.prosthetic;
 
+import java.util.List;
+
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 
@@ -22,21 +24,35 @@ public final class ProstheticPhysics {
 		}
 	}
 
-	/** Target of the connector's contact face and orientation of the plot in world coordinates. */
-	public static boolean drive(SlimeBionicEntity host, ProstheticJointBlockEntity joint, Vec3 worldAnchor,
-		SurgicalCubeRotation worldRotation, double power) {
-		if (!enabled || !(joint.getLevel() instanceof ServerLevel level)) return false;
-		if (host.level() != level || !host.isAlive() || joint.isRemoved() || !Double.isFinite(power)
-			|| !Double.isFinite(worldAnchor.lengthSqr())) {
-			stop(joint);
-			return false;
-		}
-		return SableProstheticPhysics.drive(level, host, joint, worldAnchor, worldRotation, Math.clamp(power, 0.0, 2.0));
+	/** The server alone can acquire machines. An empty live set means completely vanilla movement. */
+	public static void bind(SlimeBionicEntity host, SkeletonPlan plan, List<SkeletonPlan.Link> links) {
+		if (enabled && host.level() instanceof ServerLevel level)
+			SableProstheticPhysics.bind(level, host, plan, links);
 	}
 
-	public static void collectReaction(SlimeBionicEntity host, ProstheticJointBlockEntity joint, ProstheticReaction result) {
-		if (enabled && joint.getLevel() instanceof ServerLevel level)
-			SableProstheticPhysics.collectReaction(level, host, joint, result);
+	public static void command(SlimeBionicEntity host, SurgicalCubeRotation torso,
+		List<SkeletonPlan.Motor> motors, List<SkeletonPlan.Target> targets) {
+		if (enabled && host.level() instanceof ServerLevel level)
+			SableProstheticPhysics.command(level, host, torso, motors, targets);
+	}
+
+	public static void move(SlimeBionicEntity host, Vec3 intent, boolean flying, boolean swimming) {
+		if (enabled && host.level() instanceof ServerLevel level)
+			SableProstheticPhysics.move(level, host, intent, flying, swimming);
+	}
+
+	public static boolean paused(SlimeBionicEntity host) {
+		return enabled && host.level() instanceof ServerLevel level && SableProstheticPhysics.paused(level);
+	}
+
+	public static JointTelemetry telemetry(ProstheticJointBlockEntity joint) {
+		return enabled && joint.getLevel() instanceof ServerLevel level
+			? SableProstheticPhysics.telemetry(level, joint) : JointTelemetry.EMPTY;
+	}
+
+	public static void stop(SlimeBionicEntity host) {
+		if (enabled && host.level() instanceof ServerLevel level)
+			SableProstheticPhysics.stop(level, host);
 	}
 
 	public static void stop(ProstheticJointBlockEntity joint) {

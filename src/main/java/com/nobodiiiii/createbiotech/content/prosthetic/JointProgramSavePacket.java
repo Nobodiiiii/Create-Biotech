@@ -19,18 +19,18 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 
-/** Only the submitted canvas crosses the wire. Reject stale edits and resolve all operations server-side. */
+/** A null canvas requests only a live instrument reading. Empty programs are valid edits. */
 public record JointProgramSavePacket(ResourceLocation dimension, BlockPos pos, @Nullable UUID spaceId,
-	UUID jointId, long revision, long catalogRevision, ComputerProgram updated) {
+	UUID jointId, long revision, long catalogRevision, @Nullable ComputerProgram updated) {
 
-	public JointProgramSavePacket(JointProgramOpenPacket opened, ComputerProgram updated) {
+	public JointProgramSavePacket(JointProgramOpenPacket opened, @Nullable ComputerProgram updated) {
 		this(opened.dimension(), opened.pos(), opened.spaceId(), opened.jointId(), opened.revision(), opened.catalogRevision(), updated);
 	}
 
 	public JointProgramSavePacket(RegistryFriendlyByteBuf buffer) {
 		this(buffer.readResourceLocation(), buffer.readBlockPos(), buffer.readNullable(b -> b.readUUID()),
 			buffer.readUUID(), buffer.readLong(), buffer.readLong(),
-			ComputerProgramWire.read(buffer, JointPrograms.catalog(ComputerCatalog.server()), JointPrograms.MAX_NODES));
+			buffer.readBoolean() ? ComputerProgramWire.read(buffer, JointPrograms.catalog(ComputerCatalog.server()), JointPrograms.MAX_NODES) : null);
 	}
 
 	/** Reserve space for endpoint metadata and the network envelope, including multibyte labels. */
@@ -51,7 +51,8 @@ public record JointProgramSavePacket(ResourceLocation dimension, BlockPos pos, @
 		buffer.writeUUID(jointId);
 		buffer.writeLong(revision);
 		buffer.writeLong(catalogRevision);
-		ComputerProgramWire.write(buffer, updated);
+		buffer.writeBoolean(updated != null);
+		if (updated != null) ComputerProgramWire.write(buffer, updated);
 	}
 
 	public void handle(ServerPlayer player) {
@@ -59,7 +60,12 @@ public record JointProgramSavePacket(ResourceLocation dimension, BlockPos pos, @
 			|| !(SubLevelCompat.resolveBlockEntityFast(player.level(), pos, spaceId) instanceof ProstheticJointBlockEntity joint)
 			|| !jointId.equals(joint.jointId()) || !joint.canEdit(player)) {
 			CBPackets.sendToPlayer(new JointProgramOpenPacket(dimension, pos, spaceId, jointId,
-				Result.UNAVAILABLE, ComputerProgram.EMPTY, 0, 0, JointProgramOpenPacket.LinkState.SUSPENDED, 0, 0), player);
+				updated == null ? Result.OUT_OF_RANGE : Result.UNAVAILABLE, ComputerProgram.EMPTY,
+				0, 0, JointProgramOpenPacket.LinkState.SUSPENDED, 0, 0, JointProgramOpenPacket.Status.EMPTY), player);
+			return;
+		}
+		if (updated == null) {
+			JointProgramOpenPacket.send(player, joint, Result.SAMPLE);
 			return;
 		}
 		ComputerCatalog catalog = ComputerCatalog.server();

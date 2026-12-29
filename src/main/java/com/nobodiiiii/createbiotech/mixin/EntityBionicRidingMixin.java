@@ -20,6 +20,8 @@ public abstract class EntityBionicRidingMixin {
 
 	@ModifyReturnValue(method = "getEyePosition()Lnet/minecraft/world/phys/Vec3;", at = @At("RETURN"))
 	private Vec3 createBiotech$riderEyes(Vec3 original) {
+		if ((Object) this instanceof SlimeBionicEntity bionic && bionic.hasPhysicalSkeleton())
+			return bionic.getBlockAttachment().physicalEyes(1, original);
 		if ((Object) this instanceof SlimeBionicEntity bionic && bionic.isBlockAttached())
 			return bionic.bodyToWorld(bionic.getBlockAttachment().eyePoint());
 		var pose = BionicRiding.pose((Entity) (Object) this, 1);
@@ -28,6 +30,8 @@ public abstract class EntityBionicRidingMixin {
 
 	@ModifyReturnValue(method = "getEyePosition(F)Lnet/minecraft/world/phys/Vec3;", at = @At("RETURN"))
 	private Vec3 createBiotech$interpolatedRiderEyes(Vec3 original, float partialTick) {
+		if ((Object) this instanceof SlimeBionicEntity bionic && bionic.hasPhysicalSkeleton())
+			return bionic.getBlockAttachment().physicalEyes(partialTick, original);
 		if ((Object) this instanceof SlimeBionicEntity bionic && bionic.isBlockAttached())
 			return bionic.getPosition(partialTick).add(bionic.blockAttachmentRotation()
 				.rotate(bionic.getBlockAttachment().eyePoint()));

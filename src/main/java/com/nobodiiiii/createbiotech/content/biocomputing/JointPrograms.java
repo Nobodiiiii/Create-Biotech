@@ -43,7 +43,7 @@ public final class JointPrograms {
 			for (var command : rule.commands()) {
 				var action = new Saved(id("joint/action/" + JointPalette.key(command.op())), "", Shape.COMMAND, false);
 				var value = new Literal(Integer.toString(command.value()), DataType.NUMBER);
-				List<Input> inputs = command.op().wave()
+				List<Input> inputs = !command.op().takesValue() ? List.of() : command.op().wave()
 					? List.of(value, new Literal(Integer.toString(command.period()), DataType.NUMBER)) : List.of(value);
 				body.add(catalog.bind(action, inputs, List.of()));
 			}
@@ -151,7 +151,8 @@ public final class JointPrograms {
 						case JOINT_ACTION -> {
 							var op = PALETTE.actions.get(block.definition());
 							if (op != null)
-								drive.apply(op, value(block, 0).asNumber(), op.wave() ? value(block, 1).asNumber() : 0);
+								drive.apply(op, op.takesValue() ? value(block, 0).asNumber() : 0,
+									op.wave() ? value(block, 1).asNumber() : 0);
 						}
 						default -> { /* No I/O or extension dispatch in a joint. */ }
 					}

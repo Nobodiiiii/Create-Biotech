@@ -9,6 +9,8 @@ import org.joml.Quaternionf;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
 
+import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPose;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -40,6 +42,12 @@ public final class BionicRiding {
 		var seat = equipment.ridingSeat(assigned.carrier());
 		if (seat == null) return null;
 		Vec3 anchor = equipment.seatAnchor(assigned, seat);
+		var physical = mount.hasPhysicalSkeleton() ? SkeletonPose.sample(mount, partialTick) : null;
+		if (physical != null) {
+			var bone = physical.carrier(mount, assigned.carrier());
+			var heading = SurgicalCubeRotation.around(UP, -yaw);
+			return new RiderPose(bone.apply(anchor), inverse(heading).then(seat.rotation()).then(bone.rotation()));
+		}
 		if (mount.isBlockAttached()) {
 			var attachment = mount.blockAttachmentRotation();
 			return new RiderPose(mount.getPosition(partialTick).add(attachment.rotate(anchor)), seat.rotation().then(attachment));

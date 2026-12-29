@@ -4,6 +4,7 @@ import com.nobodiiiii.createbiotech.api.bionic.BionicGameplayEvent;
 import java.util.*;
 import java.util.function.Predicate;
 import org.jetbrains.annotations.Nullable;
+import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPose;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly.CombinationMember;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
@@ -293,6 +294,7 @@ public final class BionicEquipment {
 		var assembly = entity.getAssembly();
 		var origins = assembly == null || assembly.attackGeometry() == null ? Map.<CombinationMember, Vec3>of()
 			: assembly.attackGeometry().carrierOrigins();
+		var pose = SkeletonPose.current(entity);
 		for (var member : candidates) {
 			if (!eligible.test(member)) continue;
 			if (selected == null) {
@@ -300,10 +302,10 @@ public final class BionicEquipment {
 				continue;
 			}
 			if (point == null) {
-				point = equipmentClickPoint(player, hit);
-				closest = origins.getOrDefault(selected, Vec3.ZERO).distanceToSqr(point);
+				point = equipmentClickPoint(player, hit, pose != null);
+				closest = carrierDistance(pose, origins, selected, point);
 			}
-			double distance = origins.getOrDefault(member, Vec3.ZERO).distanceToSqr(point);
+			double distance = carrierDistance(pose, origins, member, point);
 			if (distance < closest || distance == closest && ORDER.compare(member, selected) < 0) {
 				closest = distance;
 				selected = member;
@@ -311,7 +313,13 @@ public final class BionicEquipment {
 		}
 		return selected;
 	}
-	private Vec3 equipmentClickPoint(Player player, @Nullable Vec3 hit) {
+	private double carrierDistance(@Nullable SkeletonPose pose, Map<CombinationMember, Vec3> origins,
+		CombinationMember member, Vec3 point) {
+		Vec3 origin = origins.getOrDefault(member, Vec3.ZERO);
+		return (pose == null ? origin : pose.carrier(entity, member).apply(origin)).distanceToSqr(point);
+	}
+
+	private Vec3 equipmentClickPoint(Player player, @Nullable Vec3 hit, boolean worldSpace) {
 		Vec3 worldPoint;
 		if (hit != null) {
 			worldPoint = entity.position().add(hit);
@@ -320,10 +328,7 @@ public final class BionicEquipment {
 			Vec3 end = eye.add(player.getLookAngle().scale(player.entityInteractionRange() + 1));
 			worldPoint = entity.getBoundingBox().clip(eye, end).orElse(entity.position());
 		}
-		Vec3 point = entity.worldToBody(worldPoint);
-		if (entity.isBlockAttached()) return point;
-		Vec3 pivot = carrierOrigin();
-		return pivot.add(BionicRiding.inverse(BionicRiding.bodyRotation(entity, 1)).rotate(point.subtract(pivot)));
+		return worldSpace ? worldPoint : nativeClickPoint(worldPoint);
 	}
 
 	/** Pick the first retained cuboid along the same player ray used by entity interaction. */
@@ -331,20 +336,22 @@ public final class BionicEquipment {
 		var assembly = entity.getAssembly();
 		if (assembly == null || assembly.attackGeometry() == null) return null;
 		var geometry = assembly.attackGeometry();
-		Vec3 pivot = carrierOrigin();
-		var rotation = entity.isBlockAttached() ? com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation.IDENTITY
-			: BionicRiding.bodyRotation(entity, 1);
-		Vec3 start = entity.worldToBody(player.getEyePosition());
-		Vec3 end = entity.worldToBody(player.getEyePosition().add(player.getLookAngle().scale(player.entityInteractionRange() + 1)));
-		start = pivot.add(BionicRiding.inverse(rotation).rotate(start.subtract(pivot)));
-		end = pivot.add(BionicRiding.inverse(rotation).rotate(end.subtract(pivot)));
+		var pose = SkeletonPose.current(entity);
+		Vec3 eye = player.getEyePosition();
+		Vec3 tip = eye.add(player.getLookAngle().scale(player.entityInteractionRange() + 1));
+		// Each rigid transform is an isometry: the fraction along the ray is comparable
+		// across bones. The measured pose already includes any swimming or attachment tilt.
+		var rays = pose == null ? null : new IdentityHashMap<SkeletonPose.Bone, PickRay>();
+		var nativeRay = pose == null ? new PickRay(nativeClickPoint(eye), nativeClickPoint(tip)) : null;
 		CombinationMember selected = null;
 		double closest = Double.POSITIVE_INFINITY;
 		for (var entry : geometry.carrierCubes().entrySet()) {
+			var ray = pose == null ? nativeRay : rays.computeIfAbsent(pose.carrier(entity, entry.getKey()),
+				bone -> new PickRay(bone.inverse(eye), bone.inverse(tip)));
 			List<Vec3> corners = entry.getValue();
 			Vec3 base = corners.getFirst();
 			Vec3 a = corners.get(1).subtract(base), b = corners.get(2).subtract(base), c = corners.get(4).subtract(base);
-			Vec3 localStart = project(start.subtract(base), a, b, c), localEnd = project(end.subtract(base), a, b, c);
+			Vec3 localStart = project(ray.start.subtract(base), a, b, c), localEnd = project(ray.end.subtract(base), a, b, c);
 			var intersection = new AABB(0, 0, 0, 1, 1, 1).inflate(0.04).clip(localStart, localEnd);
 			if (intersection.isEmpty()) continue;
 			double distance = localStart.distanceToSqr(intersection.get()) / Math.max(1.0e-9, localStart.distanceToSqr(localEnd));
@@ -355,9 +362,11 @@ public final class BionicEquipment {
 		for (var entry : geometry.equipmentBounds().entrySet()) {
 			var member = entry.getKey(); var bounds = entry.getValue();
 			for (var visual : activeBounds(member, bounds)) {
-				var intersection = box(visual).clip(start, end);
+				var ray = pose == null ? nativeRay : rays.computeIfAbsent(pose.carrier(entity, member),
+					bone -> new PickRay(bone.inverse(eye), bone.inverse(tip)));
+				var intersection = box(visual).clip(ray.start, ray.end);
 				if (intersection.isEmpty()) continue;
-				double distance = start.distanceToSqr(intersection.get()) / Math.max(1.0e-9, start.distanceToSqr(end));
+				double distance = ray.start.distanceToSqr(intersection.get()) / Math.max(1.0e-9, ray.start.distanceToSqr(ray.end));
 				if (distance < closest || distance == closest && (selected == null || ORDER.compare(member, selected) < 0)) {
 					closest = distance; selected = member;
 				}
@@ -365,12 +374,20 @@ public final class BionicEquipment {
 		}
 		if (!geometry.carrierCubes().isEmpty()) return selected;
 		// Assemblies saved before cuboid picking retain their per-cube attachment origins.
-		Vec3 point = hit == null ? end : pivot.add(BionicRiding.inverse(rotation).rotate(
-			entity.worldToBody(entity.position().add(hit)).subtract(pivot)));
+		Vec3 point = nativeClickPoint(hit == null ? tip : entity.position().add(hit));
 		return geometry.carrierOrigins().entrySet().stream().min(Comparator
 			.comparingDouble((Map.Entry<CombinationMember, Vec3> entry) -> entry.getValue().distanceToSqr(point))
 			.thenComparing(Map.Entry::getKey, ORDER)).map(Map.Entry::getKey).orElse(null);
 	}
+	private record PickRay(Vec3 start, Vec3 end) {}
+
+	private Vec3 nativeClickPoint(Vec3 world) {
+		Vec3 point = entity.worldToBody(world);
+		if (entity.isBlockAttached()) return point;
+		Vec3 pivot = carrierOrigin();
+		return pivot.add(BionicRiding.inverse(BionicRiding.bodyRotation(entity, 1)).rotate(point.subtract(pivot)));
+	}
+
 	private List<SurgicalAssembly.VisualBounds> activeBounds(CombinationMember member,
 		SurgicalAssembly.CarrierEquipmentBounds bounds) {
 		List<SurgicalAssembly.VisualBounds> active = new ArrayList<>(2);
@@ -385,9 +402,16 @@ public final class BionicEquipment {
 	@Nullable public AABB interactionBounds() {
 		var assembly = entity.getAssembly();
 		if (assembly == null || assembly.attackGeometry() == null) return null;
+		var pose = SkeletonPose.current(entity);
 		AABB result = null;
 		for (var entry : assembly.attackGeometry().equipmentBounds().entrySet()) {
 			for (var bounds : activeBounds(entry.getKey(), entry.getValue())) {
+				if (pose != null) {
+					var bone = pose.carrier(entity, entry.getKey());
+					AABB measured = BionicRiding.rotateBounds(box(bounds), Vec3.ZERO, bone.rotation()).move(bone.translation());
+					result = result == null ? measured : result.minmax(measured);
+					continue;
+				}
 				AABB transformed = entity.isBlockAttached()
 					? BionicRiding.rotateBounds(box(bounds), Vec3.ZERO, entity.blockAttachmentRotation())
 					: BionicRiding.rotateBounds(box(bounds), carrierOrigin(), BionicRiding.bodyRotation(entity, 1));

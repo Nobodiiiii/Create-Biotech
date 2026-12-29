@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
+import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPose;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import net.minecraft.resources.ResourceLocation;
@@ -93,16 +94,20 @@ public final class BionicTraitRuntime {
 	public static Vec3 origin(SlimeBionicEntity entity, Collection<SurgicalAssembly.CombinationMember> members) {
 		SurgicalAssembly assembly = entity.getAssembly();
 		if (assembly == null || assembly.attackGeometry() == null) return entity.getEyePosition();
+		var pose = SkeletonPose.current(entity);
 		Vec3 sum = Vec3.ZERO;
 		double weight = 0;
 		for (var member : members) {
 			Vec3 point = assembly.attackGeometry().carrierOrigins().get(member);
 			if (point == null) continue;
+			if (pose != null)
+				point = pose.carrier(entity, member).apply(point).subtract(pose.root().translation());
 			double volume = assembly.sources().get(member.source()).anatomy().volume(member.cube());
 			sum = sum.add(point.scale(volume));
 			weight += volume;
 		}
-		return weight == 0 ? entity.getEyePosition()
-			: entity.bodyToWorld(sum.scale(1 / weight));
+		if (weight == 0) return entity.getEyePosition();
+		Vec3 center = sum.scale(1 / weight);
+		return pose == null ? entity.bodyToWorld(center) : center.add(pose.root().translation());
 	}
 }

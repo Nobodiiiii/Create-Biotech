@@ -52,6 +52,19 @@ public final class BionicBlockAttachment {
 		return selected == null ? null : selected.member();
 	}
 
+	/** Apply the measured head transform to the same eye landmark used by anchored bodies. */
+	public Vec3 physicalEyes(float pt, Vec3 fallback) {
+		var pose = com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPose.sample(entity, pt);
+		if (pose == null) return fallback;
+		anchor();
+		if (cachedAssembly == null || cachedAssembly.attackGeometry() == null) return fallback;
+		var origins = cachedAssembly.attackGeometry().carrierOrigins();
+		var head = cachedTraits.members(BionicTrait.INTELLIGENCE).stream()
+			.filter(origins::containsKey).min(ORDER).orElse(null);
+		return head == null ? pose.root().apply(new Vec3(0, entity.getEyeHeight(), 0))
+			: pose.carrier(entity, head).apply(origins.get(head));
+	}
+
 	/** A horizontal eye height cannot describe a head in a wall-mounted or tilted source. */
 	public Vec3 eyePoint() {
 		anchor();

@@ -32,19 +32,48 @@ public record JointProgram(List<Rule> rules) {
 	/** Phase refers only to the arm that owns this joint. A fixed mount has no limb type. */
 	public record Input(@Nullable SurgicalLimbType type, boolean driving, boolean moving, boolean grounded,
 		boolean hasTarget, boolean hurt, Phase phase, int redstone, long tick,
-		double nativePitch, double nativeYaw, double nativeRoll) {
+		double nativePitch, double nativeYaw, double nativeRoll, JointTelemetry physical,
+		double energy, double wear, double effort, boolean exhausted) {
+		public Input(@Nullable SurgicalLimbType type, boolean driving, boolean moving, boolean grounded,
+			boolean hasTarget, boolean hurt, Phase phase, int redstone, long tick,
+			double nativePitch, double nativeYaw, double nativeRoll) {
+			this(type, driving, moving, grounded, hasTarget, hurt, phase, redstone, tick, nativePitch, nativeYaw,
+				nativeRoll, JointTelemetry.EMPTY, 100, 0, 0, false);
+		}
+
+		public Input withFeedback(JointTelemetry physical, double energy, double wear, double effort, boolean exhausted) {
+			return new Input(type, driving, moving, grounded, hasTarget, hurt, phase, redstone, tick, nativePitch, nativeYaw,
+				nativeRoll, physical, energy, wear, effort, exhausted);
+		}
+
 		public Input(@Nullable SurgicalLimbType type, boolean driving, boolean moving, boolean grounded,
 			boolean hasTarget, boolean hurt, Phase phase, int redstone, long tick) {
 			this(type, driving, moving, grounded, hasTarget, hurt, phase, redstone, tick, 0, 0, 0);
 		}
 	}
 
-	/** Angles in degrees. Blend and power are multipliers, not percentages. */
-	public record Output(double blend, double pitch, double yaw, double roll, double power, int signal) {}
+	public enum Mode { POSE, ANGLE, VELOCITY, LOCK, RELAX }
+
+	/** Local X/Y/Z angles in degrees and rates in degrees/s. All gains are multipliers. */
+	public record Output(double blend, double pitch, double yaw, double roll, double power, int signal,
+		double stiffness, double damping, double torque, Mode mode, double pitchRate, double yawRate, double rollRate) {
+		public Output(double blend, double pitch, double yaw, double roll, double power, int signal) {
+			this(blend, pitch, yaw, roll, power, signal, 1, 1, 1, Mode.POSE, 0, 0, 0);
+		}
+
+		Output limited(double strength, @Nullable Output lock) {
+			Mode next = strength <= 0 ? Mode.RELAX : mode;
+			if (strength == power && next == mode && lock == null) return this;
+			Output target = lock == null ? this : lock;
+			return new Output(blend, target.pitch, target.yaw, target.roll, strength, signal,
+				stiffness, damping, torque, next, pitchRate, yawRate, rollRate);
+		}
+	}
 
 	public enum Event {
 		ALWAYS, DRIVE, SHOULDER, ELBOW, NECK, HIP, KNEE, ATTACK, WINDUP, STRIKE, RECOVERY,
-		MOVING, RESTING, AIRBORNE, TARGET, HURT, POWERED, UNPOWERED;
+		MOVING, RESTING, AIRBORNE, TARGET, HURT, POWERED, UNPOWERED,
+		SUPPORT, SLIPPING, TILTED, FALLEN, OVERLOADED, LOW_ENERGY, EXHAUSTED, DAMAGED, BROKEN;
 
 		public boolean matches(Input input) {
 			return switch (this) {
@@ -66,6 +95,15 @@ public record JointProgram(List<Rule> rules) {
 				case HURT -> input.hurt;
 				case POWERED -> input.redstone > 0;
 				case UNPOWERED -> input.redstone <= 0;
+				case SUPPORT -> input.physical.grounded();
+				case SLIPPING -> input.physical.grounded() && input.physical.slip() >= 0.2;
+				case TILTED -> Math.hypot(input.physical.tiltPitch(), input.physical.tiltRoll()) >= 20;
+				case FALLEN -> input.physical.fallen();
+				case OVERLOADED -> input.physical.load() > 1;
+				case LOW_ENERGY -> input.energy < 20;
+				case EXHAUSTED -> input.exhausted;
+				case DAMAGED -> input.wear >= 70;
+				case BROKEN -> input.wear >= 100;
 			};
 		}
 	}
@@ -73,7 +111,11 @@ public record JointProgram(List<Rule> rules) {
 	public enum Op {
 		BLEND(0, 100, 50), POWER(0, 200, 125), SIGNAL(0, 15, 15),
 		PITCH, YAW, ROLL, WAVE_PITCH, WAVE_YAW, WAVE_ROLL,
-		INPUT_PITCH, INPUT_YAW, INPUT_ROLL;
+		INPUT_PITCH, INPUT_YAW, INPUT_ROLL,
+		STIFFNESS(0, 200, 100), DAMPING(0, 200, 100), TORQUE(0, 200, 100),
+		ANGLE_PITCH, ANGLE_YAW, ANGLE_ROLL,
+		RATE_PITCH(-720, 720, 90), RATE_YAW(-720, 720, 90), RATE_ROLL(-720, 720, 90),
+		LOCK(0, 0, 0), RELAX(0, 0, 0), FOLLOW(0, 0, 0);
 
 		public final int min, max, initial;
 
@@ -83,6 +125,8 @@ public record JointProgram(List<Rule> rules) {
 			this.max = max;
 			this.initial = initial;
 		}
+
+		public boolean takesValue() { return this != LOCK && this != RELAX && this != FOLLOW; }
 
 		public boolean wave() { return this == WAVE_PITCH || this == WAVE_YAW || this == WAVE_ROLL; }
 	}
@@ -109,6 +153,9 @@ public record JointProgram(List<Rule> rules) {
 		private final Input input;
 		private double blend = 1, pitch, yaw, roll, power = 1;
 		private int signal;
+		private double stiffness = 1, damping = 1, torque = 1;
+		private double pitchRate, yawRate, rollRate;
+		private Mode mode = Mode.POSE;
 
 		public Drive(Input input) {
 			this.input = input;
@@ -132,12 +179,50 @@ public record JointProgram(List<Rule> rules) {
 				case INPUT_PITCH -> pitch += v * strength;
 				case INPUT_YAW -> yaw += v * strength;
 				case INPUT_ROLL -> roll += v * strength;
+				case STIFFNESS -> stiffness = v / 100;
+				case DAMPING -> damping = v / 100;
+				case TORQUE -> torque = v / 100;
+				case ANGLE_PITCH -> { aim(); pitch = v; }
+				case ANGLE_YAW -> { aim(); yaw = v; }
+				case ANGLE_ROLL -> { aim(); roll = v; }
+				case RATE_PITCH -> { spin(); pitchRate = v; }
+				case RATE_YAW -> { spin(); yawRate = v; }
+				case RATE_ROLL -> { spin(); rollRate = v; }
+				case LOCK -> { measured(); mode = Mode.LOCK; }
+				case RELAX -> mode = Mode.RELAX;
+				case FOLLOW -> {
+					mode = Mode.POSE;
+					pitch = yaw = roll = 0;
+					blend = 1;
+				}
 			}
 		}
 
+		private void measured() {
+			pitch = input.physical.pitch();
+			yaw = input.physical.yaw();
+			roll = input.physical.roll();
+		}
+
+		private void aim() {
+			if (mode != Mode.ANGLE) measured();
+			mode = Mode.ANGLE;
+		}
+
+		private void spin() {
+			if (mode != Mode.VELOCITY) pitchRate = yawRate = rollRate = 0;
+			mode = Mode.VELOCITY;
+		}
+
 		public Output output() {
-			return new Output(blend, Math.clamp(pitch, -180, 180), Math.clamp(yaw, -180, 180),
-				Math.clamp(roll, -180, 180), power, signal);
+			if (power <= 0 || torque <= 0) mode = Mode.RELAX;
+			if (mode == Mode.LOCK) measured();
+			boolean angular = mode == Mode.ANGLE || mode == Mode.POSE || mode == Mode.LOCK;
+			return new Output(mode == Mode.POSE ? blend : 0,
+				angular ? Math.clamp(pitch, -180, 180) : 0, angular ? Math.clamp(yaw, -180, 180) : 0,
+				angular ? Math.clamp(roll, -180, 180) : 0, mode == Mode.RELAX ? 0 : power, signal,
+				stiffness, damping, torque, mode, mode == Mode.VELOCITY ? pitchRate : 0,
+				mode == Mode.VELOCITY ? yawRate : 0, mode == Mode.VELOCITY ? rollRate : 0);
 		}
 	}
 

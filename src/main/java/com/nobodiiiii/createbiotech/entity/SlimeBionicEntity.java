@@ -35,7 +35,9 @@ import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicCarriedDrops;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicHandler;
 import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticLinks;
 import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticMounts;
-import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticReaction;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticPhysics;
+import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPlan;
+import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPose;
 import com.nobodiiiii.createbiotech.entity.animation.ProstheticRig;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCombatCalibration;
@@ -238,10 +240,14 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	@Override public void setYHeadRot(float yaw) { super.setYHeadRot(isBlockAttached() ? 0 : yaw); }
 	/** Shared rest-frame transform for carrier effects, hit parts and the visible body. */
 	public Vec3 bodyToWorld(Vec3 point) {
+		var pose = hasPhysicalSkeleton() ? SkeletonPose.current(this) : null;
+		if (pose != null) return pose.root().apply(point);
 		return position().add(isBlockAttached() ? blockAttachmentRotation().rotate(point)
 			: point.yRot(-yBodyRot * Mth.DEG_TO_RAD));
 	}
 	public Vec3 worldToBody(Vec3 point) {
+		var pose = hasPhysicalSkeleton() ? SkeletonPose.current(this) : null;
+		if (pose != null) return pose.root().inverse(point);
 		Vec3 relative = point.subtract(position());
 		return isBlockAttached() ? BionicRiding.inverse(blockAttachmentRotation()).rotate(relative)
 			: relative.yRot(yBodyRot * Mth.DEG_TO_RAD);
@@ -288,6 +294,8 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		Vec3 interpolatedPosition = new Vec3(Mth.lerp((double) partialTick, xOld, getX()),
 			Mth.lerp((double) partialTick, yOld, getY()), Mth.lerp((double) partialTick, zOld, getZ()));
 		Vec3 origin = new Vec3(entityData.get(SPECIAL_ORIGIN));
+		var physical = hasPhysicalSkeleton() ? SkeletonPose.sample(this, partialTick) : null;
+		if (physical != null) return physical.root().apply(origin);
 		return interpolatedPosition.add(isBlockAttached() ? blockAttachmentRotation().rotate(origin)
 			: origin.yRot(-Mth.rotLerp(partialTick, yBodyRotO, yBodyRot) * Mth.DEG_TO_RAD));
 	}
@@ -325,12 +333,17 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		SlimeBionicEntity.class, EntityDataSerializers.COMPOUND_TAG);
 	private static final EntityDataAccessor<Boolean> PROSTHETIC_SUPPORT = SynchedEntityData.defineId(
 		SlimeBionicEntity.class, EntityDataSerializers.BOOLEAN);
-	private static final EntityDataAccessor<org.joml.Vector3f> RIDER_REACTION = SynchedEntityData.defineId(
-		SlimeBionicEntity.class, EntityDataSerializers.VECTOR3);
-	private static final EntityDataAccessor<Float> RIDER_LIFT = SynchedEntityData.defineId(
-		SlimeBionicEntity.class, EntityDataSerializers.FLOAT);
 	private final ProstheticMounts prostheticMounts = new ProstheticMounts();
-	private Vec3 riderReaction = Vec3.ZERO;
+	public final SkeletonPose.History skeletonHistory = new SkeletonPose.History();
+
+	public boolean hasPhysicalSkeleton() {
+		return prostheticMounts != null && !prostheticMounts.donors().isEmpty();
+	}
+
+	@Nullable
+	public SkeletonPlan skeletonPlan() {
+		return prosthetics == null ? null : prosthetics.plan();
+	}
 
 	public boolean ownsProstheticSpace(@Nullable UUID id) {
 		return id != null && prostheticMounts.get(id) != null;
@@ -354,7 +367,10 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		if (level().isClientSide) return;
 		prostheticMounts.replace(mounts);
 		entityData.set(PROSTHETIC_SPACES, prostheticMounts.trackingData());
-		if (mounts.isEmpty()) entityData.set(PROSTHETIC_SUPPORT, false);
+		if (mounts.isEmpty()) {
+			entityData.set(PROSTHETIC_SUPPORT, false);
+			setBoundingBox(makeBoundingBox());
+		}
 	}
 
 	public float sittingHeightScale() {
@@ -366,25 +382,30 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		return entityData.get(PROSTHETIC_SUPPORT);
 	}
 
-	public void applyProstheticReaction(ProstheticReaction reaction) {
-		boolean movable = !isPassenger() && !blockAttachment.locksMovement();
-		boolean supported = movable && reaction.supported();
-		entityData.set(PROSTHETIC_SUPPORT, supported);
-		if (supported) resetFallDistance();
-		// Vanilla runs travel on the pilot's client and zeros the server's motion. Send
-		// the impulse before limiting lift to the pilot's actual vertical velocity.
-		if (getControllingPassenger() instanceof Player) {
-			var change = movable ? reaction.impulse() : Vec3.ZERO;
-			if (change.lengthSqr() > 0 || entityData.get(RIDER_REACTION).lengthSquared() > 0)
-				entityData.set(RIDER_REACTION, change.toVector3f(), true);
-			entityData.set(RIDER_LIFT, supported ? (float) reaction.lift() : 0f);
-		} else if (movable) {
-			Vec3 change = reaction.velocityChange(getDeltaMovement());
-			if (change.lengthSqr() > 0) {
-				setDeltaMovement(getDeltaMovement().add(change));
-				hasImpulse = true;
-			}
-		}
+	/** Commit one completed server solve. Vanilla travel must not integrate this position again. */
+	public void acceptPhysicalMotion(Vec3 feet, Vec3 velocity, boolean support, boolean fallen) {
+		if (level().isClientSide || !hasPhysicalSkeleton() || !isAlive()) return;
+		double motionY = feet.y - getY();
+		boolean landed = support && !hasProstheticSupport();
+		entityData.set(PROSTHETIC_SUPPORT, support);
+		setPos(feet);
+		setDeltaMovement(velocity);
+		setOnGround(support);
+		verticalCollisionBelow = support;
+		verticalCollision = support;
+		horizontalCollision = !fallen && getMoveControl().hasWanted() && velocity.horizontalDistanceSqr() < 1e-5
+			&& walkAnimation.speed() > 0.1f;
+		if (landed || !support) {
+			BlockPos floor = getOnPos();
+			checkFallDamage(motionY, support, level().getBlockState(floor), floor);
+		} else resetFallDistance();
+	}
+
+	@Override
+	public boolean isControlledByLocalInstance() {
+		// Riders still send vanilla steering and jump input. Only the server simulates
+		// the vehicle, so the client does not send a second absolute vehicle position.
+		return hasPhysicalSkeleton() ? !level().isClientSide : super.isControlledByLocalInstance();
 	}
 
 	boolean organSwimEnabled;
@@ -756,7 +777,7 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	}
 
 	public boolean usesProstheticStride() {
-		return !prostheticHips().isEmpty() && !isPassenger() && !isBlockAttached() && !isInWaterOrBubble()
+		return hasPhysicalSkeleton() && !usesHopLocomotion() && !isPassenger() && !isBlockAttached() && !isInWaterOrBubble()
 			&& !isInLava() && !isSwimming() && !BionicLocomotionPolicy.hasFlightLocomotion(this)
 			&& !isDevourGroundAttack() && !usesWildSlimeMovement();
 	}
@@ -830,8 +851,6 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		builder.define(PROSTHETIC_SPACES, new CompoundTag());
 		builder.define(PROSTHETIC_GAIT, 0);
 		builder.define(PROSTHETIC_SUPPORT, false);
-		builder.define(RIDER_REACTION, new org.joml.Vector3f());
-		builder.define(RIDER_LIFT, 0f);
 	}
 
 	private void setBionicOwner(@Nullable UUID value) {
@@ -1441,6 +1460,28 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			calculateEntityAnimation(false);
 			return;
 		}
+		if (hasPhysicalSkeleton()) {
+			if (!level().isClientSide) {
+				boolean pilot = getControllingPassenger() instanceof Player;
+				boolean flying = BionicLocomotionPolicy.hasFlightLocomotion(this);
+				boolean swimming = isSwimming() && isInWaterOrBubble();
+				if (isOrderedToSit() || isShiftKeyDown() && getBionicTraits().has(BionicTrait.SHELL_DEFENSE))
+					movement = Vec3.ZERO;
+				if (usesProstheticStride()) requestStride(movement, pilot ? getSpeed() : 1);
+				Vec3 intent;
+				if (flying && !pilot && movement.lengthSqr() > 0) {
+					var control = getMoveControl();
+					intent = new Vec3(control.getWantedX(), control.getWantedY(), control.getWantedZ())
+						.subtract(position()).normalize().scale(getAttributeValue(Attributes.FLYING_SPEED) * control.getSpeedModifier());
+				} else {
+					intent = movement.yRot(-getYRot() * Mth.DEG_TO_RAD).scale(pilot ? getSpeed() : 1);
+				}
+				ProstheticPhysics.move(this, intent, flying, swimming);
+				tryCheckInsideBlocks();
+			}
+			calculateEntityAnimation(false);
+			return;
+		}
 		if (isSwimming())
 			movement = movement.scale(1.35d);
 		if (isShiftKeyDown() && getBionicTraits().has(BionicTrait.SHELL_DEFENSE)) {
@@ -1478,15 +1519,6 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			setDeltaMovement(getDeltaMovement().scale(0.9d));
 			calculateEntityAnimation(true);
 			return;
-		}
-		if (!level().isClientSide && usesProstheticStride() && !hasControllingPassenger()) {
-			// MoveControl already includes the AI's requested speed in its forward input.
-			requestStride(movement, 1);
-			var legs = mountedLegs();
-			// Mechanical feet move the host through contact impulses. Preserve vanilla gravity,
-			// knockback and collision resolution, and only the remaining biological drive.
-			double share = (double) legs.organicFeet() / (legs.organicFeet() + legs.hips().size());
-			movement = movement.multiply(share, 1, share);
 		}
 		super.travel(movement);
 	}
@@ -1711,13 +1743,13 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	}
 
 	boolean attackContact(SurgicalAssembly.ArmAttackGeometry arm, AABB target, float yaw, Vec3 aim) {
-		boolean nativeHit = SlimeBionicCombat.intersects(target, position(), yaw, aim, arm);
+		boolean nativeHit = SlimeBionicCombat.intersects(target, BionicMeleeController.attackBase(this, arm, yaw), yaw, aim, arm);
 		return prosthetics == null ? nativeHit : prosthetics.contact(arm, target, nativeHit);
 	}
 
 	@Override
 	public void remove(Entity.RemovalReason reason) {
-		if (level().isClientSide) prostheticMounts.untrack(this);
+		if (level().isClientSide && hasPhysicalSkeleton()) SkeletonPose.clear(this);
 		if (prosthetics != null) {
 			prosthetics.stop();
 			if (reason == Entity.RemovalReason.KILLED && level() instanceof ServerLevel server)
@@ -1743,15 +1775,13 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		blockAttachment.tick();
 		if (!level().isClientSide) { hunting.tick(); specialAttacks.tick(); }
 		// Resolve ownership before travel() enters Sable collision detection, including the first tick after release.
-		if (prosthetics != null && isAlive()) prosthetics.prepare(this);
-		if (!hasControllingPassenger()) { riderJump = 0; riderAscending = false; }
-		if (level().isClientSide && riderReaction != Vec3.ZERO) {
-			if (hasControllingPassenger() && isControlledByLocalInstance() && !isBlockAttached())
-				setDeltaMovement(getDeltaMovement().add(ProstheticReaction.limitLift(riderReaction,
-					getDeltaMovement(), hasProstheticSupport(), entityData.get(RIDER_LIFT))));
-			riderReaction = Vec3.ZERO;
+		if (prosthetics != null) {
+			if (isAlive()) prosthetics.prepare(this);
+			else prosthetics.stop();
 		}
+		if (!hasControllingPassenger()) { riderJump = 0; riderAscending = false; }
 		super.tick();
+		if (level().isClientSide && hasPhysicalSkeleton()) SkeletonPose.followClient(this);
 		// LivingEntity.tick finishes body yaw after aiStep. Sample the final heading and
 		// position while the action clock still matches the goal's contact check.
 		if (prosthetics != null && isAlive()) prosthetics.tick(this);
@@ -1794,6 +1824,12 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	}
 
 	@Override protected AABB makeBoundingBox() {
+		if (hasPhysicalSkeleton() && SkeletonPose.current(this) != null) {
+			var geometry = BionicMeleeController.authoritativeHitboxGeometry(this);
+			if (geometry != null)
+				return BionicBodyGeometry.worldBounds(this, geometry.requiresMultipart(MULTIPART_THRESHOLD)
+					? geometry.body() : geometry.overall());
+		}
 		if (isBlockAttached()) {
 			SurgicalAssembly.HitboxGeometry geometry = BionicMeleeController.authoritativeHitboxGeometry(this);
 			// Use the measured envelope, including its depth and offsets, rather than rotating
@@ -2143,10 +2179,10 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	@Override
 	public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
 		super.onSyncedDataUpdated(key);
-		if (PROSTHETIC_SPACES.equals(key) && level().isClientSide)
+		if (PROSTHETIC_SPACES.equals(key) && level().isClientSide) {
 			prostheticMounts.syncClient(this, entityData.get(PROSTHETIC_SPACES));
-		if (RIDER_REACTION.equals(key) && level().isClientSide && hasControllingPassenger() && isControlledByLocalInstance())
-			riderReaction = new Vec3(entityData.get(RIDER_REACTION));
+			if (!hasPhysicalSkeleton()) setBoundingBox(makeBoundingBox());
+		}
 		if ((PENDING_GROWTH.equals(key) || GROWTH_OBSERVER.equals(key)) && level().isClientSide && isAddedToLevel())
 			com.nobodiiiii.createbiotech.content.surgery.client.DevouredBodyMeasurements.schedule(this);
 		if (WILD_SLIME_SIZE.equals(key)) {
@@ -2298,6 +2334,12 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			setDeltaMovement(Vec3.ZERO);
 			return;
 		}
+		if (hasPhysicalSkeleton() && !noPhysics) {
+			// World mechanisms push the physical body through the next velocity delta.
+			if (!level().isClientSide && type != MoverType.SELF)
+				setDeltaMovement(getDeltaMovement().add(movement));
+			return;
+		}
 		if (!isVehicle() || noPhysics) {
 			super.move(type, movement);
 			return;
@@ -2350,9 +2392,6 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			return;
 		}
 		super.tickRidden(player, input);
-		// For a client-controlled mount the server skips travel() but still runs tickRidden().
-		if (!level().isClientSide && usesProstheticStride())
-			requestStride(new Vec3(0, 0, input.z), getRiddenSpeed(player));
 		setYRot(BionicRiding.safeYaw(this, player.getYRot()));
 		yBodyRot = getYRot();
 		setXRot(BionicRiding.safePitch(this, player.getXRot() * 0.5f));

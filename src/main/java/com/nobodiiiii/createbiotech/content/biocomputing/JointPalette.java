@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.ToDoubleFunction;
 
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerBlockDefinition.Saved;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalog.Category;
@@ -32,6 +33,7 @@ import net.minecraft.resources.ResourceLocation;
 final class JointPalette {
 	private static final String PREFIX = "gui.create_biotech.joint_program.";
 	private static final int EVENT = 0xffae8447, ACTION = 0xff468985, INPUT = 0xff687faf;
+	private static final int SERVO = 0xff4673a4, FEEDBACK = 0xff935f9d;
 	private static final ComputerLibrary CORE = ComputerCatalog.EMPTY.library(ComputerLibrary.CORE);
 
 	// Dispatch uses the definitions bound by our catalog, never a serialized opcode or a Java extension.
@@ -48,12 +50,19 @@ final class JointPalette {
 			events.put(hat, event);
 			hats.add(hat);
 		}
+		List<ComputerBlockDefinition> motors = new ArrayList<>(), feedback = new ArrayList<>();
 		for (JointProgram.Op op : JointProgram.Op.values()) {
 			Slot value = number("value", op.initial);
-			var slots = op.wave() ? List.of(value, number("period", 40)) : List.of(value);
-			var action = definition("action", key(op), Op.JOINT_ACTION, Shape.COMMAND, slots, ACTION);
+			List<Slot> slots = !op.takesValue() ? List.of()
+				: op.wave() ? List.of(value, number("period", 40)) : List.of(value);
+			boolean motor = switch (op) {
+				case STIFFNESS, DAMPING, TORQUE, ANGLE_PITCH, ANGLE_YAW, ANGLE_ROLL, RATE_PITCH,
+					RATE_YAW, RATE_ROLL, LOCK, RELAX, FOLLOW -> true;
+				default -> false;
+			};
+			var action = definition("action", key(op), Op.JOINT_ACTION, Shape.COMMAND, slots, motor ? SERVO : ACTION);
 			actions.put(action, op);
-			drives.add(action);
+			(motor ? motors : drives).add(action);
 		}
 		sensor(sensors, "redstone", Shape.REPORTER, in -> numeric(in.redstone()));
 		sensor(sensors, "tick", Shape.REPORTER, in -> numeric(in.tick()));
@@ -61,13 +70,38 @@ final class JointPalette {
 		sensor(sensors, "native_yaw", Shape.REPORTER, in -> numeric(in.nativeYaw()));
 		sensor(sensors, "native_roll", Shape.REPORTER, in -> numeric(in.nativeRoll()));
 		sensor(sensors, "grounded", Shape.BOOLEAN, in -> bool(in.grounded()));
-		for (Event event : Event.values())
-			if (event != Event.ALWAYS)
-				sensor(sensors, key(event), Shape.BOOLEAN, in -> bool(event.matches(in)));
+		reading(feedback, "pitch", in -> in.physical().pitch());
+		reading(feedback, "yaw", in -> in.physical().yaw());
+		reading(feedback, "roll", in -> in.physical().roll());
+		reading(feedback, "pitch_rate", in -> in.physical().pitchRate());
+		reading(feedback, "yaw_rate", in -> in.physical().yawRate());
+		reading(feedback, "roll_rate", in -> in.physical().rollRate());
+		reading(feedback, "effort", in -> 100 * in.effort());
+		reading(feedback, "load", in -> 100 * in.physical().load());
+		reading(feedback, "force", in -> in.physical().force());
+		reading(feedback, "pressure", in -> in.physical().pressure());
+		reading(feedback, "slip", in -> in.physical().slip());
+		reading(feedback, "tilt_pitch", in -> in.physical().tiltPitch());
+		reading(feedback, "tilt_roll", in -> in.physical().tiltRoll());
+		reading(feedback, "speed", in -> in.physical().speed());
+		reading(feedback, "center_x", in -> in.physical().centerX());
+		reading(feedback, "center_z", in -> in.physical().centerZ());
+		reading(feedback, "energy", Input::energy);
+		reading(feedback, "wear", Input::wear);
+		for (Event event : Event.values()) {
+			if (event == Event.ALWAYS) continue;
+			switch (event) {
+				case SUPPORT, SLIPPING, TILTED, FALLEN, OVERLOADED, LOW_ENERGY, EXHAUSTED, DAMAGED, BROKEN ->
+					sensor(feedback, key(event), Shape.BOOLEAN, in -> bool(event.matches(in)), FEEDBACK);
+				default -> sensor(sensors, key(event), Shape.BOOLEAN, in -> bool(event.matches(in)));
+			}
+		}
 
 		categories = List.of(category("events", id("prosthetic_joint"), EVENT, hats),
 			category("actions", id("surgical_joint"), ACTION, drives),
-			category("inputs", ResourceLocation.withDefaultNamespace("observer"), INPUT, sensors));
+			category("motors", ResourceLocation.fromNamespaceAndPath("create", "precision_mechanism"), SERVO, motors),
+			category("inputs", ResourceLocation.withDefaultNamespace("observer"), INPUT, sensors),
+			category("feedback", ResourceLocation.withDefaultNamespace("comparator"), FEEDBACK, feedback));
 	}
 
 	static String key(Enum<?> value) {
@@ -75,7 +109,15 @@ final class JointPalette {
 	}
 
 	private void sensor(List<ComputerBlockDefinition> sensors, String key, Shape shape, Function<Input, ComputerValue> read) {
-		var definition = definition("input", key, Op.JOINT_INPUT, shape, List.of(), INPUT);
+		sensor(sensors, key, shape, read, INPUT);
+	}
+
+	private void reading(List<ComputerBlockDefinition> sensors, String key, ToDoubleFunction<Input> read) {
+		sensor(sensors, key, Shape.REPORTER, input -> numeric(read.applyAsDouble(input)), FEEDBACK);
+	}
+
+	private void sensor(List<ComputerBlockDefinition> sensors, String key, Shape shape, Function<Input, ComputerValue> read, int color) {
+		var definition = definition("input", key, Op.JOINT_INPUT, shape, List.of(), color);
 		inputs.put(definition, read);
 		sensors.add(definition);
 	}

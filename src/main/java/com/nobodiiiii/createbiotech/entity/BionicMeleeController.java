@@ -3,6 +3,7 @@ package com.nobodiiiii.createbiotech.entity;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
 import com.google.common.collect.HashMultimap;
+import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPose;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCombatCalibration;
 import com.nobodiiiii.createbiotech.entity.ai.BionicIntelligence;
@@ -39,10 +40,25 @@ final class BionicMeleeController {
 			return operationOwner.bionicAttackBoundingBox().intersects(targetBounds);
 		SurgicalAssembly assembly = operationOwner.getAssembly();
 		SurgicalAssembly.AttackGeometry geometry = assembly == null ? null : assembly.attackGeometry();
+		float yaw = combatBodyYaw(operationOwner);
 		for (SurgicalAssembly.ArmAttackGeometry arm : geometry.arms())
-			if (!operationOwner.isBionicWing(arm) && SlimeBionicCombat.withinStartEnvelope(targetBounds, operationOwner.position(), BionicMeleeController.combatBodyYaw(operationOwner), operationOwner.attackRange(arm)))
+			if (!operationOwner.isBionicWing(arm) && SlimeBionicCombat.withinStartEnvelope(targetBounds,
+				attackBase(operationOwner, arm, yaw), yaw, operationOwner.attackRange(arm)))
 				return true;
 		return false;
+	}
+
+	/** Keep the authored attack sector and aim lock. Translate its yaw-only origin to the
+	 * measured shoulder when the torso tilts, rolls or lags the desired heading. */
+	static Vec3 attackBase(SlimeBionicEntity host, SurgicalAssembly.ArmAttackGeometry arm, float yaw) {
+		var pose = SkeletonPose.current(host);
+		if (pose == null) return host.position();
+		return pose.root().apply(arm.origin()).subtract(SlimeBionicCombat.worldOrigin(Vec3.ZERO, yaw, arm));
+	}
+
+	static Vec3 attackOrigin(SlimeBionicEntity host, SurgicalAssembly.ArmAttackGeometry arm, float yaw) {
+		var pose = SkeletonPose.current(host);
+		return pose == null ? SlimeBionicCombat.worldOrigin(host.position(), yaw, arm) : pose.root().apply(arm.origin());
 	}
 
 	static boolean isValidMeleeTarget(SlimeBionicEntity operationOwner, @Nullable LivingEntity target) {
@@ -106,15 +122,16 @@ final class BionicMeleeController {
 				SurgicalAssembly.ArmAttackGeometry arm = arms.get(slot);
 				if (operationOwner.isBionicWing(arm)) continue;
 				var range = operationOwner.attackRange(arm);
-				if (!SlimeBionicCombat.withinStartEnvelope(target.getBoundingBox(), operationOwner.position(), bodyYaw, range)
+				Vec3 base = attackBase(operationOwner, arm, bodyYaw);
+				if (!SlimeBionicCombat.withinStartEnvelope(target.getBoundingBox(), base, bodyYaw, range)
 					|| !BionicMeleeController.hasAttackLineOfSight(operationOwner, target, arm, bodyYaw))
 					continue;
 				// Count coordination before posture filtering, preserving the existing attack cadence.
-				if (SlimeBionicCombat.contributesToCadence(target.getBoundingBox(), operationOwner.position(), bodyYaw, range))
+				if (SlimeBionicCombat.contributesToCadence(target.getBoundingBox(), base, bodyYaw, range))
 					cadenceArms++;
-				if (!SlimeBionicCombat.canStart(target.getBoundingBox(), operationOwner.position(), bodyYaw, range))
+				if (!SlimeBionicCombat.canStart(target.getBoundingBox(), base, bodyYaw, range))
 					continue;
-				Vec3 origin = SlimeBionicCombat.worldOrigin(operationOwner.position(), bodyYaw, arm);
+				Vec3 origin = SlimeBionicCombat.worldOrigin(base, bodyYaw, arm);
 				Vec3 aim = SlimeBionicCombat.constrainAim(
 					SlimeBionicCombat.aimAt(target.getBoundingBox(), origin, bodyYaw), bodyYaw, arm);
 				float relativeYaw = Mth.wrapDegrees(SlimeBionicCombat.yaw(aim) - bodyYaw);
@@ -241,7 +258,7 @@ final class BionicMeleeController {
 
 	static boolean hasAttackLineOfSight(SlimeBionicEntity operationOwner, LivingEntity target, SurgicalAssembly.ArmAttackGeometry arm,
 		float bodyYaw) {
-		Vec3 origin = SlimeBionicCombat.worldOrigin(operationOwner.position(), bodyYaw, arm);
+		Vec3 origin = attackOrigin(operationOwner, arm, bodyYaw);
 		Vec3 targetPoint = SlimeBionicCombat.aimPoint(target.getBoundingBox(), origin);
 		if (origin.distanceToSqr(targetPoint) < 1.0e-8d)
 			return true;

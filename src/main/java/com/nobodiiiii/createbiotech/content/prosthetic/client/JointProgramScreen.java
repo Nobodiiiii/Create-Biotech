@@ -66,10 +66,19 @@ public final class JointProgramScreen extends ScratchEditorScreen {
 
 	private void acknowledge(JointProgramOpenPacket packet) {
 		var opened = inspector.opened;
-		if (remaining == 0 || !opened.pos().equals(packet.pos()) || !opened.jointId().equals(packet.jointId())
+		if (!opened.pos().equals(packet.pos()) || !opened.jointId().equals(packet.jointId())
 			|| !opened.dimension().equals(packet.dimension()) || !Objects.equals(opened.spaceId(), packet.spaceId())) return;
+		// Inspection never replaces the saved canvas, baseline revision or pending edit.
+		if (packet.result() == Result.SAMPLE || packet.result() == Result.OUT_OF_RANGE) {
+			inspector.observe(packet);
+			return;
+		}
+		if (remaining == 0) return;
 		remaining = 0;
-		if (packet.result() != Result.UNAVAILABLE) inspector.opened = packet;
+		if (packet.result() != Result.UNAVAILABLE) {
+			inspector.opened = packet;
+			inspector.observe(packet);
+		}
 		EditResult result = switch (packet.result()) {
 			case SAVED -> EditResult.ACCEPTED;
 			case CONFLICT -> EditResult.CONFLICT;
@@ -122,6 +131,8 @@ public final class JointProgramScreen extends ScratchEditorScreen {
 
 	@Override
 	protected void containerTick() {
+		if (inspector.wantsReading() && remaining == 0)
+			CBPackets.sendToServer(new JointProgramSavePacket(inspector.opened, null));
 		inspector.tick++;
 		if (remaining > 0 && --remaining == 0) reject("timeout");
 		super.containerTick();

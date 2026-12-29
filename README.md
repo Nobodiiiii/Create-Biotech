@@ -19,7 +19,7 @@ This README is mainly for contributors and AI coding agents. If you want a playe
 | Java | 21 |
 | Mod id / version | `create_biotech` / see [gradle.properties](gradle.properties) |
 | Hard deps | Create 6.0.10 (`[6.0.10,6.0.12)`) and Ponderer Lib (`[0.1.3,0.2.0)`, installed separately on both platforms). Create supplies Registrate, Flywheel and Ponder. The JAR includes `sable-companion` via JarJar. |
-| Soft deps | JEI, Jade, KubeJS, Sable (plus optional Alternate Current redstone compat) |
+| Soft deps | JEI, Jade, KubeJS, Sable 2.0.6–2.x (plus optional Alternate Current redstone compat) |
 | Mixin configs | [create_biotech.mixins.json](src/main/resources/create_biotech.mixins.json), [create_biotech_sable.mixins.json](src/main/resources/create_biotech_sable.mixins.json), [create_biotech_alternate_current.mixins.json](src/main/resources/create_biotech_alternate_current.mixins.json) |
 | Mappings | Parchment 2024.11.17 |
 

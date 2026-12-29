@@ -24,7 +24,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import com.mojang.logging.LogUtils;
-import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticMounts.Mount;
+import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPose;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicAccess;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicCubeGeometry;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicHandler;
@@ -65,7 +65,6 @@ import net.minecraft.world.phys.Vec3;
 public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 	private static final float MIN_SHADOW_RADIUS = 0.15f;
 	private static final float MAX_SHADOW_RADIUS = 1.0f;
-	private static final Map<SlimeBionicEntity, SocketFrame> SOCKET_FRAMES = new WeakHashMap<>();
 	private static final ResourceLocation SLIME_TEXTURE =
 		ResourceLocation.withDefaultNamespace("textures/entity/slime/slime.png");
 	private static final Map<SlimeBionicEntity, CachedGeometry> GEOMETRY = new WeakHashMap<>();
@@ -84,7 +83,6 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 	public static void clearCache() {
 		GEOMETRY.clear();
 		COMPOSITE_GEOMETRY.clear();
-		SOCKET_FRAMES.clear();
 		FIRST_PERSON_ARMS.clear();
 		SHARED_GEOMETRY.invalidateAll();
 		SHARED_COMPOSITE_GEOMETRY.invalidateAll();
@@ -261,7 +259,7 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 		}
 		// Scaling by one is an exact no-op, so only a lit fuse pays for the trait lookup.
 		int fuseTicks = entity.getProductionFlags() >> 2;
-		if (fuseTicks != 0) {
+		if (fuseTicks != 0 && SkeletonPose.current(entity) == null) {
 			float fuse = fuseTicks / (float) Math.max(1,
 				entity.getBionicTraits().parameter(BionicTrait.SELF_DESTRUCT, "fuse_ticks", 30));
 			float swell = 1 + Math.min(1, fuse) * 0.2f;
@@ -280,7 +278,8 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 		MultiBufferSource sourceBuffer = hideOriginal ? hiddenBuffer() : buffer;
 		SurgicalAssembly assembly = entity.getAssembly();
 		if (assembly != null) {
-			sourceBuffer = sittingModelBuffer(entity, poseStack, sourceBuffer);
+			if (SkeletonPose.current(entity) == null)
+				sourceBuffer = sittingModelBuffer(entity, poseStack, sourceBuffer);
 			float bodyYaw = Mth.rotLerp(partialTick, entity.yBodyRotO, entity.yBodyRot);
 			BodyFrame bodyFrame = BodyFrame.of(entity, bodyYaw, poseStack.last().pose());
 			if (isComposite(assembly)) {
@@ -420,46 +419,6 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 		}
 	}
 
-	private record SocketFrame(CompositeCachedGeometry geometry, int tick, float partial,
-		List<SlimeBionicAnimator.Frame> frames) {}
-
-	// Sable can render the plot before the mob, or ask for its pose again for a decal or pick.
-	// Resolve the same animated cubes once for both renderers. Never cache a pose on shared geometry.
-	private static List<SlimeBionicAnimator.Frame> compositeFrames(SlimeBionicEntity entity,
-		CompositeCachedGeometry cached, float partialTick) {
-		if (entity.connectedProstheticDonors().isEmpty())
-			return SlimeBionicAnimator.resolve(entity, cached.rig, partialTick);
-		var frame = SOCKET_FRAMES.get(entity);
-		if (frame == null || frame.geometry != cached || frame.tick != entity.tickCount || frame.partial != partialTick) {
-			frame = new SocketFrame(cached, entity.tickCount, partialTick,
-				SlimeBionicAnimator.resolve(entity, cached.rig, partialTick));
-			SOCKET_FRAMES.put(entity, frame);
-		}
-		return frame.frames;
-	}
-
-	/** Contact relative to the rendered feet, including the exact client-side arm/leg pose. */
-	@Nullable
-	public static Vec3 prostheticOffset(SlimeBionicEntity entity, Mount mount, float pt) {
-		var cached = COMPOSITE_GEOMETRY.get(entity);
-		int i = mount.source();
-		if (cached == null || cached.assembly != entity.getAssembly() || i < 0 || i >= cached.sources.size()
-			|| !cached.assembly.sources().get(i).donorId().equals(mount.donor())) return null;
-		var source = cached.sources.get(i);
-		var box = source.boxes().get(0);
-		if (box == null) return null;
-		var frames = compositeFrames(entity, cached, pt);
-		var frame = i < frames.size() ? frames.get(i) : SlimeBionicAnimator.Frame.EMPTY;
-		var base = source.offsets().getOrDefault(0, Vec3.ZERO);
-		var rest = source.rotations().getOrDefault(0, SurgicalCubeRotation.IDENTITY);
-		var rotation = BionicRiding.inverse(rest).then(frame.rotations().getOrDefault(0, rest));
-		var point = box.center().add(cached.bodyGeometry.modelOffset)
-			.add(frame.offsets().getOrDefault(0, base).subtract(base)).add(rotation.rotate(mount.padOffset()));
-		point = entity.isBlockAttached() ? entity.blockAttachmentRotation().rotate(point)
-			: point.yRot(-Mth.rotLerp(pt, entity.yBodyRotO, entity.yBodyRot) * Mth.DEG_TO_RAD);
-		return point.multiply(1, entity.sittingHeightScale(), 1);
-	}
-
 	private static void renderComposite(SlimeBionicEntity entity, SurgicalAssembly assembly,
 		BodyFrame bodyFrame, float partialTick, PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
 		GEOMETRY.remove(entity);
@@ -473,8 +432,17 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 				COMPOSITE_GEOMETRY.put(entity, cached);
 		}
 
-		List<SlimeBionicAnimator.Frame> frames = cached == null ? List.of()
-			: compositeFrames(entity, cached, partialTick);
+		if (cached != null) cached.bodyGeometry.update(entity);
+		List<SlimeBionicAnimator.Frame> frames;
+		var measured = SkeletonPose.sample(entity, partialTick);
+		if (cached == null) frames = List.of();
+		else if (measured == null) frames = SlimeBionicAnimator.resolve(entity, cached.rig, partialTick);
+		else {
+			// Measured transforms already include the torso's full orientation and position.
+			// Reapplying vanilla body yaw or the animation target would rotate every child twice.
+			bodyFrame = BodyFrame.of(0, poseStack.last().pose());
+			frames = SkeletonFrames.resolve(entity, measured, cached.sources, cached.bodyGeometry.modelOffset, partialTick);
+		}
 		List<SlimeMimicCubeGeometry> deathGeometry = entity.isDeadOrDying() && SlimeMimicHandler.usesMimicDeath(entity)
 			? new ArrayList<>() : null;
 		Vec3 cameraPosition = deathGeometry == null ? null
@@ -482,7 +450,6 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 		poseStack.pushPose();
 		bodyFrame.apply(poseStack);
 		if (cached != null) {
-			cached.bodyGeometry.update(entity);
 			Vec3 offset = cached.bodyGeometry.modelOffset;
 			poseStack.translate(offset.x, offset.y, offset.z);
 		}

@@ -8,7 +8,9 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPose;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
+import com.nobodiiiii.createbiotech.entity.SlimeBionicCombat;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
 
@@ -72,6 +74,14 @@ public final class SlimeBionicAttackRangeRenderer {
 		float fillAlpha = active ? 0.26f : Mth.lerp(preparation, 0.10f, 0.18f);
 		float edgeAlpha = active ? 1.0f : Mth.lerp(preparation, 0.8f, 1.0f);
 		PoseStack.Pose pose = poseStack.last();
+		var physical = SkeletonPose.sample(entity, partialTick);
+		if (physical != null) {
+			// Reuse the cached sector and move its origin to the interpolated shoulder.
+			Vec3 shift = physical.root().apply(arm.origin())
+				.subtract(SlimeBionicCombat.worldOrigin(entity.getPosition(partialTick), bodyYaw, arm));
+			pose = pose.copy();
+			pose.pose().translate((float) shift.x, (float) shift.y, (float) shift.z);
+		}
 		SlimeBionicAttackRangeGeometry.Mesh mesh = cached.mesh();
 		VertexConsumer surface = buffer.getBuffer(SURFACE);
 		for (SlimeBionicAttackRangeGeometry.Triangle face : mesh.faces()) {

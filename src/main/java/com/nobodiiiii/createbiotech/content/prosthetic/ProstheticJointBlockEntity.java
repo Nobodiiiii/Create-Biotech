@@ -18,6 +18,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
@@ -36,6 +38,7 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	private static final String OWNER = "Owner";
 	private static final Direction[] SIDES = Direction.values();
 
+	private final JointActuator actuator = new JointActuator();
 	private ComputerProgram program = ComputerProgram.EMPTY;
 	@Nullable private ComputerCatalog boundTo;
 	private boolean executable;
@@ -88,6 +91,7 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 			ProstheticPhysics.stop(this);
 			setOutputSignal(0);
 		}
+		actuator.release();
 		lastProgramTick = Long.MIN_VALUE;
 		bindingId = binding;
 		hostId = host;
@@ -123,9 +127,33 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	}
 
 	public JointProgram.Output evaluate(JointProgram.Input input) {
-		if (program.commands().isEmpty()) return JointProgram.NATIVE;
+		return evaluate(input, JointTelemetry.EMPTY);
+	}
+
+	/** Only the server spends energy, once per game tick even when physics takes several substeps. */
+	public JointProgram.Output evaluate(JointProgram.Input input, JointTelemetry telemetry) {
+		if (!(level instanceof ServerLevel server)) return JointProgram.NATIVE;
+		long now = server.getGameTime();
+		if (actuator.applied(now)) return actuator.last();
 		ComputerProgram current = program();
-		return executable ? JointPrograms.evaluate(current, input) : JointProgram.NATIVE;
+		var request = executable && !current.commands().isEmpty()
+			? JointPrograms.evaluate(current, actuator.feedback(input, telemetry)) : JointProgram.NATIVE;
+		double energy = actuator.energy(), wear = actuator.wear();
+		var result = actuator.apply(now, telemetry, request);
+		// Persist motor state without sending comparator notifications on every small change.
+		if (energy != actuator.energy() || wear != actuator.wear())
+			server.blockEntityChanged(worldPosition);
+		if (wear < 100 && actuator.broken())
+			server.playSound(null, worldPosition, SoundEvents.ITEM_BREAK, SoundSource.BLOCKS, 0.8f, 0.7f);
+		return result;
+	}
+
+	JointProgramOpenPacket.Status status() { return actuator.status(); }
+
+	boolean service(boolean repair) {
+		if (!actuator.service(repair)) return false;
+		setChanged();
+		return true;
 	}
 
 	long revision() { return revision; }
@@ -203,8 +231,9 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	}
 
 	void expireOutput() {
-		if (level != null && outputSignal() > 0 && level.getGameTime() >= outputExpires)
-			setOutputSignal(0);
+		if (!(level instanceof ServerLevel server)) return;
+		if (outputSignal() > 0 && server.getGameTime() >= outputExpires) setOutputSignal(0);
+		if (actuator.idle(server.getGameTime())) server.blockEntityChanged(worldPosition);
 	}
 
 	@Override
@@ -220,16 +249,16 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	}
 
 	void copyProgramTo(ItemStack stack) {
-		if (program.equals(ComputerProgram.EMPTY))
-			return;
 		CompoundTag data = new CompoundTag();
-		data.put(PROGRAM, ComputerProgramNbt.write(program));
-		BlockItem.setBlockEntityData(stack, getType(), data);
+		actuator.save(data);
+		if (!program.equals(ComputerProgram.EMPTY)) data.put(PROGRAM, ComputerProgramNbt.write(program));
+		if (!data.isEmpty()) BlockItem.setBlockEntityData(stack, getType(), data);
 	}
 
 	@Override
 	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.saveAdditional(tag, registries);
+		actuator.save(tag);
 		if (jointId != null) tag.putUUID(JOINT_ID, jointId);
 		if (bindingId != null) tag.putUUID(BINDING, bindingId);
 		if (hostId != null) tag.putUUID(HOST, hostId);
@@ -241,6 +270,7 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	@Override
 	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.loadAdditional(tag, registries);
+		actuator.load(tag);
 		jointId = tag.hasUUID(JOINT_ID) ? tag.getUUID(JOINT_ID) : null;
 		bindingId = jointId != null && tag.hasUUID(BINDING) ? tag.getUUID(BINDING) : null;
 		hostId = bindingId != null && tag.hasUUID(HOST) ? tag.getUUID(HOST) : null;

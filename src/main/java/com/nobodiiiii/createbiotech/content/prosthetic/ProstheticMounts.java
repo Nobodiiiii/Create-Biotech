@@ -1,11 +1,9 @@
 package com.nobodiiiii.createbiotech.content.prosthetic;
 
-import java.lang.ref.WeakReference;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.WeakHashMap;
 import java.util.stream.Collectors;
 
 import org.jetbrains.annotations.Nullable;
@@ -13,15 +11,12 @@ import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 /** Live, server-verified pairings. This is tracking data, never part of a surgical save. */
 public final class ProstheticMounts {
 	public record Mount(int source, UUID donor, Vec3 plotPoint, Vec3 padOffset, boolean powered) {}
 
-	// Client only. Neither side of the index owns a world, plot or entity.
-	private static final Map<UUID, WeakReference<SlimeBionicEntity>> CLIENT_HOSTS = new WeakHashMap<>();
 	private Map<UUID, Mount> bySpace = Map.of();
 	private Map<UUID, Mount> byDonor = Map.of();
 
@@ -54,7 +49,6 @@ public final class ProstheticMounts {
 	}
 
 	public void syncClient(SlimeBionicEntity host, CompoundTag data) {
-		untrack(host);
 		var mounts = new HashMap<UUID, Mount>();
 		for (String key : data.getAllKeys()) {
 			var tag = data.getCompound(key);
@@ -63,26 +57,7 @@ public final class ProstheticMounts {
 				read(tag, "Plot"), read(tag, "Pad"), tag.getBoolean("Powered")));
 		}
 		replace(mounts);
-		var ref = new WeakReference<>(host);
-		for (UUID space : bySpace.keySet()) {
-			// WeakHashMap.put would retain the previous host's equal key.
-			CLIENT_HOSTS.remove(space);
-			CLIENT_HOSTS.put(space, ref);
-		}
-	}
-
-	public void untrack(SlimeBionicEntity host) {
-		for (UUID space : bySpace.keySet()) {
-			var ref = CLIENT_HOSTS.get(space);
-			if (ref != null && ref.get() == host) CLIENT_HOSTS.remove(space);
-		}
-	}
-
-	@Nullable
-	public static SlimeBionicEntity clientHost(Level level, UUID space) {
-		var ref = CLIENT_HOSTS.get(space);
-		var host = ref == null ? null : ref.get();
-		return host != null && host.level() == level && host.isAlive() && host.isAddedToLevel() ? host : null;
+		if (mounts.isEmpty()) SkeletonPose.clear(host);
 	}
 
 	private static void write(CompoundTag tag, String key, Vec3 point) {

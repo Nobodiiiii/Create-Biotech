@@ -3,6 +3,7 @@ package com.nobodiiiii.createbiotech.entity;
 import java.util.Arrays;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
+import com.nobodiiiii.createbiotech.content.prosthetic.SkeletonPose;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalHealthCalibration;
 import net.minecraft.util.Mth;
@@ -64,9 +65,16 @@ final class BionicBodyGeometry {
 			if (geometry == null) return;
 			bounds = List.of(geometry.overall());
 		}
-		for (int index = 0; index < operationOwner.registeredHitParts.length; index++)
-			operationOwner.registeredHitParts[index].setHitBounds(index < bounds.size() ? BionicBodyGeometry.worldBounds(operationOwner, bounds.get(index))
-				: index == bounds.size() ? equipmentBounds : null);
+		var measured = SkeletonPose.current(operationOwner);
+		for (int index = 0; index < operationOwner.registeredHitParts.length; index++) {
+			AABB hit = index == bounds.size() ? equipmentBounds : null;
+			if (index < bounds.size()) {
+				if (measured != null)
+					hit = operationOwner.skeletonHistory.layout().worldBounds(measured, bounds.size() == 1 ? -1 : index);
+				if (hit == null) hit = worldBounds(operationOwner, bounds.get(index));
+			}
+			operationOwner.registeredHitParts[index].setHitBounds(hit);
+		}
 	}
 
 	/** Chooses the cached subset before level tracking starts; tracked part maps cannot grow later. */
@@ -85,6 +93,13 @@ final class BionicBodyGeometry {
 	}
 
 	static AABB worldBounds(SlimeBionicEntity operationOwner, SurgicalAssembly.VisualBounds bounds) {
+		var measured = SkeletonPose.current(operationOwner);
+		if (measured != null) {
+			var geometry = operationOwner.getAssembly().hitboxGeometry();
+			int part = geometry != null && bounds == geometry.body() ? 0 : -1;
+			AABB actual = operationOwner.skeletonHistory.layout().worldBounds(measured, part);
+			if (actual != null) return actual;
+		}
 		if (operationOwner.isBlockAttached()) {
 			AABB rotated = operationOwner.blockAttachment.bounds(bounds);
 			if (rotated != null) return rotated.move(operationOwner.position());

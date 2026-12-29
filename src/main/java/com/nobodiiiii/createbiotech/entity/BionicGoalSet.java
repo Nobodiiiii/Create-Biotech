@@ -351,7 +351,7 @@ final class BionicGoalSet {
 		}
 
 		private void trackAim(LivingEntity target) {
-			Vec3 origin = SlimeBionicCombat.worldOrigin(bionic.position(), pendingBodyYaw, pendingArmGeometry);
+			Vec3 origin = BionicMeleeController.attackOrigin(bionic, pendingArmGeometry, pendingBodyYaw);
 			Vec3 desired = SlimeBionicCombat.constrainAim(
 				SlimeBionicCombat.aimAt(target.getBoundingBox(), origin, pendingBodyYaw), pendingBodyYaw, pendingArmGeometry);
 			pendingAim = SlimeBionicCombat.constrainAim(SlimeBionicCombat.approachAim(
