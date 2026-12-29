@@ -20,7 +20,7 @@ import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 
 /** Bounded transport for the menu and run action. */
-final class ComputerProgramWire {
+public final class ComputerProgramWire {
 	private static final int BLOCK_INPUT = 0;
 	private static final int EMPTY_INPUT = 1;
 	private static final int LITERAL_INPUT = 2;
@@ -29,8 +29,12 @@ final class ComputerProgramWire {
 	private ComputerProgramWire() {}
 
 	static ComputerProgram read(FriendlyByteBuf buffer, ComputerCatalog catalog) {
+		return read(buffer, catalog, ComputerProgram.MAX_TREE_NODES);
+	}
+
+	public static ComputerProgram read(FriendlyByteBuf buffer, ComputerCatalog catalog, int limit) {
 		try {
-			Reader reader = new Reader(buffer, catalog);
+			Reader reader = new Reader(buffer, catalog, limit);
 			List<Block> commands = reader.commands(1);
 			Map<Integer, CanvasPosition> positions = new HashMap<>();
 			for (int i = 0; i < commands.size(); i++)
@@ -40,7 +44,7 @@ final class ComputerProgramWire {
 			List<DetachedStack> stacks = new ArrayList<>(count);
 			for (int i = 0; i < count; i++)
 				stacks.add(new DetachedStack(new CanvasPosition(buffer.readInt(), buffer.readInt()), reader.commands(1)));
-			int valueCount = readCount(buffer, ComputerProgram.MAX_DETACHED_VALUES);
+			int valueCount = readCount(buffer, Math.min(limit, ComputerProgram.MAX_DETACHED_VALUES));
 			List<DetachedValue> values = new ArrayList<>(valueCount);
 			for (int i = 0; i < valueCount; i++)
 				values.add(new DetachedValue(new CanvasPosition(buffer.readInt(), buffer.readInt()), reader.input(1)));
@@ -50,7 +54,7 @@ final class ComputerProgramWire {
 		}
 	}
 
-	static void write(FriendlyByteBuf buffer, ComputerProgram program) {
+	public static void write(FriendlyByteBuf buffer, ComputerProgram program) {
 		writeCommands(buffer, program.commands());
 		for (int i = 0; i < program.commands().size(); i++) {
 			CanvasPosition pos = program.declarationPositions().get(i);
@@ -119,8 +123,8 @@ final class ComputerProgramWire {
 	private static final class Reader extends ComputerProgramReader {
 		private final FriendlyByteBuf buffer;
 
-		private Reader(FriendlyByteBuf buffer, ComputerCatalog catalog) {
-			super(catalog);
+		private Reader(FriendlyByteBuf buffer, ComputerCatalog catalog, int limit) {
+			super(catalog, limit);
 			this.buffer = buffer;
 		}
 
@@ -150,8 +154,9 @@ final class ComputerProgramWire {
 		private Input input(int depth) {
 			return switch (buffer.readUnsignedByte()) {
 				case BLOCK_INPUT -> block(depth);
-				case EMPTY_INPUT -> EmptyInput.INSTANCE;
+				case EMPTY_INPUT -> { leaf(); yield EmptyInput.INSTANCE; }
 				case LITERAL_INPUT -> {
+					leaf();
 					DataType type = DataType.byKey(buffer.readUtf(MAX_TYPE_KEY_LENGTH));
 					yield new Literal(buffer.readUtf(type.maxLength()), type);
 				}

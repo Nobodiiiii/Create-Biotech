@@ -267,6 +267,8 @@ final class ScratchTerminal {
 		List<Component> lines = state.snapshot().output();
 		boolean liveOutput = state.snapshot().liveOutput();
 		int maxLines = programs.capacity().outputLines();
+		// An inspector without output ports borrows just the shared diagnostics and navigation.
+		if (maxLines == 0) return;
 		Rect fullArea = new Rect(body.x() + 2, top, body.width() - 4, Math.max(1, body.bottom() - top - 2));
 		int headerRight = fullArea.right() - 1;
 		Rect headerRect = drawSectionHeader(graphics, font, fullArea, top, headerRight,

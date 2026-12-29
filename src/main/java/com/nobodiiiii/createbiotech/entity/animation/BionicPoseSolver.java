@@ -33,7 +33,7 @@ final class BionicPoseSolver {
 	static JointPose solve(SlimeBionicEntity entity, SlimeBionicAnimator.Rig rig, float partialTick) {
 		var assembly = rig.assembly;
 		var sources = rig.sources;
-		var limbs = rig.limbs;
+		var limbs = rig.walkingLimbs(entity.prostheticHips());
 		AttackState attack = AttackState.of(entity);
 		Arm attackArm = BionicRigBuilder.attackArm(limbs, attack.left ? Arm.LEFT : Arm.RIGHT);
 		SlimeBionicAnimator.AttackAnimationTarget attackTarget = attack.tick > 0
@@ -77,7 +77,7 @@ final class BionicPoseSolver {
 				&& (limb.type() == SurgicalLimbType.HIP || limb.type() == SurgicalLimbType.KNEE)))
 				continue;
 			driven.set(limbIndex);
-			resolveTransform(limbIndex, rig, pose, context, wingMembers, hasWings, bodyTransform, swimTransform, transforms);
+			resolveTransform(limbIndex, rig, limbs, pose, context, wingMembers, hasWings, bodyTransform, swimTransform, transforms);
 		}
 		return new JointPose(bodyTransform, swimTransform, transforms, driven);
 	}
@@ -229,16 +229,16 @@ final class BionicPoseSolver {
 		return false;
 	}
 
-	static SlimeBionicAnimator.Transform resolveTransform(int index, SlimeBionicAnimator.Rig rig, Pose pose,
+	static SlimeBionicAnimator.Transform resolveTransform(int index, SlimeBionicAnimator.Rig rig,
+		List<SlimeBionicAnimator.ResolvedLimb> limbs, Pose pose,
 		Context context, Set<SurgicalAssembly.CombinationMember> wingMembers, boolean hasWings,
 		SlimeBionicAnimator.Transform bodyTransform, SlimeBionicAnimator.Transform swimTransform, SlimeBionicAnimator.Transform[] cache) {
 		if (cache[index] != null)
 			return cache[index];
-		List<SlimeBionicAnimator.ResolvedLimb> limbs = rig.limbs;
 		SlimeBionicAnimator.ResolvedLimb limb = limbs.get(index);
 		SlimeBionicAnimator.Transform parent = limb.parentIndex() < 0
 			? inheritsBodyRotation(limb) ? bodyTransform : swimTransform
-			: resolveTransform(limb.parentIndex(), rig, pose, context, wingMembers, hasWings, bodyTransform,
+			: resolveTransform(limb.parentIndex(), rig, limbs, pose, context, wingMembers, hasWings, bodyTransform,
 				swimTransform, cache);
 		SlimeBionicAnimator.Member wing = !hasWings || limb.arm() == null ? null : limb.members().stream()
 			.filter(member -> wingMembers.contains(
@@ -252,7 +252,7 @@ final class BionicPoseSolver {
 		boolean mirrorAttackAcrossHorizontal = mirrorsUpwardArmAttack(index, limbs, context);
 		Rotation sampled = limb.gait() != null ? SlimeBionicAnimations.sampleLeg(context,
 				limb.type() == SurgicalLimbType.KNEE, limb.gait().style(),
-				limb.gait().left(), limb.gait().phase())
+				limb.gait().left(), limb.gait().phase(), limb.gait().mechanical())
 			: limb.arm() != null ? SlimeBionicAnimations.sampleArm(context,
 				pose.rotation(limb.bone()), limb.type() == SurgicalLimbType.ELBOW,
 				limb.arm().left(), limb.arm().slot(), limb.arm().phase(),
@@ -287,6 +287,13 @@ final class BionicPoseSolver {
 			inheritedLocal = conjugate(parent.rotation(), local);
 		}
 		SlimeBionicAnimator.Transform resolved = parent.rotateAround(parent.apply(limb.pivot()), inheritedLocal);
+		if (limb.type() == SurgicalLimbType.HIP && limb.gait() != null && limb.gait().mechanical()
+			&& limb.gait().style() == LegStyle.HUMANOID && context.swimAmount() <= 0.0f) {
+			// Apply once at the hip so an attached knee and all child sockets inherit the lift.
+			double lift = SlimeBionicAnimations.recoveryLift(context, limb.gait().phase());
+			if (lift > 0)
+				resolved = new SlimeBionicAnimator.Transform(resolved.rotation(), resolved.translation().add(0, lift, 0));
+		}
 		cache[index] = resolved;
 		return resolved;
 	}
@@ -374,14 +381,16 @@ final class BionicPoseSolver {
 		float vanillaLimbSwing = 0.0f;
 		float vanillaLimbSwingAmount = 0.0f;
 		if (!entity.isPassenger() && entity.isAlive()) {
-			vanillaLimbSwing = entity.walkAnimation.position(partialTick);
+			boolean mechanical = entity.usesProstheticStride();
+			vanillaLimbSwing = mechanical ? entity.prostheticStridePosition(partialTick)
+				: entity.walkAnimation.position(partialTick);
 			vanillaLimbSwingAmount = Math.min(entity.walkAnimation.speed(partialTick), 1.0f);
 			// WalkAnimation.position keeps accumulating at the full movement-derived speed. Capping only
 			// the amount therefore converts speed beyond this point into faster steps, not wider swings.
 			float maximumAmount = rig.maximumSwingAmount;
 			limbSwingAmount = Math.min(vanillaLimbSwingAmount, maximumAmount);
 			walkWeight = maximumAmount <= 0.0f ? 0.0f : limbSwingAmount / maximumAmount;
-			limbSwing = vanillaLimbSwing * rig.animationFrequencyScale;
+			limbSwing = mechanical ? vanillaLimbSwing : vanillaLimbSwing * rig.animationFrequencyScale;
 		}
 		limbSwingAmount *= 1.0f - swimAmount;
 		walkWeight *= 1.0f - swimAmount;

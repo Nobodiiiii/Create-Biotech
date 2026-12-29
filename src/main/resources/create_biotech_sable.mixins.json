@@ -6,8 +6,13 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "SimBlockMovementChecksMixin",
+    "ProstheticCollisionMixin",
+    "ProstheticContactMixin",
     "UniversalJointEndpointBlockSableMixin",
     "UniversalJointBlockEntitySableMixin"
+  ],
+  "client": [
+    "ProstheticRenderPoseMixin"
   ],
   "injectors": {
     "defaultRequire": 1

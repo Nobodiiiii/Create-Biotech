@@ -21,7 +21,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 
 /** Bounded NBT persistence for Scratch programs, keyed by block ID and mode. */
-final class ComputerProgramNbt {
+public final class ComputerProgramNbt {
 	private static final String KEY_VERSION = "Version";
 	private static final String KEY_COMMANDS = "Commands";
 	private static final String KEY_DETACHED = "DetachedStacks";
@@ -41,7 +41,7 @@ final class ComputerProgramNbt {
 
 	private ComputerProgramNbt() {}
 
-	static CompoundTag write(ComputerProgram program) {
+	public static CompoundTag write(ComputerProgram program) {
 		CompoundTag tag = new CompoundTag();
 		tag.putInt(KEY_VERSION, ComputerProgram.FORMAT_VERSION);
 		ListTag commands = writeCommands(program.commands());
@@ -76,11 +76,19 @@ final class ComputerProgramNbt {
 	}
 
 	static ComputerProgram read(CompoundTag tag) {
+		return read(tag, ComputerCatalog.server());
+	}
+
+	static ComputerProgram read(CompoundTag tag, ComputerCatalog catalog) {
+		return read(tag, catalog, ComputerProgram.MAX_TREE_NODES);
+	}
+
+	public static ComputerProgram read(CompoundTag tag, ComputerCatalog catalog, int limit) {
 		if (tag == null || !tag.contains(KEY_VERSION, Tag.TAG_INT) || tag.getInt(KEY_VERSION) != ComputerProgram.FORMAT_VERSION
 			|| !tag.contains(KEY_COMMANDS, Tag.TAG_LIST))
 			return ComputerProgram.EMPTY;
 		try {
-			Reader reader = new Reader();
+			Reader reader = new Reader(catalog, limit);
 			ListTag entries = tag.getList(KEY_COMMANDS, Tag.TAG_COMPOUND);
 			List<Block> commands = reader.commands(entries, 1);
 			Map<Integer, CanvasPosition> positions = new HashMap<>();
@@ -99,7 +107,7 @@ final class ComputerProgramNbt {
 					reader.commands(entry.getList(KEY_COMMANDS, Tag.TAG_COMPOUND), 1)));
 			}
 			ListTag detachedValues = tag.getList(KEY_DETACHED_VALUES, Tag.TAG_COMPOUND);
-			if (detachedValues.size() > ComputerProgram.MAX_DETACHED_VALUES)
+			if (detachedValues.size() > Math.min(limit, ComputerProgram.MAX_DETACHED_VALUES))
 				throw new IllegalArgumentException("Too many detached values");
 			List<DetachedValue> values = new ArrayList<>(detachedValues.size());
 			for (int i = 0; i < detachedValues.size(); i++) {
@@ -157,7 +165,7 @@ final class ComputerProgramNbt {
 	}
 
 	private static final class Reader extends ComputerProgramReader {
-		Reader() { super(ComputerCatalog.server()); }
+		Reader(ComputerCatalog catalog, int limit) { super(catalog, limit); }
 
 		private List<Block> commands(ListTag list, int depth) {
 			if (list.size() > remaining)
@@ -185,6 +193,7 @@ final class ComputerProgramNbt {
 		private Input input(CompoundTag entry, int depth) {
 			if (entry.contains(KEY_BLOCK, Tag.TAG_COMPOUND))
 				return block(entry.getCompound(KEY_BLOCK), depth);
+			leaf();
 			if (entry.getBoolean(KEY_EMPTY))
 				return EmptyInput.INSTANCE;
 			if (entry.contains(KEY_TYPE, Tag.TAG_STRING) && entry.contains(KEY_LITERAL, Tag.TAG_STRING))

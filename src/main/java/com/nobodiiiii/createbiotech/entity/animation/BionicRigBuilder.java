@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.entity.animation;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -73,7 +74,7 @@ final class BionicRigBuilder {
 				restAlignment, null, -1, null, null));
 		}
 		List<SlimeBionicAnimator.ResolvedLimb> linked = linkHierarchy(assignBones(resolved));
-		return assignLegGaits(linked, BionicMobilityMeasurements.groundedHipIndices(linked, sources));
+		return assignLegGaits(linked, BionicMobilityMeasurements.groundedHipIndices(linked, sources), Set.of());
 	}
 
 	/** Finds the elbow/knee that hangs from this upper limb and resolves its physical hinge. */
@@ -194,16 +195,34 @@ final class BionicRigBuilder {
 		return parent;
 	}
 
+	/** A physical leg may extend far below the lowest baked tissue. Never wait for floor contact
+	 * to assign its gait: contact is a consequence of the first stroke. */
+	static List<SlimeBionicAnimator.ResolvedLimb> mountedGaits(List<SlimeBionicAnimator.ResolvedLimb> limbs,
+		List<SlimeBionicAnimator.SourceState> sources, Set<SurgicalAssembly.CombinationMember> sockets) {
+		Set<Integer> mounted = new HashSet<>();
+		for (int i = 0; i < limbs.size(); i++) {
+			var limb = limbs.get(i);
+			if (limb.type() == SurgicalLimbType.HIP && sockets.contains(
+				new SurgicalAssembly.CombinationMember(limb.anchor().source(), limb.anchor().cube())))
+				mounted.add(i);
+		}
+		if (mounted.isEmpty()) return limbs;
+		Set<Integer> walking = new HashSet<>(BionicMobilityMeasurements.groundedHipIndices(limbs, sources));
+		walking.addAll(mounted);
+		return assignLegGaits(limbs, walking, mounted);
+	}
+
 	/**
 	 * Classifies and phases every resolved hip independently. A mostly downward upper leg retains the
 	 * existing humanoid pendulum gait; a mostly horizontal upper leg uses a SpiderModel-style gait.
 	 * Separating the two lists is what lets one body carry both kinds without an unrelated spider leg
 	 * changing the phase assignment of its humanoid legs.
 	 */
-	static List<SlimeBionicAnimator.ResolvedLimb> assignLegGaits(List<SlimeBionicAnimator.ResolvedLimb> limbs, Set<Integer> groundedHips) {
-		List<Integer> hips = new ArrayList<>(groundedHips);
+	private static List<SlimeBionicAnimator.ResolvedLimb> assignLegGaits(List<SlimeBionicAnimator.ResolvedLimb> limbs,
+		Set<Integer> walkingHips, Set<Integer> mountedHips) {
+		List<Integer> hips = new ArrayList<>(walkingHips);
 		hips.sort(Integer::compareTo);
-		if (hips.size() < 2)
+		if (hips.size() < 2 && mountedHips.isEmpty())
 			return limbs;
 		List<Integer> humanoidHips = new ArrayList<>();
 		List<Integer> spiderHips = new ArrayList<>();
@@ -215,6 +234,20 @@ final class BionicRigBuilder {
 		List<SlimeBionicAnimator.ResolvedLimb> assigned = new ArrayList<>(limbs);
 		assignHumanoidGaits(assigned, limbs, humanoidHips);
 		assignSpiderGaits(assigned, limbs, spiderHips);
+		for (int index : mountedHips) {
+			var hip = assigned.get(index);
+			var gait = hip.gait();
+			boolean left = gait.left();
+			float phase = gait.phase();
+			if (gait.style() == LegStyle.SPIDER) {
+				// Alternate opposing sockets. The hinge can point inwards on an asymmetric body.
+				if (left) phase += Mth.PI;
+				if (Math.abs(hip.restDirection().x) > SlimeBionicAnimator.GEOMETRY_EPSILON)
+					left = hip.restDirection().x > 0;
+			}
+			assigned.set(index, hip.withGait(new SlimeBionicAnimator.GaitChannel(
+				gait.style(), left, phase, true)));
+		}
 
 		// A knee is a child-local hinge. It must inherit the exact style, side and phase of the hip
 		// whose rotating group owns its parent endpoint, especially on a mixed humanoid/spider body.

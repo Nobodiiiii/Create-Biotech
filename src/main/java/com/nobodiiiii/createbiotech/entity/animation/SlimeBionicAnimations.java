@@ -23,6 +23,14 @@ import net.minecraft.world.entity.LivingEntity;
  */
 public final class SlimeBionicAnimations {
 	private static final float WALK_PHASE_SCALE = 0.6662f;
+	public static final float WALK_CYCLE = Mth.TWO_PI / WALK_PHASE_SCALE;
+
+	/** Lift the straight mechanical foot on the return sweep. Opposite rigid legs otherwise
+	 * touch down at the same height and cancel each other's traction. */
+	static double recoveryLift(Context context, float phaseOffset) {
+		float recovery = Math.max(0, Mth.sin(context.limbSwing() * WALK_PHASE_SCALE + phaseOffset));
+		return 0.125 * context.walkWeight() * recovery * recovery;
+	}
 	private static final float MIN_WALK_ELBOW_DEGREES = 15.0f;
 	private static final float MAX_WALK_ELBOW_DEGREES = 37.5f;
 	private static final float MIN_WALK_KNEE_DEGREES = 3.0f;
@@ -77,8 +85,13 @@ public final class SlimeBionicAnimations {
 	/** Samples one dynamically assigned humanoid or spider leg channel. */
 	public static Rotation sampleLeg(Context context, boolean knee, LegStyle style, boolean left,
 		float phaseOffset) {
+		return sampleLeg(context, knee, style, left, phaseOffset, false);
+	}
+
+	static Rotation sampleLeg(Context context, boolean knee, LegStyle style, boolean left,
+		float phaseOffset, boolean mechanical) {
 		float weight = Mth.clamp(context.walkWeight(), 0.0f, 1.0f);
-		Rotation walking = style == LegStyle.SPIDER ? sampleSpiderLeg(context, knee, left, phaseOffset)
+		Rotation walking = style == LegStyle.SPIDER ? sampleSpiderLeg(context, knee, left, phaseOffset, mechanical)
 			: weight <= 0.0f ? Rotation.IDENTITY : sampleHumanoidLeg(context, knee, phaseOffset, weight);
 		// A zero-weight blend returns its first operand, so a body on land skips the stroke entirely.
 		return context.swimAmount() <= 0.0f ? walking
@@ -224,18 +237,19 @@ public final class SlimeBionicAnimations {
 	 * at its knee instead of making its complete lower half follow the hip as one rigid bar.
 	 */
 	private static Rotation sampleSpiderLeg(Context context, boolean knee, boolean left,
-		float phaseOffset) {
+		float phaseOffset, boolean mechanical) {
 		float amount = Mth.clamp(context.vanillaLimbSwingAmount(), 0.0f, 1.0f);
 		if (amount <= 0.0f)
 			return Rotation.IDENTITY;
 		float phase = context.vanillaLimbSwing() * WALK_PHASE_SCALE;
 		float mirror = left ? -1.0f : 1.0f;
-		float lift = Math.abs(Mth.sin(phase + phaseOffset)) * SPIDER_LEG_LIFT * amount
-			* mirror;
+		// On a rigid side leg, one backward sweep stays planted and the return clears the floor.
+		float sine = Mth.sin(phase + phaseOffset);
+		float lift = (mechanical ? Math.max(0, sine) : Math.abs(sine)) * SPIDER_LEG_LIFT * amount * mirror;
 		if (knee)
 			return Rotation.z(-lift * SPIDER_KNEE_COUNTER_ROTATION);
-		float sweep = -Mth.cos(phase * 2.0f + phaseOffset) * SPIDER_LEG_SWING * amount
-			* mirror;
+		float sweep = (mechanical ? Mth.cos(phase + phaseOffset) : -Mth.cos(phase * 2.0f + phaseOffset))
+			* SPIDER_LEG_SWING * amount * mirror;
 		return new Rotation(0.0f, sweep, lift);
 	}
 

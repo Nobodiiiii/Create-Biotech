@@ -36,7 +36,7 @@ public final class GreenprintInteractionHandler {
 
 	private static InteractionResult record(PlayerInteractEvent event, Entity target) {
 		if (event.getItemStack().getItem() instanceof GreenprintItem)
-			return GreenprintItem.preview(event.getEntity(), event.getHand());
+			return GreenprintItem.activate(event.getEntity(), event.getHand(), null);
 		if (!(event.getItemStack().getItem() instanceof GreenprintAndQuillItem item))
 			return InteractionResult.PASS;
 		if (target instanceof PartEntity<?> part)

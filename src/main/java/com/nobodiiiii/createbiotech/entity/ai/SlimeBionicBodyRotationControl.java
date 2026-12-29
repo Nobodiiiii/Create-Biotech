@@ -80,7 +80,9 @@ public class SlimeBionicBodyRotationControl extends BodyRotationControl {
 	private boolean isMoving() {
 		double x = mob.getX() - mob.xo;
 		double z = mob.getZ() - mob.zo;
-		return x * x + z * z > MOVING_THRESHOLD_SQR;
+		// Turn the feet towards the waypoint before their first planted stroke moves the torso.
+		return x * x + z * z > MOVING_THRESHOLD_SQR || mob instanceof SlimeBionicEntity bionic
+			&& bionic.walkAnimation.speed() > 0.01f && bionic.usesProstheticStride();
 	}
 
 	private static float approach(float current, float target, float maxChange) {

@@ -519,6 +519,10 @@ final class ScratchCanvas {
 			return null;
 		}
 
+		int contentBottom() {
+			return placed.stream().mapToInt(p -> p.bounds.bottom()).max().orElse(-16);
+		}
+
 		List<Placed> roots() {
 			return placed.stream().filter(spot -> spot.location.owner() == null).toList();
 		}

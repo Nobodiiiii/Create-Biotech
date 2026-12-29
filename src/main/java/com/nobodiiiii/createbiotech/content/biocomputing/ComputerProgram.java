@@ -593,7 +593,10 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		ORDER_RESULT_IS(Shape.BOOLEAN, Socket.ORDER_RESULT),
 		ORDER_RESULT(Shape.REPORTER),
 
-		EXPRESSION(Shape.REPORTER), EXTENSION(Shape.REPORTER), MISSING(Shape.REPORTER);
+		EXPRESSION(Shape.REPORTER), EXTENSION(Shape.REPORTER), MISSING(Shape.REPORTER),
+
+		// Synthesized by the joint palette only. Cannot be requested by a computer data pack.
+		JOINT_ACTION(0), JOINT_INPUT(Shape.REPORTER);
 
 		private static final Map<String, Op> BY_KEY = buildKeyMap();
 
@@ -690,7 +693,8 @@ public record ComputerProgram(List<Block> commands, Map<Integer, CanvasPosition>
 		private static Map<String, Op> buildKeyMap() {
 			Map<String, Op> map = new java.util.HashMap<>();
 			for (Op op : values())
-				map.put(op.key, op);
+				if (op != JOINT_ACTION && op != JOINT_INPUT)
+					map.put(op.key, op);
 			return Map.copyOf(map);
 		}
 

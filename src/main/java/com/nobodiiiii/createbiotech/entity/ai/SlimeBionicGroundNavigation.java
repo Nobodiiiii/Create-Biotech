@@ -2,6 +2,8 @@ package com.nobodiiiii.createbiotech.entity.ai;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -50,6 +52,16 @@ public class SlimeBionicGroundNavigation extends GroundPathNavigation {
 	public boolean moveTo(@Nullable Path path, double speed) {
 		wallClimbing.setPath(path);
 		return super.moveTo(path, speed);
+	}
+
+	private boolean standingOnProsthesis() {
+		return mob instanceof SlimeBionicEntity bionic && bionic.hasProstheticSupport()
+			&& !bionic.prostheticHips().isEmpty();
+	}
+
+	@Override
+	protected boolean canUpdatePath() {
+		return super.canUpdatePath() || standingOnProsthesis();
 	}
 
 	@Override
@@ -154,7 +166,7 @@ public class SlimeBionicGroundNavigation extends GroundPathNavigation {
 		Vec3 next = currentPath.getNextEntityPos(mob);
 		return Math.abs(mob.getX() - next.x) < horizontalDistance
 			&& Math.abs(mob.getZ() - next.z) < horizontalDistance
-			&& Math.abs(mob.getY() - next.y) < 1.0d;
+			&& (Math.abs(mob.getY() - next.y) < 1.0d || mob.getY() > next.y && standingOnProsthesis());
 	}
 
 	private boolean atElevationChange(Path currentPath) {

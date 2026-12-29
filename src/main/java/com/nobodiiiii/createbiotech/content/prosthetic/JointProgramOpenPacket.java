@@ -4,6 +4,10 @@ import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalog;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramWire;
+import com.nobodiiiii.createbiotech.content.biocomputing.JointPrograms;
 import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
 import com.nobodiiiii.createbiotech.network.CBPackets;
 
@@ -14,23 +18,28 @@ import net.minecraft.server.level.ServerPlayer;
 
 /** Open the editor or acknowledge an edit. The client never needs live access to the sublevel's plot. */
 public record JointProgramOpenPacket(ResourceLocation dimension, BlockPos pos, @Nullable UUID spaceId,
-	UUID jointId, Result result, JointProgram program, int input, int output, LinkState link) {
+	UUID jointId, Result result, ComputerProgram program, int input, int output, LinkState link,
+	long revision, long catalogRevision) {
 	public enum LinkState { STATIONARY, AVAILABLE, RESERVED, SUSPENDED, FIXED, NECK, SHOULDER, ELBOW, HIP, KNEE }
-	public enum Result { OPEN, SAVED, CONFLICT, UNAVAILABLE }
+	public enum Result { OPEN, SAVED, CONFLICT, UNAVAILABLE, INVALID, CATALOG_CHANGED }
 
 	public static void open(ServerPlayer player, ProstheticJointBlockEntity joint) {
-		if (joint.canEdit(player)) {
-			BlockPos pos = joint.getBlockPos();
-			CBPackets.sendToPlayer(new JointProgramOpenPacket(player.level().dimension().location(), pos,
-				SubLevelCompat.getSpaceId(player.level(), pos), joint.jointId(), Result.OPEN,
-				joint.program(), joint.inputSignal(), joint.outputSignal(), joint.linkState()), player);
-		}
+		if (joint.canEdit(player)) send(player, joint, Result.OPEN);
+	}
+
+	static void send(ServerPlayer player, ProstheticJointBlockEntity joint, Result result) {
+		BlockPos pos = joint.getBlockPos();
+		CBPackets.sendToPlayer(new JointProgramOpenPacket(player.level().dimension().location(), pos,
+			SubLevelCompat.getSpaceId(player.level(), pos), joint.jointId(), result,
+			joint.program(), joint.inputSignal(), joint.outputSignal(), joint.linkState(),
+			joint.revision(), ComputerCatalog.server().revision()), player);
 	}
 
 	public JointProgramOpenPacket(RegistryFriendlyByteBuf buffer) {
 		this(buffer.readResourceLocation(), buffer.readBlockPos(), buffer.readNullable(b -> b.readUUID()),
-			buffer.readUUID(), buffer.readEnum(Result.class), JointProgram.read(buffer),
-			buffer.readUnsignedByte(), buffer.readUnsignedByte(), buffer.readEnum(LinkState.class));
+			buffer.readUUID(), buffer.readEnum(Result.class), ComputerProgramWire.read(buffer, JointPrograms.catalog(ComputerCatalog.client()), JointPrograms.MAX_NODES),
+			buffer.readUnsignedByte(), buffer.readUnsignedByte(), buffer.readEnum(LinkState.class),
+			buffer.readLong(), buffer.readLong());
 	}
 
 	public void write(RegistryFriendlyByteBuf buffer) {
@@ -39,9 +48,11 @@ public record JointProgramOpenPacket(ResourceLocation dimension, BlockPos pos, @
 		buffer.writeNullable(spaceId, (b, id) -> b.writeUUID(id));
 		buffer.writeUUID(jointId);
 		buffer.writeEnum(result);
-		program.write(buffer);
+		ComputerProgramWire.write(buffer, program);
 		buffer.writeByte(input);
 		buffer.writeByte(output);
 		buffer.writeEnum(link);
+		buffer.writeLong(revision);
+		buffer.writeLong(catalogRevision);
 	}
 }

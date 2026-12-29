@@ -11,7 +11,9 @@ import com.nobodiiiii.createbiotech.api.bionic.BionicGameplayEvent;
 import com.nobodiiiii.createbiotech.api.bionic.BionicStat;
 import com.nobodiiiii.createbiotech.content.surgery.stats.BionicStats;
 
+import java.util.Map;
 import java.util.List;
+import java.util.Set;
 import java.util.EnumSet;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,6 +34,8 @@ import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicAccess;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicCarriedDrops;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicHandler;
 import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticLinks;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticMounts;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticReaction;
 import com.nobodiiiii.createbiotech.entity.animation.ProstheticRig;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCombatCalibration;
@@ -45,6 +49,7 @@ import com.nobodiiiii.createbiotech.entity.ai.BionicFlightMovement;
 import com.nobodiiiii.createbiotech.entity.ai.SlimeBionicBodyRotationControl;
 import com.nobodiiiii.createbiotech.entity.ai.SlimeBionicGroundNavigation;
 import com.nobodiiiii.createbiotech.entity.ai.SlimeBionicMoveControl;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations;
 import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAttackTiming;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTrait;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTraitResolver;
@@ -314,6 +319,73 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	private static final EntityDataAccessor<Integer> WILD_SLIME_SIZE = SynchedEntityData.defineId(SlimeBionicEntity.class, EntityDataSerializers.INT);
 	static final EntityDataAccessor<Integer> DEVOUR_CARRIER = SynchedEntityData.defineId(
 		SlimeBionicEntity.class, EntityDataSerializers.INT);
+
+	// Live plot identities only. Never persisted in the assembly or trusted from a client packet.
+	private static final EntityDataAccessor<CompoundTag> PROSTHETIC_SPACES = SynchedEntityData.defineId(
+		SlimeBionicEntity.class, EntityDataSerializers.COMPOUND_TAG);
+	private static final EntityDataAccessor<Boolean> PROSTHETIC_SUPPORT = SynchedEntityData.defineId(
+		SlimeBionicEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<org.joml.Vector3f> RIDER_REACTION = SynchedEntityData.defineId(
+		SlimeBionicEntity.class, EntityDataSerializers.VECTOR3);
+	private static final EntityDataAccessor<Float> RIDER_LIFT = SynchedEntityData.defineId(
+		SlimeBionicEntity.class, EntityDataSerializers.FLOAT);
+	private final ProstheticMounts prostheticMounts = new ProstheticMounts();
+	private Vec3 riderReaction = Vec3.ZERO;
+
+	public boolean ownsProstheticSpace(@Nullable UUID id) {
+		return id != null && prostheticMounts.get(id) != null;
+	}
+
+	public Set<UUID> connectedProstheticDonors() {
+		return prostheticMounts.donors();
+	}
+
+	@Nullable
+	public ProstheticMounts.Mount prostheticMount(UUID space) {
+		return prostheticMounts.get(space);
+	}
+
+	@Nullable
+	ProstheticMounts.Mount mountedSocket(UUID donor) {
+		return prostheticMounts.donor(donor);
+	}
+
+	public void setProstheticSpaces(Map<UUID, ProstheticMounts.Mount> mounts) {
+		if (level().isClientSide) return;
+		prostheticMounts.replace(mounts);
+		entityData.set(PROSTHETIC_SPACES, prostheticMounts.trackingData());
+		if (mounts.isEmpty()) entityData.set(PROSTHETIC_SUPPORT, false);
+	}
+
+	public float sittingHeightScale() {
+		return !isDeadOrDying() && getBionicOwnerId() != null && isOrderedToSit()
+			&& getBionicTraits().has(BionicTrait.TAMEABLE) ? 0.8f : 1.0f;
+	}
+
+	public boolean hasProstheticSupport() {
+		return entityData.get(PROSTHETIC_SUPPORT);
+	}
+
+	public void applyProstheticReaction(ProstheticReaction reaction) {
+		boolean movable = !isPassenger() && !blockAttachment.locksMovement();
+		boolean supported = movable && reaction.supported();
+		entityData.set(PROSTHETIC_SUPPORT, supported);
+		if (supported) resetFallDistance();
+		// Vanilla runs travel on the pilot's client and zeros the server's motion. Send
+		// the impulse before limiting lift to the pilot's actual vertical velocity.
+		if (getControllingPassenger() instanceof Player) {
+			var change = movable ? reaction.impulse() : Vec3.ZERO;
+			if (change.lengthSqr() > 0 || entityData.get(RIDER_REACTION).lengthSquared() > 0)
+				entityData.set(RIDER_REACTION, change.toVector3f(), true);
+			entityData.set(RIDER_LIFT, supported ? (float) reaction.lift() : 0f);
+		} else if (movable) {
+			Vec3 change = reaction.velocityChange(getDeltaMovement());
+			if (change.lengthSqr() > 0) {
+				setDeltaMovement(getDeltaMovement().add(change));
+				hasImpulse = true;
+			}
+		}
+	}
 
 	boolean organSwimEnabled;
 	private boolean lavaWalkEnabled;
@@ -662,8 +734,66 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		return new SlimeBionicGroundNavigation(this, level);
 	}
 
+	// One authoritative cycle for both the rendered joints and the physical driver. The foot
+	// must start moving before its first reaction can give the host any horizontal velocity.
+	private static final EntityDataAccessor<Integer> PROSTHETIC_GAIT = SynchedEntityData.defineId(
+		SlimeBionicEntity.class, EntityDataSerializers.INT);
+	private BionicLocomotionPolicy.MountedLegs mountedLegs = BionicLocomotionPolicy.MountedLegs.NONE;
+	private float strideIntent;
+
+	BionicLocomotionPolicy.MountedLegs mountedLegs() {
+		Set<UUID> donors = connectedProstheticDonors();
+		if (donors.isEmpty()) return mountedLegs = BionicLocomotionPolicy.MountedLegs.NONE;
+		SurgicalAssembly body = getAssembly();
+		if (body == null) return mountedLegs = BionicLocomotionPolicy.MountedLegs.NONE;
+		if (mountedLegs.assembly() != body || !mountedLegs.donors().equals(donors))
+			mountedLegs = BionicLocomotionPolicy.MountedLegs.resolve(body, donors);
+		return mountedLegs;
+	}
+
+	public Set<SurgicalAssembly.CombinationMember> prostheticHips() {
+		return mountedLegs().hips();
+	}
+
+	public boolean usesProstheticStride() {
+		return !prostheticHips().isEmpty() && !isPassenger() && !isBlockAttached() && !isInWaterOrBubble()
+			&& !isInLava() && !isSwimming() && !BionicLocomotionPolicy.hasFlightLocomotion(this)
+			&& !isDevourGroundAttack() && !usesWildSlimeMovement();
+	}
+
+	private void requestStride(Vec3 input, double speed) {
+		float magnitude = (float) (input.horizontalDistance() * speed);
+		strideIntent = input.z < 0 ? -magnitude : magnitude;
+	}
+
+	/** Low byte is the swing amount, bit 8 the reverse flag and the high 16 bits the wrapped phase. */
+	public float prostheticStridePosition(float partialTick) {
+		int gait = entityData.get(PROSTHETIC_GAIT);
+		float rate = (gait & 255) / 255f * ((gait & 256) == 0 ? 1 : -1);
+		return (gait >>> 9) * (SlimeBionicAnimations.WALK_CYCLE / 65536f) - rate * (1 - partialTick);
+	}
+
 	@Override
 	protected void updateWalkAnimation(float movement) {
+		if (usesProstheticStride()) {
+			int gait = entityData.get(PROSTHETIC_GAIT);
+			if (level().isClientSide) {
+				walkAnimation.update((gait & 255) / 255f, 1);
+			} else {
+				float amount = Math.min(0.5f, Math.abs(strideIntent) * 1.25f);
+				walkAnimation.update(amount, 0.4f);
+				int speed = Math.round(Math.min(walkAnimation.speed(), 1) * 255);
+				boolean reverse = strideIntent == 0 ? (gait & 256) != 0 : strideIntent < 0;
+				int step = Math.round(speed * (65536f / (255 * SlimeBionicAnimations.WALK_CYCLE)));
+				int phase = ((gait >>> 9) + (reverse ? -step : step)) & 65535;
+				entityData.set(PROSTHETIC_GAIT, phase << 9 | (reverse ? 256 : 0) | speed);
+			}
+			strideIntent = 0;
+			return;
+		}
+		strideIntent = 0;
+		if (!level().isClientSide && entityData.get(PROSTHETIC_GAIT) != 0)
+			entityData.set(PROSTHETIC_GAIT, 0);
 		if (!isSwimming() && BionicLocomotionPolicy.getLocomotionLegCount(this) < 2) {
 			walkAnimation.update(0.0f, 0.4f);
 			return;
@@ -697,6 +827,11 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		builder.define(ATTACH_CELL_DATA, Optional.empty());
 		builder.define(ATTACH_FACE_DATA, Direction.DOWN);
 		builder.define(DEVOUR_CARRIER, -1);
+		builder.define(PROSTHETIC_SPACES, new CompoundTag());
+		builder.define(PROSTHETIC_GAIT, 0);
+		builder.define(PROSTHETIC_SUPPORT, false);
+		builder.define(RIDER_REACTION, new org.joml.Vector3f());
+		builder.define(RIDER_LIFT, 0f);
 	}
 
 	private void setBionicOwner(@Nullable UUID value) {
@@ -816,7 +951,10 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		cachedAssemblyData = encoded;
 		cachedAssembly = assembly;
 		if (!level().isClientSide) {
-			if (prosthetics != null) prosthetics.stop();
+			if (prosthetics != null) {
+				prosthetics.stop();
+				setProstheticSpaces(Map.of());
+			}
 			prosthetics = ProstheticRig.create(assembly);
 		}
 		// Publishing synchronously invokes onSyncedDataUpdated. The assembly is already
@@ -1341,6 +1479,15 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			calculateEntityAnimation(true);
 			return;
 		}
+		if (!level().isClientSide && usesProstheticStride() && !hasControllingPassenger()) {
+			// MoveControl already includes the AI's requested speed in its forward input.
+			requestStride(movement, 1);
+			var legs = mountedLegs();
+			// Mechanical feet move the host through contact impulses. Preserve vanilla gravity,
+			// knockback and collision resolution, and only the remaining biological drive.
+			double share = (double) legs.organicFeet() / (legs.organicFeet() + legs.hips().size());
+			movement = movement.multiply(share, 1, share);
+		}
 		super.travel(movement);
 	}
 
@@ -1421,7 +1568,7 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			? Math.max(2.0f, super.maxUpStep()) : super.maxUpStep();
 	}
 
-	/** Only rest-pose hips touching the ground can drive locomotion or leg animation. */
+	/** Includes active mechanical hips whose soles extend beyond the packed tissue. */
 	public int getLocomotionLegCount() {
 		return BionicLocomotionPolicy.getLocomotionLegCount(this);
 	}
@@ -1533,12 +1680,6 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		super.aiStep();
 		if (bodyFlightEnabled)
 			BionicMeleeController.applyCombatFacing(this);
-		// Sample the same action tick as the goal's contact check, before either clock advances.
-		if (prosthetics != null && isAlive()) prosthetics.tick(this);
-		if (attackAnimationTick > 0)
-			attackAnimationTick--;
-		if (attackActionTick > 0)
-			attackActionTick--;
 	}
 
 	/** Selects the best ready arm and snapshots gameplay and presentation state for one attack. */
@@ -1576,6 +1717,7 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 
 	@Override
 	public void remove(Entity.RemovalReason reason) {
+		if (level().isClientSide) prostheticMounts.untrack(this);
 		if (prosthetics != null) {
 			prosthetics.stop();
 			if (reason == Entity.RemovalReason.KILLED && level() instanceof ServerLevel server)
@@ -1600,8 +1742,21 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		selfDestructFuse = getProductionFlags() >> 2;
 		blockAttachment.tick();
 		if (!level().isClientSide) { hunting.tick(); specialAttacks.tick(); }
+		// Resolve ownership before travel() enters Sable collision detection, including the first tick after release.
+		if (prosthetics != null && isAlive()) prosthetics.prepare(this);
 		if (!hasControllingPassenger()) { riderJump = 0; riderAscending = false; }
+		if (level().isClientSide && riderReaction != Vec3.ZERO) {
+			if (hasControllingPassenger() && isControlledByLocalInstance() && !isBlockAttached())
+				setDeltaMovement(getDeltaMovement().add(ProstheticReaction.limitLift(riderReaction,
+					getDeltaMovement(), hasProstheticSupport(), entityData.get(RIDER_LIFT))));
+			riderReaction = Vec3.ZERO;
+		}
 		super.tick();
+		// LivingEntity.tick finishes body yaw after aiStep. Sample the final heading and
+		// position while the action clock still matches the goal's contact check.
+		if (prosthetics != null && isAlive()) prosthetics.tick(this);
+		if (attackAnimationTick > 0) attackAnimationTick--;
+		if (attackActionTick > 0) attackActionTick--;
 		if (wildSlimeSize() > 0) wildSlime.animate(wildSlimeSize());
 		// Spider updates and synchronizes wall contact after movement, for the next tick.
 		if (!level().isClientSide)
@@ -1988,6 +2143,10 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 	@Override
 	public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
 		super.onSyncedDataUpdated(key);
+		if (PROSTHETIC_SPACES.equals(key) && level().isClientSide)
+			prostheticMounts.syncClient(this, entityData.get(PROSTHETIC_SPACES));
+		if (RIDER_REACTION.equals(key) && level().isClientSide && hasControllingPassenger() && isControlledByLocalInstance())
+			riderReaction = new Vec3(entityData.get(RIDER_REACTION));
 		if ((PENDING_GROWTH.equals(key) || GROWTH_OBSERVER.equals(key)) && level().isClientSide && isAddedToLevel())
 			com.nobodiiiii.createbiotech.content.surgery.client.DevouredBodyMeasurements.schedule(this);
 		if (WILD_SLIME_SIZE.equals(key)) {
@@ -2191,16 +2350,19 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 			return;
 		}
 		super.tickRidden(player, input);
+		// For a client-controlled mount the server skips travel() but still runs tickRidden().
+		if (!level().isClientSide && usesProstheticStride())
+			requestStride(new Vec3(0, 0, input.z), getRiddenSpeed(player));
 		setYRot(BionicRiding.safeYaw(this, player.getYRot()));
 		yBodyRot = getYRot();
 		setXRot(BionicRiding.safePitch(this, player.getXRot() * 0.5f));
 		yRotO = yBodyRot = yHeadRot = getYRot();
 		if (!isControlledByLocalInstance()) return;
-		if (riderJump > 0 && onGround()) {
+		if (riderJump > 0 && (onGround() || hasProstheticSupport())) {
 			setDeltaMovement(getDeltaMovement().x, getJumpPower() * riderJump, getDeltaMovement().z);
 			hasImpulse = true; riderJump = 0;
 		} else if (!BionicLocomotionPolicy.hasFlightLocomotion(this) && onGround() && input.horizontalDistanceSqr() > 0
-			&& BionicLocomotionPolicy.getLocomotionLegCount(this) < 2) jumpFromGround();
+			&& prostheticHips().isEmpty() && BionicLocomotionPolicy.getLocomotionLegCount(this) < 2) jumpFromGround();
 	}
 	@Override public boolean canJump() { return hasControllingPassenger() && !BionicLocomotionPolicy.hasFlightLocomotion(this) && !isSwimming()
 		&& (equipment.jumpingDonor() || getBionicTraits().hasStrongJump()); }

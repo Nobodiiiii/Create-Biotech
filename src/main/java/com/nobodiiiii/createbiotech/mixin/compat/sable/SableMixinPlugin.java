@@ -29,6 +29,7 @@ public final class SableMixinPlugin implements IMixinConfigPlugin {
 		"dev.ryanhcode.sable.sublevel.ServerSubLevel"
 	};
 
+	private boolean collisionApiAvailable;
 	private boolean sableApiAvailable;
 	private boolean simulatedMovementChecksAvailable;
 
@@ -43,6 +44,9 @@ public final class SableMixinPlugin implements IMixinConfigPlugin {
 			}
 		}
 		simulatedMovementChecksAvailable = isPresent(SIMULATED_MOVEMENT_CHECKS, loader);
+		collisionApiAvailable = isPresent("dev.ryanhcode.sable.sublevel.entity_collision.SubLevelEntityCollision", loader)
+			&& isPresent("dev.ryanhcode.sable.mixinterface.entity.entity_sublevel_collision.EntityMovementExtension", loader)
+			&& isPresent("dev.ryanhcode.sable.mixinterface.entity.entity_sublevel_collision.LivingEntityMovementExtension", loader);
 	}
 
 	private static boolean isPresent(String className, ClassLoader loader) {
@@ -66,6 +70,10 @@ public final class SableMixinPlugin implements IMixinConfigPlugin {
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
 		if (!sableApiAvailable)
 			return false;
+		if (mixinClassName.endsWith(".ProstheticContactMixin") || mixinClassName.endsWith(".ProstheticRenderPoseMixin"))
+			return isPresent(targetClassName, SableMixinPlugin.class.getClassLoader());
+		if (mixinClassName.endsWith(".ProstheticCollisionMixin"))
+			return collisionApiAvailable;
 		if (mixinClassName.equals(SIMULATED_MOVEMENT_CHECKS_MIXIN))
 			return simulatedMovementChecksAvailable;
 		return true;

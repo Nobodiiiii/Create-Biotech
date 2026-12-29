@@ -72,6 +72,14 @@ public final class ComputerProgramJson {
 	}
 
 	public static Optional<ComputerProgram> fromJson(String json) {
+		return fromJson(json, ComputerCatalog.client());
+	}
+
+	public static Optional<ComputerProgram> fromJson(String json, ComputerCatalog catalog) {
+		return fromJson(json, catalog, ComputerProgram.MAX_TREE_NODES);
+	}
+
+	public static Optional<ComputerProgram> fromJson(String json, ComputerCatalog catalog, int nodeLimit) {
 		if (json == null || json.isBlank() || json.length() > MAX_JSON_LENGTH)
 			return Optional.empty();
 		try {
@@ -88,7 +96,7 @@ public final class ComputerProgramJson {
 			JsonElement commands = root.get("commands");
 			if (commands == null || !commands.isJsonArray())
 				return Optional.empty();
-			Reader reader = new Reader();
+			Reader reader = new Reader(catalog, nodeLimit);
 			JsonArray entries = commands.getAsJsonArray();
 			List<Block> blocks = reader.commands(entries, 1);
 			Map<Integer, CanvasPosition> positions = new HashMap<>();
@@ -112,7 +120,7 @@ public final class ComputerProgramJson {
 			List<DetachedValue> values = new ArrayList<>();
 			if (root.has("detachedValues")) {
 				JsonArray detached = root.get("detachedValues").getAsJsonArray();
-				if (detached.size() > ComputerProgram.MAX_DETACHED_VALUES)
+				if (detached.size() > Math.min(reader.limit, ComputerProgram.MAX_DETACHED_VALUES))
 					return Optional.empty();
 				for (JsonElement element : detached) {
 					JsonObject entry = element.getAsJsonObject();
@@ -181,7 +189,7 @@ public final class ComputerProgramJson {
 	}
 
 	private static final class Reader extends ComputerProgramReader {
-		Reader() { super(ComputerCatalog.client()); }
+		Reader(ComputerCatalog catalog, int limit) { super(catalog, limit); }
 
 		private List<Block> commands(JsonArray array, int depth) {
 			if (array.size() > remaining)
@@ -217,11 +225,15 @@ public final class ComputerProgramJson {
 		}
 
 		private Input input(JsonElement element, int depth) {
-			if (element.isJsonNull())
+			if (element.isJsonNull()) {
+				leaf();
 				return EmptyInput.INSTANCE;
+			}
 			JsonObject data = element.getAsJsonObject();
 			String type = stringOrNull(data.get("type"));
-			return type == null ? block(data, depth) : new Literal(stringOrNull(data.get("value")), DataType.byKey(type));
+			if (type == null) return block(data, depth);
+			leaf();
+			return new Literal(stringOrNull(data.get("value")), DataType.byKey(type));
 		}
 	}
 }

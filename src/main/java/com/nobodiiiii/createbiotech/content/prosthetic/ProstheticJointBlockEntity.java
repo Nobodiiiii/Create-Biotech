@@ -5,6 +5,10 @@ import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerCatalog;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgram;
+import com.nobodiiiii.createbiotech.content.biocomputing.ComputerProgramNbt;
+import com.nobodiiiii.createbiotech.content.biocomputing.JointPrograms;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
 import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
@@ -32,7 +36,10 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	private static final String OWNER = "Owner";
 	private static final Direction[] SIDES = Direction.values();
 
-	private JointProgram program = JointProgram.EMPTY;
+	private ComputerProgram program = ComputerProgram.EMPTY;
+	@Nullable private ComputerCatalog boundTo;
+	private boolean executable;
+	private long revision;
 	@Nullable private UUID jointId;
 	@Nullable private UUID bindingId;
 	@Nullable private UUID hostId;
@@ -105,15 +112,32 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 			: JointProgramOpenPacket.LinkState.valueOf(channel.name());
 	}
 
-	public JointProgram program() {
+	public ComputerProgram program() {
+		ComputerCatalog base = ComputerCatalog.server();
+		if (boundTo != base) {
+			boundTo = base;
+			program = program.rebind(JointPrograms.catalog(base));
+			executable = JointPrograms.valid(program);
+		}
 		return program;
 	}
 
-	public void setProgram(JointProgram program) {
-		if (this.program.equals(program))
-			return;
-		this.program = program;
+	public JointProgram.Output evaluate(JointProgram.Input input) {
+		if (program.commands().isEmpty()) return JointProgram.NATIVE;
+		ComputerProgram current = program();
+		return executable ? JointPrograms.evaluate(current, input) : JointProgram.NATIVE;
+	}
+
+	long revision() { return revision; }
+
+	boolean setProgram(ComputerProgram replacement) {
+		if (!JointPrograms.valid(replacement)) return false;
+		if (program().equals(replacement)) return true;
+		program = replacement;
+		executable = true;
+		revision++;
 		setChanged();
+		return true;
 	}
 
 	/** Face centre in raw plot coordinates. The outer pad ends twelve pixels above the mounting surface. */
@@ -196,10 +220,10 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 	}
 
 	void copyProgramTo(ItemStack stack) {
-		if (program.rules().isEmpty())
+		if (program.equals(ComputerProgram.EMPTY))
 			return;
 		CompoundTag data = new CompoundTag();
-		data.put(PROGRAM, program.save());
+		data.put(PROGRAM, ComputerProgramNbt.write(program));
 		BlockItem.setBlockEntityData(stack, getType(), data);
 	}
 
@@ -210,7 +234,8 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 		if (bindingId != null) tag.putUUID(BINDING, bindingId);
 		if (hostId != null) tag.putUUID(HOST, hostId);
 		if (owner != null) tag.putUUID(OWNER, owner);
-		if (!program.rules().isEmpty()) tag.put(PROGRAM, program.save());
+		if (revision != 0) tag.putLong("ProgramRevision", revision);
+		if (!program.equals(ComputerProgram.EMPTY)) tag.put(PROGRAM, ComputerProgramNbt.write(program));
 	}
 
 	@Override
@@ -220,7 +245,15 @@ public final class ProstheticJointBlockEntity extends BlockEntity {
 		bindingId = jointId != null && tag.hasUUID(BINDING) ? tag.getUUID(BINDING) : null;
 		hostId = bindingId != null && tag.hasUUID(HOST) ? tag.getUUID(HOST) : null;
 		owner = tag.hasUUID(OWNER) ? tag.getUUID(OWNER) : null;
-		program = JointProgram.load(tag.getCompound(PROGRAM));
+		revision = tag.getLong("ProgramRevision");
+		var data = tag.getCompound(PROGRAM);
+		boundTo = ComputerCatalog.server();
+		var catalog = JointPrograms.catalog(boundTo);
+		// Old ordered event lists are converted once. Preserve isolated tiles and their positions on every save.
+		program = data.contains("Rules") ? JointPrograms.migrate(JointProgram.load(data), catalog)
+			: ComputerProgramNbt.read(data, catalog, JointPrograms.MAX_NODES);
+		if (!JointPrograms.bounded(program)) program = ComputerProgram.EMPTY;
+		executable = JointPrograms.valid(program);
 		outputExpires = 0;
 	}
 }

@@ -58,6 +58,7 @@ final class ScratchDraft {
 	private final Deque<HistoryEntry> undoStack = new ArrayDeque<>();
 	private final Deque<HistoryEntry> redoStack = new ArrayDeque<>();
 	private long lastLayer;
+	private ComputerCatalog catalog;
 	private ComputerProgram savedBaseline;
 	private long revision;
 	private long dirtyCheckRevision = -1;
@@ -70,7 +71,8 @@ final class ScratchDraft {
 	private PlacementIssues placementIssues;
 	private int problemIndex;
 
-	ScratchDraft(ComputerProgram program) {
+	ScratchDraft(ComputerProgram program, ComputerCatalog catalog) {
+		this.catalog = catalog;
 		load(program);
 		savedBaseline = program;
 	}
@@ -297,6 +299,7 @@ final class ScratchDraft {
 	}
 
 	void rebind(ComputerCatalog catalog) {
+		this.catalog = catalog;
 		var before = historyEntry(snapshot());
 		savedBaseline = savedBaseline.rebind(catalog);
 		restore(before);
@@ -340,7 +343,7 @@ final class ScratchDraft {
 	}
 
 	private void restore(HistoryEntry entry) {
-		load(entry.program.rebind(ComputerCatalog.client()));
+		load(entry.program.rebind(catalog));
 		List<Object> roots = canvasRoots();
 		for (int i = 0; i < roots.size(); i++)
 			if (entry.layers[i] != 0)
@@ -503,7 +506,7 @@ final class ScratchDraft {
 	}
 
 	boolean canPasteSelection(ComputerProgram selection) {
-		return fitsSelection(new ScratchDraft(selection));
+		return fitsSelection(new ScratchDraft(selection, catalog));
 	}
 
 	private boolean fitsSelection(ScratchDraft selection) {
@@ -518,7 +521,7 @@ final class ScratchDraft {
 	}
 
 	List<Element> pasteSelection(ComputerProgram selection, int x, int y, Map<Tile, CanvasPosition> currentDeclarationPositions) {
-		ScratchDraft incoming = new ScratchDraft(selection);
+		ScratchDraft incoming = new ScratchDraft(selection, catalog);
 		if (!fitsSelection(incoming))
 			return List.of();
 		List<CanvasStack> stacks = new ArrayList<>();
@@ -606,7 +609,7 @@ final class ScratchDraft {
 		Set<String> seen = new HashSet<>();
 		return definitions(declaration).filter(tile -> !tile.declaredName().isEmpty() && seen.add(tile.declaredName()))
 			.map(tile -> {
-				Tile reference = Tile.create(template);
+				Tile reference = Tile.create(template, catalog);
 				reference.fields.getFirst().setSelection(tile.declaredName());
 				if (template.op().isRoutineCall())
 					reference.matchArguments(tile);
@@ -743,7 +746,7 @@ final class ScratchDraft {
 	}
 
 	void changeMode(Tile tile, ComputerBlockDefinition mode) {
-		if (tile.definition == mode || !ComputerCatalog.client().choices(tile.definition).contains(mode))
+		if (tile.definition == mode || !catalog.choices(tile.definition).contains(mode))
 			return;
 		recordUndo();
 		tile.definition = mode;
@@ -1012,22 +1015,22 @@ final class ScratchDraft {
 				bodies.add(new ArrayList<>());
 		}
 
-		static Tile create(ComputerBlockDefinition definition) {
+		static Tile create(ComputerBlockDefinition definition, ComputerCatalog catalog) {
 			// Procedures still start with just a name. The second slot is the repeatable template.
-			return create(definition, definition.op() == Op.DEFINE_PROCEDURE || definition.op() == Op.CALL_PROCEDURE
+			return create(definition, catalog, definition.op() == Op.DEFINE_PROCEDURE || definition.op() == Op.CALL_PROCEDURE
 				? 1 : definition.slots().size());
 		}
 
-		private static Tile create(ComputerBlockDefinition definition, int inputCount) {
+		private static Tile create(ComputerBlockDefinition definition, ComputerCatalog catalog, int inputCount) {
 			Tile tile = new Tile(definition, inputCount);
 			Op op = definition.op();
 			for (int i = 0; i < inputCount; i++) {
 				Slot slot = definition.slot(i);
 				Op kind = slot.socket().defaultStructure();
-				var structure = kind == null ? null : ComputerCatalog.client().structure(kind);
+				var structure = kind == null ? null : catalog.structure(kind);
 				if (structure != null) {
 					int rows = op.isFrequencyBinding() ? 2 : 1;
-					tile.fields.add(new Field(slot, create(structure, structure.slots().size() * rows)));
+					tile.fields.add(new Field(slot, create(structure, catalog, structure.slots().size() * rows)));
 				} else if (i == 0 && slot.socket() == Socket.CHANNEL_LABEL && slot.initial() == null
 					&& (op.isFrequencyBinding() || op == Op.SET_STOCK_FREQUENCY)) {
 					String label = ScratchCanvas.text(op.isFrequencyBinding() ? "default_channel_name" : "default_network_name").getString();

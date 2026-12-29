@@ -342,7 +342,8 @@ public final class CaptureNetItem extends TieredItem {
 		});
 	}
 
-	private static boolean findReleasePosition(Entity entity, ServerLevel level, Vec3 origin, Player player) {
+	/** Move a detached creature to the first permitted, unobstructed position near the requested point. */
+	public static boolean findReleasePosition(Entity entity, ServerLevel level, Vec3 origin, @Nullable Player player) {
 		for (int radius = 0; radius <= 3; radius++) {
 			for (int height : RELEASE_HEIGHTS) {
 				for (int direction = 0; direction < (radius == 0 ? 1 : 8); direction++) {

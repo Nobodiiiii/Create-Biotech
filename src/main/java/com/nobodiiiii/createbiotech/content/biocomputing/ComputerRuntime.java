@@ -1550,7 +1550,7 @@ public final class ComputerRuntime {
 		return first.asText().compareToIgnoreCase(second.asText());
 	}
 
-	private static Scalar numeric(double number) {
+	static Scalar numeric(double number) {
 		if (Double.isNaN(number))
 			throw new InvalidInput(Problem.MATH_DOMAIN);
 		if (Double.isInfinite(number))
@@ -1561,11 +1561,11 @@ public final class ComputerRuntime {
 		return new Scalar(value.endsWith(".0") ? value.substring(0, value.length() - 2) : value, DataType.NUMBER);
 	}
 
-	private static Scalar numeric(long number) {
+	static Scalar numeric(long number) {
 		return new Scalar(Long.toString(number), DataType.NUMBER);
 	}
 
-	private static Scalar bool(boolean value) {
+	static Scalar bool(boolean value) {
 		return new Scalar(Boolean.toString(value), DataType.BOOLEAN);
 	}
 
@@ -1689,7 +1689,7 @@ public final class ComputerRuntime {
 		}
 	}
 
-	private static final class InvalidInput extends RuntimeException {
+	static final class InvalidInput extends RuntimeException {
 		private final Problem problem;
 
 		private InvalidInput(Problem problem) {

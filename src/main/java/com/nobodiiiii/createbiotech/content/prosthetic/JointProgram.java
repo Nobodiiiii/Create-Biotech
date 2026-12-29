@@ -11,20 +11,15 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.network.FriendlyByteBuf;
 
-/**
- * An ordered set of event stacks, re-evaluated from native defaults each game tick.
- * Matching rotations accumulate; scalar assignments use the last matching block.
- * A program cannot loop, mutate its inputs or perform world operations.
- */
+/** Joint events, actuator limits and the legacy rule list used for migration and presets. */
 public record JointProgram(List<Rule> rules) {
 	public static final int MAX_RULES = 16;
 	public static final int MAX_COMMANDS = 48;
 	public static final int MIN_PERIOD = 4;
 	public static final int MAX_PERIOD = 400;
 	public static final JointProgram EMPTY = new JointProgram(List.of());
-	private static final Output NATIVE = new Output(1, 0, 0, 0, 1, 0);
+	public static final Output NATIVE = new Output(1, 0, 0, 0, 1, 0);
 
 	public JointProgram {
 		rules = List.copyOf(rules);
@@ -36,7 +31,13 @@ public record JointProgram(List<Rule> rules) {
 
 	/** Phase refers only to the arm that owns this joint. A fixed mount has no limb type. */
 	public record Input(@Nullable SurgicalLimbType type, boolean driving, boolean moving, boolean grounded,
-		boolean hasTarget, boolean hurt, Phase phase, int redstone, long tick) {}
+		boolean hasTarget, boolean hurt, Phase phase, int redstone, long tick,
+		double nativePitch, double nativeYaw, double nativeRoll) {
+		public Input(@Nullable SurgicalLimbType type, boolean driving, boolean moving, boolean grounded,
+			boolean hasTarget, boolean hurt, Phase phase, int redstone, long tick) {
+			this(type, driving, moving, grounded, hasTarget, hurt, phase, redstone, tick, 0, 0, 0);
+		}
+	}
 
 	/** Angles in degrees. Blend and power are multipliers, not percentages. */
 	public record Output(double blend, double pitch, double yaw, double roll, double power, int signal) {}
@@ -103,62 +104,41 @@ public record JointProgram(List<Rule> rules) {
 		}
 	}
 
-	public int commandCount() {
-		return rules.stream().mapToInt(rule -> rule.commands.size()).sum();
-	}
+	/** Per-tick accumulator. Angles add in script order, while blend, force and output use the last assignment. */
+	public static final class Drive {
+		private final Input input;
+		private double blend = 1, pitch, yaw, roll, power = 1;
+		private int signal;
 
-	public Output evaluate(Input input) {
-		if (rules.isEmpty()) return NATIVE;
-		double blend = 1, pitch = 0, yaw = 0, roll = 0, power = 1;
-		int signal = 0;
-		double strength = Math.clamp(input.redstone, 0, 15) / 15d;
-		for (Rule rule : rules) {
-			if (!rule.event.matches(input)) continue;
-			for (Command command : rule.commands) {
-				int v = command.value;
-				switch (command.op) {
-					case BLEND -> blend = v / 100d;
-					case POWER -> power = v / 100d;
-					case SIGNAL -> signal = v;
-					case PITCH -> pitch += v;
-					case YAW -> yaw += v;
-					case ROLL -> roll += v;
-					case WAVE_PITCH -> pitch += wave(command, input.tick);
-					case WAVE_YAW -> yaw += wave(command, input.tick);
-					case WAVE_ROLL -> roll += wave(command, input.tick);
-					case INPUT_PITCH -> pitch += v * strength;
-					case INPUT_YAW -> yaw += v * strength;
-					case INPUT_ROLL -> roll += v * strength;
-				}
+		public Drive(Input input) {
+			this.input = input;
+		}
+
+		public void apply(Op op, double value, double period) {
+			if (!Double.isFinite(value) || !Double.isFinite(period)) return;
+			double v = Math.clamp(value, op.min, op.max);
+			if (op.wave()) {
+				int ticks = Math.clamp(Math.round(period), MIN_PERIOD, MAX_PERIOD);
+				v *= Math.sin(Math.TAU * (input.tick % ticks) / ticks);
+			}
+			double strength = Math.clamp(input.redstone, 0, 15) / 15d;
+			switch (op) {
+				case BLEND -> blend = v / 100d;
+				case POWER -> power = v / 100d;
+				case SIGNAL -> signal = (int) Math.round(v);
+				case PITCH, WAVE_PITCH -> pitch += v;
+				case YAW, WAVE_YAW -> yaw += v;
+				case ROLL, WAVE_ROLL -> roll += v;
+				case INPUT_PITCH -> pitch += v * strength;
+				case INPUT_YAW -> yaw += v * strength;
+				case INPUT_ROLL -> roll += v * strength;
 			}
 		}
-		return new Output(blend, Math.clamp(pitch, -180, 180), Math.clamp(yaw, -180, 180),
-			Math.clamp(roll, -180, 180), power, signal);
-	}
 
-	private static double wave(Command command, long tick) {
-		return command.value * Math.sin(Math.TAU * (tick % command.period) / command.period);
-	}
-
-	public CompoundTag save() {
-		CompoundTag tag = new CompoundTag();
-		ListTag stacks = new ListTag();
-		for (Rule rule : rules) {
-			CompoundTag stack = new CompoundTag();
-			stack.putString("Event", rule.event.name());
-			ListTag blocks = new ListTag();
-			for (Command command : rule.commands) {
-				CompoundTag block = new CompoundTag();
-				block.putString("Op", command.op.name());
-				block.putInt("Value", command.value);
-				if (command.op.wave()) block.putInt("Period", command.period);
-				blocks.add(block);
-			}
-			stack.put("Commands", blocks);
-			stacks.add(stack);
+		public Output output() {
+			return new Output(blend, Math.clamp(pitch, -180, 180), Math.clamp(yaw, -180, 180),
+				Math.clamp(roll, -180, 180), power, signal);
 		}
-		tag.put("Rules", stacks);
-		return tag;
 	}
 
 	public static JointProgram load(CompoundTag tag) {
@@ -184,39 +164,5 @@ public record JointProgram(List<Rule> rules) {
 		} catch (IllegalArgumentException malformed) {
 			return EMPTY;
 		}
-	}
-
-	// The wire format is bounded independently of persisted NBT, including for hostile packets.
-	void write(FriendlyByteBuf buffer) {
-		buffer.writeByte(rules.size());
-		for (Rule rule : rules) {
-			buffer.writeEnum(rule.event);
-			buffer.writeByte(rule.commands.size());
-			for (Command command : rule.commands) {
-				buffer.writeEnum(command.op);
-				buffer.writeShort(command.value);
-				if (command.op.wave()) buffer.writeShort(command.period);
-			}
-		}
-	}
-
-	static JointProgram read(FriendlyByteBuf buffer) {
-		int count = buffer.readUnsignedByte();
-		if (count > MAX_RULES) throw new IllegalArgumentException("Too many joint events");
-		List<Rule> rules = new ArrayList<>(count);
-		int remaining = MAX_COMMANDS;
-		for (int i = 0; i < count; i++) {
-			Event event = buffer.readEnum(Event.class);
-			int size = buffer.readUnsignedByte();
-			if (size > remaining) throw new IllegalArgumentException("Too many joint commands");
-			remaining -= size;
-			List<Command> commands = new ArrayList<>(size);
-			for (int j = 0; j < size; j++) {
-				Op op = buffer.readEnum(Op.class);
-				commands.add(new Command(op, buffer.readShort(), op.wave() ? buffer.readUnsignedShort() : 0));
-			}
-			rules.add(new Rule(event, commands));
-		}
-		return new JointProgram(rules);
 	}
 }

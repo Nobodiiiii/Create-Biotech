@@ -88,12 +88,22 @@ public final class GreenprintData {
 		return new Specimen(source, type, assembly, List.copyOf(donors));
 	}
 
-	/** Rebuild uploaded bodies from biological fields or a validated assembly. Never load arbitrary mob NBT. */
 	static CompoundTag fromUpload(Upload upload, ServerLevel level) throws IOException {
-		Specimen specimen = upload.specimen();
+		CompoundTag validated = capture(createBody(upload.specimen(), level));
+		upload.size().writeTo(validated);
+		return validated;
+	}
+
+	/** Creative placement keeps the recorded form and does not need chamber measurements. */
+	static Mob createForRelease(CompoundTag file, ServerLevel level) throws IOException {
+		return createBody(readSpecimen(file.getCompound(ENTITY_DATA)), level);
+	}
+
+	/** Rebuild a fresh body from biological fields or a validated assembly. Never load arbitrary mob NBT. */
+	private static Mob createBody(Specimen specimen, ServerLevel level) throws IOException {
 		CompoundTag source = specimen.source();
 		EntityType<?> type = specimen.type();
-		LivingEntity body;
+		Mob body;
 		if (specimen.assembly() != null) {
 			SlimeBionicEntity bionic = CBEntityTypes.SLIME_BIONIC.get().create(level);
 			if (bionic == null)
@@ -108,14 +118,12 @@ public final class GreenprintData {
 			mimic.setImitatedPlayer(profile);
 			body = mimic;
 		} else {
-			body = MimicProfile.fromGreenprint(type, source).createBiologicalEntity(level);
-			if (!(body instanceof Mob))
+			if (!(MimicProfile.fromGreenprint(type, source).createBiologicalEntity(level) instanceof Mob mob))
 				throw new IOException("Not a mob");
+			body = mob;
 		}
 		SlimeMimicHandler.setSlimeMimic(body, source.getBoolean(SlimeMimicHandler.SLIME_MIMIC_TAG));
-		CompoundTag validated = capture(body);
-		upload.size().writeTo(validated);
-		return validated;
+		return body;
 	}
 
 	@Nullable

@@ -72,6 +72,8 @@ public final class SlimeBionicAnimator {
 		final Vec3 bodyPivot;
 		final float restSwimPitch;
 		final Set<Member> legMembers;
+		private Set<SurgicalAssembly.CombinationMember> mountedHips = Set.of();
+		private List<ResolvedLimb> mountedLimbs = List.of();
 
 		Rig(SurgicalAssembly assembly, List<SourceState> sources, List<ResolvedLimb> limbs) {
 			this.assembly = assembly;
@@ -86,6 +88,16 @@ public final class SlimeBionicAnimator {
 			this.bodyPivot = BionicRigBuilder.bodyPivot(limbs, sources);
 			this.restSwimPitch = BionicPoseSolver.restSwimPitch(limbs, sources, bodyPivot);
 			this.legMembers = BionicPoseSolver.legMembers(limbs);
+		}
+
+		/** Only replace gait channels. Limb indices, joint hierarchy and baked mobility never change. */
+		List<ResolvedLimb> walkingLimbs(Set<SurgicalAssembly.CombinationMember> hips) {
+			if (hips.isEmpty()) return limbs;
+			if (!hips.equals(mountedHips)) {
+				mountedLimbs = BionicRigBuilder.mountedGaits(limbs, sources, hips);
+				mountedHips = hips;
+			}
+			return mountedLimbs;
 		}
 
 		SlimeBionicAnimations.Pose sample(SlimeBionicAnimations.Context context) {
@@ -179,7 +191,11 @@ public final class SlimeBionicAnimator {
 		Member parent, CubeBox child, CubeBox parentBox) {}
 	record TipGeometry(Vec3 center, float radius) {}
 	record ArmChannel(boolean left, int slot, float phase) {}
-	record GaitChannel(LegStyle style, boolean left, float phase) {}
+	record GaitChannel(LegStyle style, boolean left, float phase, boolean mechanical) {
+		GaitChannel(LegStyle style, boolean left, float phase) {
+			this(style, left, phase, false);
+		}
+	}
 	record LegMeasurement(double soleHeight, double effectiveLength) {}
 	record AttackAnimationTarget(float yaw, float pitch, float referencePitch) {
 		/** Unused presentation values for a body that is not running an authored attack. */

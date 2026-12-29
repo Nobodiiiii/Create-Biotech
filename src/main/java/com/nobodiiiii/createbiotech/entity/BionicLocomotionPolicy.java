@@ -1,10 +1,16 @@
 package com.nobodiiiii.createbiotech.entity;
 
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+
 import com.nobodiiiii.createbiotech.api.bionic.BionicStat;
 import com.nobodiiiii.createbiotech.content.surgery.stats.BionicStats;
 import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalGait;
+import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
+import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly.CombinationMember;
 import com.nobodiiiii.createbiotech.entity.ai.SlimeBionicMoveControl;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTrait;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTraitSet;
@@ -87,8 +93,50 @@ final class BionicLocomotionPolicy {
 			operationOwner.refreshLocomotion(operationOwner.getBionicTraits());
 	}
 
-	/** Only rest-pose hips touching the ground can drive locomotion or leg animation. */
+	/** Computed only when the assembly or the live set of attached machines changes. */
+	record MountedLegs(@Nullable SurgicalAssembly assembly, Set<UUID> donors, Set<CombinationMember> hips,
+		int organicFeet) {
+		static final MountedLegs NONE = new MountedLegs(null, Set.of(), Set.of(), 0);
+
+		static MountedLegs resolve(SurgicalAssembly body, Set<UUID> donors) {
+			Set<CombinationMember> hips = new HashSet<>();
+			for (int i = 0; i < body.sources().size(); i++) {
+				var source = body.sources().get(i);
+				if (!source.profile().isProsthetic() || !donors.contains(source.donorId())) continue;
+				// A knee and its hip share one leg, even if each carries a separate machine.
+				var root = body.primaryLimbOf(i, 0);
+				if (root != null && root.type() == SurgicalLimbType.HIP)
+					hips.add(new CombinationMember(root.childSource(), root.childCube()));
+			}
+			int grounded = body.bodyBounds() == null ? 0 : body.bodyBounds().groundedLegCount();
+			if (hips.isEmpty() || grounded == 0 || body.attackGeometry() == null)
+				return new MountedLegs(body, donors, Set.copyOf(hips), grounded);
+			// carrierCubes are already in the upright body frame. Use the original rest-pose
+			// tolerance to avoid counting a replaced sole as a second, biological foot.
+			var cubes = body.attackGeometry().carrierCubes();
+			double floor = Double.POSITIVE_INFINITY;
+			for (var corners : cubes.values())
+				for (var point : corners)
+					floor = Math.min(floor, point.y);
+			Set<CombinationMember> replaced = new HashSet<>();
+			for (var entry : cubes.entrySet()) {
+				for (var point : entry.getValue()) {
+					if (point.y - floor >= SurgicalGait.GROUND_CONTACT_TOLERANCE) continue;
+					var root = body.primaryLimbOf(entry.getKey().source(), entry.getKey().cube());
+					if (root != null) {
+						var key = new CombinationMember(root.childSource(), root.childCube());
+						if (hips.contains(key)) replaced.add(key);
+					}
+					break;
+				}
+			}
+			return new MountedLegs(body, donors, Set.copyOf(hips), Math.max(0, grounded - replaced.size()));
+		}
+	}
+
 	static int getLocomotionLegCount(SlimeBionicEntity operationOwner) {
+		var legs = operationOwner.mountedLegs();
+		if (!legs.hips().isEmpty()) return legs.organicFeet() + legs.hips().size();
 		SurgicalAssembly assembly = operationOwner.getAssembly();
 		SurgicalAssembly.BodyBounds bounds = assembly == null ? null : assembly.bodyBounds();
 		return bounds == null ? 0 : bounds.groundedLegCount();
@@ -96,6 +144,7 @@ final class BionicLocomotionPolicy {
 
 	/** Whether the currently installed movement controller makes this body travel by hopping. */
 	static boolean usesHopLocomotion(SlimeBionicEntity operationOwner) {
-		return operationOwner.getMoveControl() instanceof SlimeBionicMoveControl && BionicLocomotionPolicy.getLocomotionLegCount(operationOwner) < 2;
+		return operationOwner.getMoveControl() instanceof SlimeBionicMoveControl
+			&& operationOwner.prostheticHips().isEmpty() && getLocomotionLegCount(operationOwner) < 2;
 	}
 }

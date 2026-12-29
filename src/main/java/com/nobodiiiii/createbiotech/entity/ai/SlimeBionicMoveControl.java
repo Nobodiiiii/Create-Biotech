@@ -30,7 +30,9 @@ public final class SlimeBionicMoveControl extends MoveControl {
 			bionic.applyCombatFacing();
 			return;
 		}
-		if (bionic.getLocomotionLegCount() >= 2) {
+		if (!bionic.usesHopLocomotion()) {
+			// A raised torso can stay airborne while its mechanical soles carry the load.
+			if (operation == Operation.JUMPING && bionic.hasProstheticSupport()) operation = Operation.WAIT;
 			super.tick();
 		} else {
 			tickHopping();

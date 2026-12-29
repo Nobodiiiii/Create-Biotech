@@ -23,15 +23,20 @@ public final class ProstheticPhysics {
 	}
 
 	/** Target of the connector's contact face and orientation of the plot in world coordinates. */
-	public static void drive(SlimeBionicEntity host, ProstheticJointBlockEntity joint, Vec3 worldAnchor,
+	public static boolean drive(SlimeBionicEntity host, ProstheticJointBlockEntity joint, Vec3 worldAnchor,
 		SurgicalCubeRotation worldRotation, double power) {
-		if (!enabled || !(joint.getLevel() instanceof ServerLevel level)) return;
+		if (!enabled || !(joint.getLevel() instanceof ServerLevel level)) return false;
 		if (host.level() != level || !host.isAlive() || joint.isRemoved() || !Double.isFinite(power)
 			|| !Double.isFinite(worldAnchor.lengthSqr())) {
 			stop(joint);
-			return;
+			return false;
 		}
-		SableProstheticPhysics.drive(level, host, joint, worldAnchor, worldRotation, Math.clamp(power, 0.0, 2.0));
+		return SableProstheticPhysics.drive(level, host, joint, worldAnchor, worldRotation, Math.clamp(power, 0.0, 2.0));
+	}
+
+	public static void collectReaction(SlimeBionicEntity host, ProstheticJointBlockEntity joint, ProstheticReaction result) {
+		if (enabled && joint.getLevel() instanceof ServerLevel level)
+			SableProstheticPhysics.collectReaction(level, host, joint, result);
 	}
 
 	public static void stop(ProstheticJointBlockEntity joint) {

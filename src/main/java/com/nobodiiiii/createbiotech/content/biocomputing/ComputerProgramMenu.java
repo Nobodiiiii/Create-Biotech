@@ -51,12 +51,24 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 		addInventorySamples(inventory);
 	}
 
-	private ComputerProgramMenu(int id, Inventory inventory, ServerPlayer viewer, ComputerBlockEntity computer, ProgramState programState) {
+	private ComputerProgramMenu(int id, Inventory inventory, @Nullable ServerPlayer viewer, @Nullable ComputerBlockEntity computer, ProgramState programState) {
 		super(CBMenuTypes.COMPUTER_PROGRAM.get(), id);
 		this.viewer = viewer;
 		this.computer = computer;
 		this.programState = programState;
-		addInventorySamples(inventory);
+		if (computer != null) addInventorySamples(inventory);
+	}
+
+	/** A local editor model. It is never registered as a server container or given inventory access. */
+	public static ComputerProgramMenu preview(Inventory inventory, ProgramState state) {
+		var menu = new ComputerProgramMenu(-1, inventory, null, null, state);
+		menu.inventoryVisible = false;
+		return menu;
+	}
+
+	public void receivePreview(ProgramUpdate update) {
+		if (containerId == -1 && computer == null)
+			receive(update);
 	}
 
 	static void open(ServerPlayer player, ComputerBlockEntity computer) {
@@ -133,7 +145,7 @@ public final class ComputerProgramMenu extends AbstractContainerMenu {
 	}
 
 	void apply(ServerPlayer player, Action action, long expectedRevision, long catalogRevision, Optional<ComputerProgram> program) {
-		if (player != viewer || !stillValid(player))
+		if (computer == null || player != viewer || !stillValid(player))
 			return;
 		if (action.changesMerge()) {
 			boolean accepted = computer.setMergeEnabled(player, action == Action.ENABLE_MERGE);
