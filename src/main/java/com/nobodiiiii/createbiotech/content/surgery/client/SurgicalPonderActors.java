@@ -29,7 +29,8 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalTablePlane;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalPonderGreenprint.SourcePose;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicCombat;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
-import com.nobodiiiii.createbiotech.entity.client.SlimeBionicAnimator;
+import com.nobodiiiii.createbiotech.entity.animation.BionicAnimatorClient;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator;
 import com.nobodiiiii.createbiotech.entity.trait.BionicAnatomySnapshot;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTrait;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
@@ -525,7 +526,7 @@ public final class SurgicalPonderActors extends PonderElementBase implements Pon
         var arm = arms.isEmpty() ? null : arms.getFirst();
         int interval = SurgicalCombatCalibration.attackInterval(SurgicalCombatCalibration.stats(arm, entity.level()),
             attack == null ? 1 : attack.arms().size(), entity.level());
-        return new Body(sources, upright, entity, SlimeBionicAnimator.rig(assembly, rest), origin, arm, attackOnLeft, interval);
+        return new Body(sources, upright, entity, BionicAnimatorClient.rig(assembly, rest), origin, arm, attackOnLeft, interval);
     }
 
     static Vec3 bodyOrigin(SurgicalAssembly assembly, List<SlimeBionicAnimator.SourceState> rest) {
@@ -567,7 +568,7 @@ public final class SurgicalPonderActors extends PonderElementBase implements Pon
         var hitbox = Objects.requireNonNull(SurgicalHitboxGeometry.measure(assembly, hitboxes, visible, bounds));
         Vec3 origin = bodyOrigin(envelope, bounds);
         assembly = assembly.withBodyGeometry(bounds, hitbox, measurement.volume());
-        var attack = SlimeBionicAnimator.bakeAttackGeometry(assembly, states, origin,
+        var attack = BionicAnimatorClient.bakeAttackGeometry(assembly, states, origin,
             models.stream().map(Model::donorGeometry).toList());
         return attack == null ? assembly : assembly.withAttackGeometry(attack);
     }

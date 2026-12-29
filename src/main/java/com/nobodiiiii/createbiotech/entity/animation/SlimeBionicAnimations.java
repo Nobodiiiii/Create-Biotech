@@ -1,19 +1,15 @@
-package com.nobodiiiii.createbiotech.entity.client.animation;
+package com.nobodiiiii.createbiotech.entity.animation;
 
 import java.util.EnumMap;
 import java.util.Map;
 
 import org.jetbrains.annotations.Nullable;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.model.HumanoidModel;
-import net.minecraft.client.model.geom.ModelLayers;
-import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
- * Samples the complete client-side pose for a bionic slime.
+ * Samples the joint pose for a bionic slime.
  *
  * <p>This module deliberately knows nothing about surgical cubes, connections, pivots or rendering.
  * Its sole contract is an animation context in and one local rotation per anatomical bone out. The
@@ -36,38 +32,23 @@ public final class SlimeBionicAnimations {
 	private static final float SPIDER_LEG_LIFT = 0.4f;
 	/** Counter-rotating the lower leg twice keeps a two-segment M leg from folding upward. */
 	private static final float SPIDER_KNEE_COUNTER_ROTATION = 2.0f;
-	@Nullable
-	private static HumanoidModel<LivingEntity> humanoidModel;
-
 	private SlimeBionicAnimations() {}
 
-	public static void clearCache() {
-		humanoidModel = null;
+	/** Server counterpart of the empty-handed HumanoidModel walk, with no client model dependency. */
+	static Pose sample(Context context) {
+		float phase = context.limbSwing() * WALK_PHASE_SCALE;
+		float swing = Mth.cos(phase) * context.limbSwingAmount();
+		float roll = Mth.cos(context.ageInTicks() * 0.09f) * 0.05f + 0.05f;
+		float bob = Mth.sin(context.ageInTicks() * 0.067f) * 0.05f;
+		float riding = context.riding() ? -Mth.PI / 5 : 0;
+		var rotations = new EnumMap<Bone, Rotation>(Bone.class);
+		rotations.put(Bone.HEAD, Rotation.degrees(context.headPitch(), context.netHeadYaw(), 0));
+		rotations.put(Bone.RIGHT_SHOULDER, new Rotation(riding - swing + bob, 0, roll));
+		rotations.put(Bone.LEFT_SHOULDER, new Rotation(riding + swing - bob, 0, -roll));
+		return animate(context, rotations);
 	}
 
-	public static Pose sample(Context context) {
-		HumanoidModel<LivingEntity> model = humanoidModel();
-
-		boolean articulatedAttack = context.attackAnimationTick() > 0
-			&& context.attackArm() != Arm.NONE;
-		model.attackTime = articulatedAttack ? 0.0f : context.attackTime();
-		model.riding = context.riding();
-		model.young = false;
-		model.crouching = false;
-		// The assembled body uses its own paddling/hovering channels below, not the
-		// humanoid crawl cycle (whose phase is tied to walking distance).
-		model.swimAmount = 0.0f;
-		model.leftArmPose = HumanoidModel.ArmPose.EMPTY;
-		model.rightArmPose = HumanoidModel.ArmPose.EMPTY;
-		// Stop at the shared humanoid pass: AbstractZombieModel's raised-arm layer would erase the
-		// walking shoulder swing and force a non-neutral rest pose onto every installed arm.
-		model.setupAnim(context.entity(), context.limbSwing(), context.limbSwingAmount(),
-			context.ageInTicks(), context.netHeadYaw(), context.headPitch());
-
-		EnumMap<Bone, Rotation> rotations = new EnumMap<>(Bone.class);
-		rotations.put(Bone.HEAD, Rotation.of(model.head));
-		rotations.put(Bone.RIGHT_SHOULDER, Rotation.of(model.rightArm));
-		rotations.put(Bone.LEFT_SHOULDER, Rotation.of(model.leftArm));
+	static Pose animate(Context context, EnumMap<Bone, Rotation> rotations) {
 		addElbowPose(rotations, context);
 		addArticulatedAttackPose(rotations, context);
 		return new Pose(rotations);
@@ -313,13 +294,6 @@ public final class SlimeBionicAnimations {
 			: SlimeBionicAttackAnimations.articulatedEmptyHandSwing(progress);
 	}
 
-	private static HumanoidModel<LivingEntity> humanoidModel() {
-		if (humanoidModel == null)
-			humanoidModel = new HumanoidModel<>(
-				Minecraft.getInstance().getEntityModels().bakeLayer(ModelLayers.ZOMBIE));
-		return humanoidModel;
-	}
-
 	public enum Bone {
 		BODY,
 		HEAD,
@@ -374,10 +348,6 @@ public final class SlimeBionicAnimations {
 	/** Euler rotation in the same Z-Y-X order used by vanilla model parts. */
 	public record Rotation(float x, float y, float z) {
 		public static final Rotation IDENTITY = new Rotation(0.0f, 0.0f, 0.0f);
-
-		private static Rotation of(ModelPart part) {
-			return new Rotation(part.xRot, part.yRot, part.zRot);
-		}
 
 		private static Rotation x(float radians) {
 			return new Rotation(radians, 0.0f, 0.0f);

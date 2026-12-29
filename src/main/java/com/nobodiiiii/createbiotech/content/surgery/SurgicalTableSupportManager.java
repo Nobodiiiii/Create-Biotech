@@ -125,6 +125,7 @@ public final class SurgicalTableSupportManager {
 			if (!table.hasSubjects())
 				continue;
 			Map<SurgicalTableBlockEntity, Map<UUID, BitSet>> destinations = new LinkedHashMap<>();
+			int beforeRelease = table.getSubjects().size();
 			List<ReleasedCube> unsupported = table.releaseUnsupportedComponents(group -> {
 				SurgicalTableBlockEntity target = findController(level, remainingPlanes, table, group);
 				// Unloaded supports may return later. Never detach a group into a missing controller.
@@ -138,11 +139,12 @@ public final class SurgicalTableSupportManager {
 			});
 			destinations.forEach((target, members) -> transfers.add(new Transfer(table, target,
 				new SurgicalTableBlockEntity.ComponentGroup(members))));
-			if (!unsupported.isEmpty()) {
+			if (!unsupported.isEmpty())
 				releases.computeIfAbsent(new ChunkPos(table.getBlockPos()), ignored -> new ArrayList<>())
 					.addAll(unsupported);
+			// Removing an unsupported mechanical socket changes the table without spawning any tissue.
+			if (!unsupported.isEmpty() || table.getSubjects().size() != beforeRelease)
 				changed.add(table);
-			}
 		}
 
 		// Request exact client render geometry before the following block-entity sync removes the cubes.

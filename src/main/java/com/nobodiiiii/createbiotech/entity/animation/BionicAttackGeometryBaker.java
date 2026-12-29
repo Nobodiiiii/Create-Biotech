@@ -1,4 +1,4 @@
-package com.nobodiiiii.createbiotech.entity.client;
+package com.nobodiiiii.createbiotech.entity.animation;
 
 import java.util.ArrayList;
 import java.util.HashMap;

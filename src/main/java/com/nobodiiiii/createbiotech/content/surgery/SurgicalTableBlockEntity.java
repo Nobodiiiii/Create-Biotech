@@ -17,6 +17,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxItem;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticLinks;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
@@ -1101,6 +1102,11 @@ public class SurgicalTableBlockEntity extends SmartBlockEntity {
 
 	private List<SurgicalTableSupportManager.ReleasedCube> releasedCubes(SurgicalSubject subject,
 		BitSet cubes) {
+		if (subject.profile().isProsthetic()) {
+			if (cubes.get(0) && level instanceof ServerLevel server)
+				ProstheticLinks.discard(server, subject.donorId());
+			return List.of();
+		}
 		List<SurgicalTableLayout.Footprint> footprints = subject.occupiedFootprints().stream()
 			.filter(footprint -> subject.containsFootprint(cubes, footprint)).toList();
 		double envelopeMinX = footprints.stream().mapToDouble(SurgicalTableLayout.Footprint::minX).min()

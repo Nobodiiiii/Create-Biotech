@@ -19,6 +19,22 @@ The finished creature's attributes, movements, and traits depend on its body par
 6. Pack the whole body with an empty Cardboard Box, hold `Alt` to inspect its stats, and sneak-right-click to release the result.
 7. A finished "Slime?" can also go back on the Surgical Table for further work.
 
+## Prosthetic Joint
+
+Combine one surgical joint, two electron tubes, one bionic mechanism and a brass sheet. Place the brass foot on the machine with its green pad facing the creature. You can program the block before assembly. Physical mounting requires Sable.
+
+1. Start with a short hammer on its own Sable body. Put the joint at the handle end and prepare a creature on a stationary surgical table.
+2. With both hands empty, sneak and right-click the joint. Within 60 seconds, stand within 12 blocks of the joint and right-click a free spot on the table. Selecting the same joint again cancels.
+3. Glue the six-pixel socket to the torso. Add a shoulder joint with the socket on the moving side, or glue the socket to an existing arm. It can also follow a neck, elbow, hip, knee or fixed section. Each physical body accepts one connection.
+4. Box the connected creature and release it near the hammer with space for the machine to approach. The machine keeps its mass, gravity and collision. A mechanical arm hits during the native contact window when the moving structure intersects its target, at most once per swing, within eight blocks of the pad. Organic arm stats determine damage and cadence.
+5. Right-click the joint block to program it. Click or drag an event onto the canvas and add actions. Edit numbers by typing or scrolling, hold Shift for steps of ten, drag to reorder and right-click to delete. Ctrl+D duplicates, Ctrl+Z and Ctrl+Y undo and redo. Use the preview arrows and signal bar to simulate events without moving the machine. Click the check mark or press Ctrl+S to save.
+
+An empty program follows the native joint. Up to 16 matching event stacks and 48 commands run from top to bottom each tick. Angles add up to ±180° per axis. The last blend, power and redstone values win. Zero native blend keeps the pivot attached while you control orientation. Zero drive power releases force without unlinking. Wave periods range from 4 to 400 ticks. The four side faces read the strongest redstone input and the foot powers its supporting block.
+
+Try the hammer preset to tilt −30° on windup, raise power to 170% and emit signal 15 at contact, then recover at 75% power. For a servo, set native blend to zero and map side input to 90° pitch. Arm events only run for the selected arm, including on creatures with multiple arms per side.
+
+Use a wrench to unlink, then sneak-wrench to pick up the programmed joint. The placer and operators can edit it. Boxing retains the pairing while the machine and inventory stay in the world. Cultivation and greenprints copy only the socket. Shoveling the socket, breaking the joint or losing the host to death releases the machine. Keep both ends loaded in the same dimension and within 16 blocks. Avoid building around the host or having it stand on its own machine.
+
 ## Greenprints
 
 - Craft an **Empty Greenprint** with paper and green dye. Add a feather to make a **Greenprint and Quill**. Combine a Schematic Table with green dye to make a **Greenprint Table**.

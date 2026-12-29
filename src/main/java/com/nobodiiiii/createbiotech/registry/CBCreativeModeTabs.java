@@ -153,6 +153,7 @@ public class CBCreativeModeTabs {
 			visible(CBItems.SURGICAL_KIT.get()),
 			visible(CBItems.CREATIVE_SURGICAL_KIT.get()),
 			visible(CBItems.SURGICAL_JOINT.get()),
+			visible(CBItems.PROSTHETIC_JOINT.get()),
 			visible(CBItems.CAPTURED_SMALL_SLIME.get()),
 			visible(CBFluids.LIQUID_LIVING_SLIME_BUCKET.get()),
 			visible(CBFluids.LIQUID_LIVING_SLIME_BOTTLE.get())));

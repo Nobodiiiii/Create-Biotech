@@ -1,4 +1,4 @@
-package com.nobodiiiii.createbiotech.entity.client;
+package com.nobodiiiii.createbiotech.entity.animation;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -7,22 +7,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
-import com.nobodiiiii.createbiotech.content.surgery.SurgicalConnectionGraph;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
-import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalClientTopology;
-import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalModelRenderContext;
-import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalSourceModelRenderer;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicCombat;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.Arm;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.AttackStyle;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.Bone;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.Context;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.LegStyle;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.Pose;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.Rotation;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Arm;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.AttackStyle;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Bone;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Context;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.LegStyle;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Pose;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Rotation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
@@ -31,34 +26,23 @@ final class BionicPoseSolver {
 	private BionicPoseSolver() {}
 
 
-	/**
-	 * Resolves one animation frame into per-source cube transforms.
-	 *
-	 * <p>{@code rig.sources} is indexed like {@link SurgicalAssembly#sources()}; each returned frame
-	 * only contains the cubes an installed joint actually moves.</p>
-	 */
-	static List<SlimeBionicAnimator.Frame> resolve(SlimeBionicEntity entity, SlimeBionicAnimator.Rig rig, float partialTick) {
-		SurgicalAssembly assembly = rig.assembly;
-		List<SlimeBionicAnimator.SourceState> sources = rig.sources;
-		List<SlimeBionicAnimator.ResolvedLimb> limbs = rig.limbs;
-		int sourceCount = sources.size();
-		List<SlimeBionicAnimator.Frame> frames = new ArrayList<>(sourceCount);
-		for (int source = 0; source < sourceCount; source++)
-			frames.add(SlimeBionicAnimator.Frame.EMPTY);
-		boolean weaponAttack = entity.isAttackAnimationWeapon();
-		Arm preferredAttackArm = entity.isAttackAnimationLeft() ? Arm.LEFT : Arm.RIGHT;
-		Arm attackArm = BionicRigBuilder.attackArm(limbs, preferredAttackArm);
-		// The presentation target is read only while an authored attack is running; idle bodies skip
-		// the sector query behind it.
-		SlimeBionicAnimator.AttackAnimationTarget attackTarget = entity.getAttackAnimationTick() > 0
-			? attackAnimationTarget(entity, assembly) : SlimeBionicAnimator.AttackAnimationTarget.NONE;
-		Context context = animationContext(entity, partialTick, rig,
-			attackArm, attackArmHasElbow(limbs, attackArm, entity.getAttackAnimationArmSlot()),
-			weaponAttack ? AttackStyle.WEAPON : AttackStyle.EMPTY_HAND, attackTarget);
-		Pose pose = SlimeBionicAnimations.sample(context);
+	/** Joint-space transforms shared by rendered cubes and physical sockets. Physics never builds render maps. */
+	record JointPose(SlimeBionicAnimator.Transform body, SlimeBionicAnimator.Transform swim,
+		SlimeBionicAnimator.Transform[] limbs, java.util.BitSet driven) {}
 
-		Map<Integer, Map<Integer, Vec3>> offsets = new HashMap<>();
-		Map<Integer, Map<Integer, SurgicalCubeRotation>> rotations = new HashMap<>();
+	static JointPose solve(SlimeBionicEntity entity, SlimeBionicAnimator.Rig rig, float partialTick) {
+		var assembly = rig.assembly;
+		var sources = rig.sources;
+		var limbs = rig.limbs;
+		AttackState attack = AttackState.of(entity);
+		Arm attackArm = BionicRigBuilder.attackArm(limbs, attack.left ? Arm.LEFT : Arm.RIGHT);
+		SlimeBionicAnimator.AttackAnimationTarget attackTarget = attack.tick > 0
+			? attackAnimationTarget(entity, assembly, attack) : SlimeBionicAnimator.AttackAnimationTarget.NONE;
+		Context context = animationContext(entity, partialTick, rig, attack,
+			attackArm, attackArmHasElbow(limbs, attackArm, attack.slot),
+			attack.weapon ? AttackStyle.WEAPON : AttackStyle.EMPTY_HAND, attackTarget);
+		Pose pose = rig.sample(context);
+
 		Rotation bodyPose = pose.rotation(Bone.BODY);
 		SurgicalCubeRotation bodyRotation = SlimeBionicAnimator.BODY_SPACE.reframe(SurgicalCubeRotation.IDENTITY,
 			bodyPose.z(), bodyPose.y(), bodyPose.x());
@@ -79,6 +63,36 @@ final class BionicPoseSolver {
 			}
 		}
 		if (anchored) bodyTransform = swimTransform = SlimeBionicAnimator.Transform.IDENTITY;
+		SlimeBionicAnimator.Transform[] transforms = new SlimeBionicAnimator.Transform[limbs.size()];
+		var driven = new java.util.BitSet(limbs.size());
+		Set<SurgicalAssembly.CombinationMember> wingMembers = entity.getBionicTraits().wingMembers();
+		boolean hasWings = !wingMembers.isEmpty();
+		// Even a neutral drive is an attempt. Distinguish it from a skipped or anchored limb.
+		for (int limbIndex : rig.applyOrder) {
+			SlimeBionicAnimator.ResolvedLimb limb = limbs.get(limbIndex);
+			// A base remains rigid even if it was installed in an animated arm, head or leg.
+			if (anchorCarrier != null && limb.members().contains(new SlimeBionicAnimator.Member(anchorCarrier.source(), anchorCarrier.cube())))
+				continue;
+			if (limb.bone() == null && limb.gait() == null && !(context.swimAmount() > 0.0f
+				&& (limb.type() == SurgicalLimbType.HIP || limb.type() == SurgicalLimbType.KNEE)))
+				continue;
+			driven.set(limbIndex);
+			resolveTransform(limbIndex, rig, pose, context, wingMembers, hasWings, bodyTransform, swimTransform, transforms);
+		}
+		return new JointPose(bodyTransform, swimTransform, transforms, driven);
+	}
+
+	static List<SlimeBionicAnimator.Frame> resolve(SlimeBionicEntity entity, SlimeBionicAnimator.Rig rig, float partialTick) {
+		var solved = solve(entity, rig, partialTick);
+		var sources = rig.sources;
+		var bodyTransform = solved.body;
+		var swimTransform = solved.swim;
+		int sourceCount = sources.size();
+		List<SlimeBionicAnimator.Frame> frames = new ArrayList<>(sourceCount);
+		for (int source = 0; source < sourceCount; source++)
+			frames.add(SlimeBionicAnimator.Frame.EMPTY);
+		Map<Integer, Map<Integer, Vec3>> offsets = new HashMap<>();
+		Map<Integer, Map<Integer, SurgicalCubeRotation>> rotations = new HashMap<>();
 		if (!bodyTransform.isIdentity() || !swimTransform.isIdentity()) {
 			Set<SlimeBionicAnimator.Member> legMembers = rig.legMembers;
 			for (int source = 0; source < sources.size(); source++)
@@ -88,27 +102,14 @@ final class BionicPoseSolver {
 						sources, offsets, rotations);
 				}
 		}
-		SlimeBionicAnimator.Transform[] transforms = new SlimeBionicAnimator.Transform[limbs.size()];
-		Set<SurgicalAssembly.CombinationMember> wingMembers = entity.getBionicTraits().wingMembers();
-		boolean hasWings = !wingMembers.isEmpty();
-		// Parents are solved and applied before their children, so a child's write lands last without
-		// tracking which limb wrote each cube.
 		for (int limbIndex : rig.applyOrder) {
-			SlimeBionicAnimator.ResolvedLimb limb = limbs.get(limbIndex);
-			// A base remains rigid even if it was installed in an animated arm, head or leg.
-			if (anchorCarrier != null && limb.members().contains(new SlimeBionicAnimator.Member(anchorCarrier.source(), anchorCarrier.cube())))
-				continue;
-			if (limb.bone() == null && limb.gait() == null && !(context.swimAmount() > 0.0f
-				&& (limb.type() == SurgicalLimbType.HIP || limb.type() == SurgicalLimbType.KNEE)))
-				continue;
-			SlimeBionicAnimator.Transform transform = resolveTransform(limbIndex, rig, pose, context, wingMembers, hasWings,
-				bodyTransform, swimTransform, transforms);
-			if (transform.isIdentity())
-				continue;
-			for (SlimeBionicAnimator.Member member : limb.members())
+			if (!solved.driven.get(limbIndex)) continue;
+			var transform = solved.limbs[limbIndex];
+			if (transform.isIdentity()) continue;
+			for (var member : rig.limbs.get(limbIndex).members())
 				applyTransform(member, transform, sources, offsets, rotations);
 		}
-		BionicNativePose.apply(entity, partialTick, rig, offsets, rotations);
+		rig.applyNative(entity, partialTick, offsets, rotations);
 		for (int source = 0; source < sourceCount; source++) {
 			Map<Integer, Vec3> sourceOffsets = offsets.get(source);
 			Map<Integer, SurgicalCubeRotation> sourceRotations = rotations.get(source);
@@ -178,17 +179,24 @@ final class BionicPoseSolver {
 			.put(member.cube(), staticRotation.then(transform.rotation()));
 	}
 
-	/**
-	 * Converts the server-selected logical sector into a presentation target for the hand path. The
-	 * gameplay query never observes this value, so damage timing and collision stay animation-free.
-	 */
-	static SlimeBionicAnimator.AttackAnimationTarget attackAnimationTarget(SlimeBionicEntity entity,
-		SurgicalAssembly assembly) {
+	/** The presentation clock may outlive the server action. Only the latter drives real machinery. */
+	private record AttackState(boolean left, int slot, boolean weapon, int tick, int duration) {
+		static AttackState of(SlimeBionicEntity entity) {
+			return entity.level().isClientSide
+				? new AttackState(entity.isAttackAnimationLeft(), entity.getAttackAnimationArmSlot(),
+					entity.isAttackAnimationWeapon(), entity.getAttackAnimationTick(), entity.getAttackAnimationDuration())
+				: new AttackState(entity.isAttackActionLeft(), entity.getAttackActionArmSlot(),
+					entity.isAttackActionWeapon(), entity.getAttackActionTick(), entity.getAttackActionDuration());
+		}
+	}
+
+	private static SlimeBionicAnimator.AttackAnimationTarget attackAnimationTarget(SlimeBionicEntity entity,
+		SurgicalAssembly assembly, AttackState attack) {
 		float aimYaw = entity.getAttackAimYaw();
 		float aimPitch = entity.getAttackAimPitch();
 		SurgicalAssembly.AttackGeometry geometry = assembly.attackGeometry();
 		SurgicalAssembly.ArmAttackGeometry arm = geometry == null ? null
-			: geometry.arm(entity.isAttackAnimationLeft(), entity.getAttackAnimationArmSlot());
+			: geometry.arm(attack.left, attack.slot);
 		if (arm == null)
 			return new SlimeBionicAnimator.AttackAnimationTarget(aimYaw, aimPitch, 0.0f);
 
@@ -237,17 +245,9 @@ final class BionicPoseSolver {
 				new SurgicalAssembly.CombinationMember(member.source(), member.cube())))
 			.findFirst().orElse(null);
 		if (wing != null) {
-			var source = rig.assembly.sources().get(wing.source());
-			SlimeBionicAnimator.WingHinge hinge = rig.wingHinges.computeIfAbsent(index, ignored -> wingHinge(rig, limb, wing));
-			Rotation flight = BionicWingAnimation.sample(source.profile(),
-				source.anatomy().parts().getOrDefault(wing.cube(), Set.of()), limb.arm().left(), context.ageInTicks());
-			Vec3 channel = BionicWingAnimation.flapAxis(source.profile());
-			double angle = flight.x() * channel.x + flight.y() * channel.y + flight.z() * channel.z;
-			SurgicalCubeRotation delta = SurgicalCubeRotation.around(hinge.end().subtract(hinge.start()),
-				Math.toDegrees(angle));
-			SlimeBionicAnimator.Transform resolved = parent.rotateAround(parent.apply(hinge.start()), conjugate(parent.rotation(), delta));
-			cache[index] = resolved;
-			return resolved;
+			var resolved = rig.wingTransform(index, limb, wing, context, parent);
+			if (resolved != null)
+				return cache[index] = resolved;
 		}
 		boolean mirrorAttackAcrossHorizontal = mirrorsUpwardArmAttack(index, limbs, context);
 		Rotation sampled = limb.gait() != null ? SlimeBionicAnimations.sampleLeg(context,
@@ -289,73 +289,6 @@ final class BionicPoseSolver {
 		SlimeBionicAnimator.Transform resolved = parent.rotateAround(parent.apply(limb.pivot()), inheritedLocal);
 		cache[index] = resolved;
 		return resolved;
-	}
-
-	/** Measures the actual seam endpoints once, retaining source-axis direction after surgical placement. */
-	static SlimeBionicAnimator.WingHinge wingHinge(SlimeBionicAnimator.Rig rig, SlimeBionicAnimator.ResolvedLimb limb, SlimeBionicAnimator.Member wing) {
-		var profile = rig.assembly.sources().get(wing.source()).profile();
-		Vec3 channel = BionicWingAnimation.flapAxis(profile);
-		Vec3 axis = SlimeBionicAnimator.BODY_SPACE.point(channel.x, channel.y, channel.z);
-		SlimeBionicAnimator.CubeBox wingBox = BionicRigBuilder.box(rig.sources, wing);
-		var original = SurgicalSourceModelRenderer.singleCubeGeometry(profile, wing.cube());
-		if (original != null && wingBox != null) {
-			Vec3 origin = BionicAttackGeometryBaker.transformCubePoint(Vec3.ZERO, original.corners(), wingBox.points());
-			Vec3 installedAxis = BionicAttackGeometryBaker.transformCubePoint(axis, original.corners(), wingBox.points()).subtract(origin);
-			if (installedAxis.lengthSqr() > SlimeBionicAnimator.GEOMETRY_EPSILON)
-				axis = installedAxis.normalize();
-		}
-		SurgicalConnectionGraph<Integer> graph = BionicRigBuilder.connectionGraph(rig.assembly);
-		SlimeBionicAnimator.Connection connection = graph == null ? null : BionicRigBuilder.connection(graph, limb.anchor(), limb.parent(),
-			limb.members(), BionicRigBuilder.group(rig.assembly, limb.parent().source(), limb.parent().cube()));
-		SlimeBionicAnimator.CubeBox child = BionicRigBuilder.box(rig.sources, connection == null ? limb.anchor() : connection.child());
-		SlimeBionicAnimator.CubeBox parent = BionicRigBuilder.box(rig.sources, connection == null ? limb.parent() : connection.parent());
-		return child == null || parent == null ? new SlimeBionicAnimator.WingHinge(limb.pivot(), limb.pivot().add(axis))
-			: wingHinge(child, parent, axis, limb.pivot());
-	}
-
-	/**
-	 * Uses an edge of the clipped contact boundary as a fixed hinge line. Native-channel alignment
-	 * selects the span; proximity to the exposed wing selects the body's exit edge when cubes overlap.
-	 * Both endpoints then remain on the parent throughout the flap, including for tilted/flat wings.
-	 */
-	static SlimeBionicAnimator.WingHinge wingHinge(SlimeBionicAnimator.CubeBox child, SlimeBionicAnimator.CubeBox parent, Vec3 nativeAxis, Vec3 restPivot) {
-		var edges = SurgicalClientTopology.intersectionEdges(
-			new SurgicalModelRenderContext.CubeGeometry(0, child.points()),
-			new SurgicalModelRenderContext.CubeGeometry(1, parent.points()));
-		SlimeBionicAnimator.WingHinge best = null;
-		double bestAlignment = -1.0d;
-		double bestWingDistance = Double.POSITIVE_INFINITY;
-		double bestPivotDistance = Double.POSITIVE_INFINITY;
-		for (var edge : edges) {
-			Vec3 span = edge.end().subtract(edge.start());
-			if (span.lengthSqr() <= SlimeBionicAnimator.GEOMETRY_EPSILON)
-				continue;
-			Vec3 axis = span.normalize();
-			double alignment = Math.abs(axis.dot(nativeAxis));
-			double wingDistance = distanceToLineSqr(child.center(), edge.start(), axis);
-			double pivotDistance = distanceToLineSqr(restPivot, edge.start(), axis);
-			if (alignment > bestAlignment + SlimeBionicAnimator.GEOMETRY_EPSILON
-				|| Math.abs(alignment - bestAlignment) <= SlimeBionicAnimator.GEOMETRY_EPSILON
-					&& (wingDistance < bestWingDistance - SlimeBionicAnimator.GEOMETRY_EPSILON
-						|| Math.abs(wingDistance - bestWingDistance) <= SlimeBionicAnimator.GEOMETRY_EPSILON
-							&& pivotDistance < bestPivotDistance - SlimeBionicAnimator.GEOMETRY_EPSILON)) {
-				best = axis.dot(nativeAxis) >= 0 ? new SlimeBionicAnimator.WingHinge(edge.start(), edge.end())
-					: new SlimeBionicAnimator.WingHinge(edge.end(), edge.start());
-				bestAlignment = alignment;
-				bestWingDistance = wingDistance;
-				bestPivotDistance = pivotDistance;
-			}
-		}
-		if (best != null)
-			return best;
-		// Legacy glue gaps have no shared boundary. Keep a line through the connecting region.
-		Vec3 center = child.contactCenter(parent, SlimeBionicAnimator.BODY_SPACE);
-		return new SlimeBionicAnimator.WingHinge(center, center.add(nativeAxis));
-	}
-
-	static double distanceToLineSqr(Vec3 point, Vec3 origin, Vec3 unitAxis) {
-		Vec3 relative = point.subtract(origin);
-		return relative.subtract(unitAxis.scale(relative.dot(unitAxis))).lengthSqr();
 	}
 
 	/** True for the attacking shoulder and the one opposite shoulder carrying its balance track. */
@@ -425,7 +358,7 @@ final class BionicPoseSolver {
 
 
 	/** Adapts entity state to the animation-only module's narrow, immutable input contract. */
-	static Context animationContext(SlimeBionicEntity entity, float partialTick, SlimeBionicAnimator.Rig rig,
+	private static Context animationContext(SlimeBionicEntity entity, float partialTick, SlimeBionicAnimator.Rig rig, AttackState attack,
 		Arm attackArm, boolean attackArmHasElbow, AttackStyle attackStyle,
 		SlimeBionicAnimator.AttackAnimationTarget attackTarget) {
 		float bodyRot = Mth.rotLerp(partialTick, entity.yBodyRotO, entity.yBodyRot);
@@ -455,8 +388,8 @@ final class BionicPoseSolver {
 		return new Context(entity, limbSwing, limbSwingAmount, walkWeight, vanillaLimbSwing,
 			vanillaLimbSwingAmount, ageInTicks, netHeadYaw, headPitch,
 			entity.getAttackAnim(partialTick), entity.isPassenger(), swimAmount,
-			entity.getAttackAnimationTick(), entity.getAttackAnimationDuration(), partialTick,
+			attack.tick, attack.duration, partialTick,
 			bodyRot, attackTarget.yaw(), attackTarget.pitch(), attackTarget.referencePitch(), attackArm,
-			entity.getAttackAnimationArmSlot(), attackArmHasElbow, attackStyle);
+			attack.slot, attackArmHasElbow, attackStyle);
 	}
 }

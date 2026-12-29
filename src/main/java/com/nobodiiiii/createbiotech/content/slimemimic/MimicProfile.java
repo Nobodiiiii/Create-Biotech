@@ -34,6 +34,17 @@ import net.minecraft.world.phys.Vec3;
  * the sanitized snapshot so paper boxes and surgical parts retain their exact appearance.
  */
 public final class MimicProfile {
+	private static final ResourceLocation PROSTHETIC = ResourceLocation.fromNamespaceAndPath("create_biotech", "prosthetic_joint");
+
+	/** A mechanical socket has a fixed surgical mesh and no biological donor entity. */
+	public static MimicProfile prosthetic() {
+		return POOL.intern(new MimicProfile(PROSTHETIC, new CompoundTag(), new CompoundTag(), null));
+	}
+
+	public boolean isProsthetic() {
+		return PROSTHETIC.equals(entityTypeId);
+	}
+
 	private static final int CURRENT_VERSION = 2;
 	private static final String VERSION_TAG = "Version";
 	private static final String ENTITY_TYPE_TAG = "EntityType";
@@ -165,6 +176,8 @@ public final class MimicProfile {
 		ResourceLocation entityTypeId = ResourceLocation.tryParse(tag.getString(ENTITY_TYPE_TAG));
 		if (entityTypeId == null)
 			return null;
+
+		if (PROSTHETIC.equals(entityTypeId)) return prosthetic();
 
 		CompoundTag savedStableData = tag.contains(STABLE_DATA_TAG, Tag.TAG_COMPOUND)
 			? tag.getCompound(STABLE_DATA_TAG) : new CompoundTag();
@@ -312,6 +325,8 @@ public final class MimicProfile {
 	 */
 	@Nullable
 	public LivingEntity createPreviewEntity(Level level) {
+		// Only a key for the normal surgical preview cache. No donor model or entity NBT is read.
+		if (isProsthetic()) return EntityType.ARMOR_STAND.create(level);
 		EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getOptional(entityTypeId)
 			.orElse(null);
 		if (entityType == null)

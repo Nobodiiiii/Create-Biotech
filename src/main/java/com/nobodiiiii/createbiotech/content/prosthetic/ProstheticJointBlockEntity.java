@@ -1,0 +1,226 @@
+package com.nobodiiiii.createbiotech.content.prosthetic;
+
+import java.util.Objects;
+import java.util.UUID;
+
+import org.jetbrains.annotations.Nullable;
+
+import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
+import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
+import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+public final class ProstheticJointBlockEntity extends BlockEntity {
+	static final String PROGRAM = "Program";
+	private static final String JOINT_ID = "JointId";
+	private static final String BINDING = "BindingId";
+	private static final String HOST = "HostId";
+	private static final String OWNER = "Owner";
+	private static final Direction[] SIDES = Direction.values();
+
+	private JointProgram program = JointProgram.EMPTY;
+	@Nullable private UUID jointId;
+	@Nullable private UUID bindingId;
+	@Nullable private UUID hostId;
+	@Nullable private UUID owner;
+	private long outputExpires;
+	private long lastProgramTick = Long.MIN_VALUE;
+	@Nullable private SurgicalLimbType channel;
+
+	public ProstheticJointBlockEntity(BlockPos pos, BlockState state) {
+		super(CBBlockEntityTypes.PROSTHETIC_JOINT.get(), pos, state);
+	}
+
+	/** A fresh item placement may restore the script but never a copied claim on a creature. */
+	void placedFromItem(@Nullable UUID placingPlayer) {
+		owner = placingPlayer;
+		jointId = UUID.randomUUID();
+		bindingId = null;
+		hostId = null;
+		setOutputSignal(0);
+		setChanged();
+	}
+
+	/** Called on the server. Also covers /setblock and structures without an item placement. */
+	public UUID jointId() {
+		if (jointId == null) {
+			jointId = UUID.randomUUID();
+			setChanged();
+		}
+		return jointId;
+	}
+
+	public @Nullable UUID bindingId() {
+		return bindingId;
+	}
+
+	public @Nullable UUID hostId() {
+		return hostId;
+	}
+
+	public void bind(@Nullable UUID binding, @Nullable UUID host) {
+		if (binding == null)
+			host = null;
+		if (Objects.equals(bindingId, binding) && Objects.equals(hostId, host))
+			return;
+		if (hostId != null) {
+			ProstheticPhysics.stop(this);
+			setOutputSignal(0);
+		}
+		lastProgramTick = Long.MIN_VALUE;
+		bindingId = binding;
+		hostId = host;
+		setChanged();
+	}
+
+	/** A short-lived snapshot for the editor, never persisted or used to decide ownership. */
+	public void applyOutput(@Nullable SurgicalLimbType type, int signal) {
+		if (level == null) return;
+		channel = type;
+		lastProgramTick = level.getGameTime();
+		setOutputSignal(signal);
+	}
+
+	JointProgramOpenPacket.LinkState linkState() {
+		if (level == null || SubLevelCompat.getSpaceId(level, worldPosition) == null)
+			return JointProgramOpenPacket.LinkState.STATIONARY;
+		if (bindingId == null) return JointProgramOpenPacket.LinkState.AVAILABLE;
+		if (hostId == null) return JointProgramOpenPacket.LinkState.RESERVED;
+		if (lastProgramTick < level.getGameTime() - 2) return JointProgramOpenPacket.LinkState.SUSPENDED;
+		return channel == null ? JointProgramOpenPacket.LinkState.FIXED
+			: JointProgramOpenPacket.LinkState.valueOf(channel.name());
+	}
+
+	public JointProgram program() {
+		return program;
+	}
+
+	public void setProgram(JointProgram program) {
+		if (this.program.equals(program))
+			return;
+		this.program = program;
+		setChanged();
+	}
+
+	/** Face centre in raw plot coordinates. The outer pad ends twelve pixels above the mounting surface. */
+	public Vec3 localAnchor() {
+		return Vec3.atCenterOf(worldPosition).relative(getBlockState().getValue(ProstheticJointBlock.FACING), 0.25);
+	}
+
+	public boolean canManage(Player player) {
+		if (!(level instanceof ServerLevel server) || player.level() != server || !player.isAlive()
+			|| (owner != null && !owner.equals(player.getUUID()) && !player.hasPermissions(2))
+			|| player.isSpectator() || !player.mayBuild() || isRemoved()
+			|| !SubLevelCompat.isValidSpacePosition(server, worldPosition)
+			|| SubLevelCompat.getLoadedBlockEntity(server, worldPosition) != this
+			|| !server.mayInteract(player, worldPosition))
+			return false;
+
+		var space = SubLevelCompat.getContaining(server, worldPosition);
+		return space == null || server.mayInteract(player, BlockPos.containing(SubLevelCompat.toWorld(space, localAnchor())));
+	}
+
+	public boolean canEdit(Player player) {
+		if (!canManage(player))
+			return false;
+		var space = SubLevelCompat.getContaining(player.level(), worldPosition);
+		double range = player.blockInteractionRange() + 1;
+		Vec3 eye = SubLevelCompat.toLocal(space, player.getEyePosition());
+		return new AABB(worldPosition).distanceToSqr(eye) <= range * range;
+	}
+
+	/** The four rim inputs intentionally exclude our strongly powered rear support. */
+	public int inputSignal() {
+		if (level == null || isRemoved())
+			return 0;
+		Direction.Axis axis = getBlockState().getValue(ProstheticJointBlock.FACING).getAxis();
+		int signal = 0;
+		for (Direction side : SIDES) {
+			if (side.getAxis() == axis)
+				continue;
+			BlockPos neighbor = worldPosition.relative(side);
+			if (level.isLoaded(neighbor))
+				signal = Math.max(signal, level.getSignal(neighbor, side));
+			if (signal == 15)
+				break;
+		}
+		return signal;
+	}
+
+	public int outputSignal() {
+		return getBlockState().getValue(ProstheticJointBlock.POWER);
+	}
+
+	/** Renewed by the host every game tick. Never latch a stale output across unload or lost bindings. */
+	public void setOutputSignal(int value) {
+		if (!(level instanceof ServerLevel server) || isRemoved())
+			return;
+		value = Mth.clamp(value, 0, 15);
+		outputExpires = server.getGameTime() + 3;
+		if (outputSignal() == value || server.getBlockState(worldPosition) != getBlockState())
+			return;
+		BlockState next = getBlockState().setValue(ProstheticJointBlock.POWER, value);
+		if (server.setBlock(worldPosition, next, Block.UPDATE_CLIENTS))
+			ProstheticJointBlock.notifyOutput(server, worldPosition, next);
+	}
+
+	void expireOutput() {
+		if (level != null && outputSignal() > 0 && level.getGameTime() >= outputExpires)
+			setOutputSignal(0);
+	}
+
+	@Override
+	public void setRemoved() {
+		if (level instanceof ServerLevel)
+			ProstheticPhysics.stop(this);
+		super.setRemoved();
+	}
+
+	@Override
+	public void saveToItem(ItemStack stack, HolderLookup.Provider registries) {
+		copyProgramTo(stack);
+	}
+
+	void copyProgramTo(ItemStack stack) {
+		if (program.rules().isEmpty())
+			return;
+		CompoundTag data = new CompoundTag();
+		data.put(PROGRAM, program.save());
+		BlockItem.setBlockEntityData(stack, getType(), data);
+	}
+
+	@Override
+	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+		super.saveAdditional(tag, registries);
+		if (jointId != null) tag.putUUID(JOINT_ID, jointId);
+		if (bindingId != null) tag.putUUID(BINDING, bindingId);
+		if (hostId != null) tag.putUUID(HOST, hostId);
+		if (owner != null) tag.putUUID(OWNER, owner);
+		if (!program.rules().isEmpty()) tag.put(PROGRAM, program.save());
+	}
+
+	@Override
+	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+		super.loadAdditional(tag, registries);
+		jointId = tag.hasUUID(JOINT_ID) ? tag.getUUID(JOINT_ID) : null;
+		bindingId = jointId != null && tag.hasUUID(BINDING) ? tag.getUUID(BINDING) : null;
+		hostId = bindingId != null && tag.hasUUID(HOST) ? tag.getUUID(HOST) : null;
+		owner = tag.hasUUID(OWNER) ? tag.getUUID(OWNER) : null;
+		program = JointProgram.load(tag.getCompound(PROGRAM));
+		outputExpires = 0;
+	}
+}

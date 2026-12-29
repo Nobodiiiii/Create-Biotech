@@ -12,6 +12,7 @@ import com.nobodiiiii.createbiotech.entity.trait.BionicAnatomySnapshot;
 import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
+import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticLinks;
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicCarriedDrops;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicHandler;
@@ -86,7 +87,12 @@ final class SurgicalPlacementOperations {
 					return SurgicalTablePlacementResult.invalidLayout(plane, proposal, componentFootprints, sourceLayouts, occupied);
 				SurgicalTablePlacementResult result = SurgicalPlacementOperations.tryPlaceComposite(operationOwner, box, placementFacing, layPose, placedOriginOffsetX, placedOriginOffsetZ,
 					sourceLayouts, assembly, temporaryMove);
-				if (result.succeeded()) SurgicalPlacementOperations.dropPlacedCarriedItems(operationOwner, captured, placedOriginOffsetX, placedOriginOffsetZ);
+				if (result.succeeded()) {
+					if (temporaryMove == null && !SurgicalKitItem.isCubeCopier(box))
+						ProstheticLinks.onTable(
+							(ServerLevel) operationOwner.getLevel(), bionic.getUUID(), assembly);
+					SurgicalPlacementOperations.dropPlacedCarriedItems(operationOwner, captured, placedOriginOffsetX, placedOriginOffsetZ);
+				}
 				return result;
 			}
 			if (!sourceLayouts.isEmpty())
@@ -391,9 +397,8 @@ final class SurgicalPlacementOperations {
 			return false;
 
 		SurgicalGlueOperations.damageInteractionTool(shovel, 1, player, hand);
-		SurgicalPlacementOperations.removeGroup(operationOwner, group);
-		operationOwner.setChangedAndSync();
-		int drops = SurgicalSlimeDrops.roll(volume, operationOwner.getLevel().getRandom());
+		boolean hasTissue = shovelGroup(operationOwner, group);
+		int drops = hasTissue ? SurgicalSlimeDrops.roll(volume, operationOwner.getLevel().getRandom()) : 0;
 		if (drops > 0)
 			Containers.dropItemStack(operationOwner.getLevel(), dropPosition.x, dropPosition.y, dropPosition.z,
 				new ItemStack(Items.SLIME_BALL, drops));
@@ -434,11 +439,10 @@ final class SurgicalPlacementOperations {
 
 		double fallbackVolume = SurgicalPlacementOperations.selectedProjectionArea(operationOwner, selected);
 		SurgicalGlueOperations.damageInteractionTool(shovel, interactionCost, player, hand);
-		SurgicalPlacementOperations.removeGroup(operationOwner, new SurgicalTableBlockEntity.ComponentGroup(selected));
-		operationOwner.setChangedAndSync();
+		boolean hasTissue = shovelGroup(operationOwner, new SurgicalTableBlockEntity.ComponentGroup(selected));
 		double dropVolume = volume > 0.0d ? volume
 			: Math.max(fallbackVolume, SurgicalSlimeDrops.ONE_BALL_VOLUME);
-		int drops = SurgicalSlimeDrops.roll(dropVolume, operationOwner.getLevel().getRandom());
+		int drops = hasTissue ? SurgicalSlimeDrops.roll(dropVolume, operationOwner.getLevel().getRandom()) : 0;
 		if (drops > 0)
 			Containers.dropItemStack(operationOwner.getLevel(), tilePos.getX() + 0.5d, plane.workArea().surfaceY(),
 				tilePos.getZ() + 0.5d, new ItemStack(Items.SLIME_BALL, drops));
@@ -447,12 +451,29 @@ final class SurgicalPlacementOperations {
 		return true;
 	}
 
+	/** A shoveled socket releases the machine. Packing and moving use removeGroup directly and retain the link. */
+	private static boolean shovelGroup(SurgicalTableBlockEntity table, SurgicalTableBlockEntity.ComponentGroup group) {
+		boolean hasTissue = false;
+		for (var entry : group.components().entrySet()) {
+			SurgicalSubject subject = table.getSubjectByPersistentId(entry.getKey());
+			if (subject == null || entry.getValue().isEmpty())
+				continue;
+			if (!subject.profile().isProsthetic())
+				hasTissue = true;
+			else if (entry.getValue().get(0) && table.getLevel() instanceof ServerLevel server)
+				ProstheticLinks.discard(server, subject.donorId());
+		}
+		removeGroup(table, group);
+		table.setChangedAndSync();
+		return hasTissue;
+	}
+
 	/** Conservative volume fallback for clients that cannot measure any model geometry at all. */
 	static double selectedProjectionArea(SurgicalTableBlockEntity operationOwner, Map<UUID, BitSet> selected) {
 		double area = 0.0d;
 		for (SurgicalSubject subject : operationOwner.subjects) {
 			BitSet cubes = selected.get(subject.persistentId());
-			if (cubes == null)
+			if (cubes == null || subject.profile().isProsthetic())
 				continue;
 			for (SurgicalTableLayout.Footprint footprint : subject.occupiedFootprints())
 				if (subject.containsFootprint(cubes, footprint))

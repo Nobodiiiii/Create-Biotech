@@ -30,6 +30,8 @@ import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicHandler;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicCubeGeometry;
 import com.nobodiiiii.createbiotech.content.slimemimic.client.SlimeMimicDeathClient;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
+import com.nobodiiiii.createbiotech.content.surgery.ProstheticPlacement;
+import com.nobodiiiii.createbiotech.registry.CBBlocks;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.entity.trait.BionicAnatomySnapshot;
 import com.nobodiiiii.createbiotech.entity.trait.BionicModelNode;
@@ -441,6 +443,18 @@ public final class SurgicalCapturedRenderPlan {
 
 	private record LiveRecovery(EntityRenderer<LivingEntity> renderer, SurgicalLiveMeshCache cache) {}
 
+	/** One stable picking/packing cuboid regardless of the resource pack's joint model. */
+	static SurgicalCapturedRenderPlan prosthetic() {
+		float size = ProstheticPlacement.SIZE;
+		var corners = new ArrayList<Vector3f>(8);
+		for (int i = 0; i < 8; i++)
+			corners.add(new Vector3f(((i & 1) - 0.5f) * size, (i >> 1 & 1) * size, ((i >> 2) - 0.5f) * size));
+		var socket = new Component(0, corners, new Vector3f(size, 0, 0), new Vector3f(0, size, 0),
+			new Vector3f(0, 0, size), List.of(), List.of(), false, Set.of("prosthetic_joint"), Set.of(),
+			null, true, List.of(), List.of());
+		return new SurgicalCapturedRenderPlan(List.of(socket), List.of());
+	}
+
 	/** Keep every native cuboid visible while exposing the swallowed form as one surgical organ. */
 	SurgicalCapturedRenderPlan forProfile(MimicProfile profile) {
 		if (!profile.needsPreyTopology()) return this;
@@ -567,6 +581,18 @@ public final class SurgicalCapturedRenderPlan {
 		BitSet presentCubes, Map<Integer, Vec3> cubeOffsets, Map<Integer, SurgicalCubeRotation> cubeRotations,
 		boolean renderSourceGeometry, boolean shadowPass, @Nullable Boolean hurtOverlay, List<SourceBatch> extraBatches,
 		MaterialDraw[] draws) {
+		if (components.size() == 1 && components.getFirst().partNames.contains("prosthetic_joint")
+			&& components.getFirst().batches.isEmpty()) {
+			if (!isPresent(0, expectedCubeCount, presentCubes)) return;
+			PoseStack local = components.getFirst().pose(poseStack, cubeOffsets.get(0), cubeRotations.get(0));
+			float size = ProstheticPlacement.SIZE;
+			local.scale(size * 16 / 14, size * 16 / 12, size * 16 / 14);
+			local.translate(-0.5, 0, -0.5);
+			Minecraft.getInstance().getBlockRenderer().renderSingleBlock(CBBlocks.PROSTHETIC_JOINT.get().defaultBlockState(),
+				local, buffer instanceof ComponentBufferSource capture ? capture.nextComponent() : buffer,
+				packedLight, OverlayTexture.NO_OVERLAY, net.neoforged.neoforge.client.model.data.ModelData.EMPTY, null);
+			return;
+		}
 		// Only a full-body bake requests separate streams. Appearance cubes can share a surgical
 		// id, and two donors can reuse the same cached plan, so scope the mapping to this draw.
 		Map<Component, MultiBufferSource> parts = null;
@@ -977,22 +1003,8 @@ public final class SurgicalCapturedRenderPlan {
 		private void renderSlime(PoseStack poseStack, VertexConsumer consumer, int packedLight,
 			@Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation, boolean outer,
 			@Nullable Boolean hurtOverlay) {
-			PoseStack cubePose = new PoseStack();
-			Matrix4f basePose = new Matrix4f(poseStack.last().pose());
+			PoseStack cubePose = pose(poseStack, offset, rotation);
 			Vector3f center = center();
-			Vector3f worldCenter = basePose.transformPosition(rotationCenter, new Vector3f());
-			Matrix4f transformedPose = new Matrix4f().translation(
-				offset == null ? 0.0f : (float) offset.x,
-				offset == null ? 0.0f : (float) offset.y,
-				offset == null ? 0.0f : (float) offset.z);
-			if (rotation != null && !rotation.isIdentity())
-				transformedPose.translate(worldCenter)
-					.rotate(new Quaternionf((float) rotation.x(), (float) rotation.y(),
-						(float) rotation.z(), (float) rotation.w()))
-					.translate(-worldCenter.x, -worldCenter.y, -worldCenter.z);
-			transformedPose.mul(basePose);
-			cubePose.mulPose(transformedPose);
-
 			float aScale = slimeAxisScale(a, outer);
 			float bScale = slimeAxisScale(b, outer);
 			float cScale = slimeDepthSign * slimeAxisScale(c, outer);
@@ -1009,6 +1021,24 @@ public final class SurgicalCapturedRenderPlan {
 				: packed(batches.getFirst().vertices.getFirst().overlayU(),
 					overlayV(batches.getFirst().vertices.getFirst(), hurtOverlay));
 			(outer ? outerCube() : innerCube()).render(cubePose, consumer, packedLight, overlay, 0xFFFFFFFF);
+		}
+
+		private PoseStack pose(PoseStack poseStack, @Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation) {
+			PoseStack cubePose = new PoseStack();
+			Matrix4f basePose = new Matrix4f(poseStack.last().pose());
+			Vector3f worldCenter = basePose.transformPosition(rotationCenter, new Vector3f());
+			Matrix4f transformedPose = new Matrix4f().translation(
+				offset == null ? 0.0f : (float) offset.x,
+				offset == null ? 0.0f : (float) offset.y,
+				offset == null ? 0.0f : (float) offset.z);
+			if (rotation != null && !rotation.isIdentity())
+				transformedPose.translate(worldCenter)
+					.rotate(new Quaternionf((float) rotation.x(), (float) rotation.y(),
+						(float) rotation.z(), (float) rotation.w()))
+					.translate(-worldCenter.x, -worldCenter.y, -worldCenter.z);
+			transformedPose.mul(basePose);
+			cubePose.mulPose(transformedPose);
+			return cubePose;
 		}
 
 		/**

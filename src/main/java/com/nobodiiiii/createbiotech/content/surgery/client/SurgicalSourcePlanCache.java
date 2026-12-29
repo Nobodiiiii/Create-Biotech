@@ -48,7 +48,8 @@ final class SurgicalSourcePlanCache {
 				// stalling this frame either way. collectCompletedPlans() harvests the duplicate on a
 				// later frame and overwrites this entry with an equal, immutable plan.
 				long started = SurgicalProfiler.begin();
-				plan = SurgicalSourceModelRenderer.captureInCanonicalPose(renderer, preview, yaw).forProfile(profile);
+				plan = profile.isProsthetic() ? SurgicalCapturedRenderPlan.prosthetic()
+					: SurgicalSourceModelRenderer.captureInCanonicalPose(renderer, preview, yaw).forProfile(profile);
 				SurgicalProfiler.end("capture(plan)", started);
 				RENDER_PLANS.put(key, plan);
 			}
@@ -103,6 +104,8 @@ final class SurgicalSourcePlanCache {
 		SurgicalSourceModelRenderer.preparePreview(preview, yaw);
 		EntityRenderer<LivingEntity> renderer = SurgicalSourceModelRenderer.renderer(preview);
 		MimicProfile profile = SurgicalSourceModelRenderer.PREVIEW_PROFILES.get(preview);
+		if (profile != null && profile.isProsthetic())
+			return plan(preview, yaw).snapshot(poseStack, cubeCount, presentCubes, offsets, rotations, cameraPosition);
 		if (profile == null) {
 			if (!SurgicalPreparationBudget.begin(true)) return null;
 			try { return plan(preview, yaw).snapshot(poseStack, cubeCount, presentCubes, offsets, rotations, cameraPosition); }

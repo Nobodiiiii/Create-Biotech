@@ -25,6 +25,7 @@
     "create_biotech:biocomputer",
     "create_biotech:creative_biocomputer",
     "create_biotech:surgical_table",
+    "create_biotech:prosthetic_joint",
     "create_biotech:universal_joint",
     "create_biotech:half_shaft",
     "create_biotech:slime_clutch",

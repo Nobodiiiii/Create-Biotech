@@ -1,7 +1,6 @@
-package com.nobodiiiii.createbiotech.entity.client.animation;
+package com.nobodiiiii.createbiotech.entity.animation;
 
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.Rotation;
-import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAttackTiming;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Rotation;
 
 import net.minecraft.util.Mth;
 

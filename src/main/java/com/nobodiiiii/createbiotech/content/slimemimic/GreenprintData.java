@@ -47,7 +47,7 @@ public final class GreenprintData {
 			SlimeBionicEntity bionic = CBEntityTypes.SLIME_BIONIC.get().create(level);
 			if (bionic == null)
 				throw new IOException("Unknown bionic entity");
-			bionic.setAssembly(assembly);
+			bionic.setAssembly(assembly.unlinkedProsthetics());
 			body = bionic;
 		} else if (type == CBEntityTypes.PLAYER_MIMIC.get()) {
 			GameProfile profile = PlayerMimicEntity.decodePlayerProfile(source.getCompound("ImitatedPlayer"));

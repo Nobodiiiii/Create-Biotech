@@ -1,4 +1,4 @@
-package com.nobodiiiii.createbiotech.entity.client;
+package com.nobodiiiii.createbiotech.entity.animation;
 
 import java.lang.reflect.Field;
 import java.util.HashMap;
@@ -9,7 +9,7 @@ import java.util.WeakHashMap;
 import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.Rotation;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Rotation;
 import com.nobodiiiii.createbiotech.mixin.client.ModelPartAccessor;
 
 import net.minecraft.client.Minecraft;

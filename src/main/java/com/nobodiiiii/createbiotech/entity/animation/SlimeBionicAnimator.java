@@ -1,6 +1,5 @@
-package com.nobodiiiii.createbiotech.entity.client;
+package com.nobodiiiii.createbiotech.entity.animation;
 
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -15,13 +14,10 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalConnectionGraph;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalCubeRotation;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalGait;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalLimbType;
-import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalModelRenderContext;
-import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalSourceModelRenderer;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.Bone;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.LegStyle;
-import com.nobodiiiii.createbiotech.entity.client.animation.SlimeBionicAnimations.Rotation;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Bone;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.LegStyle;
+import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimations.Rotation;
 
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -58,45 +54,6 @@ public final class SlimeBionicAnimator {
 
 	private SlimeBionicAnimator() {}
 
-	public static void clearCache() {
-		SlimeBionicAnimations.clearCache();
-	}
-
-	/**
-	 * Reduces one source's captured cubes to what the joint maths needs.
-	 *
-	 * <p>Snapshots are measured in the body's yaw-zero render frame. Keeping this rest geometry out
-	 * of world space makes the selected side, hinge and animation axes stable while the creature
-	 * turns.</p>
-	 */
-	public static Map<Integer, CubeBox> measure(SurgicalModelRenderContext.Snapshot snapshot) {
-		Map<Integer, CubeBox> boxes = new HashMap<>();
-		for (SurgicalModelRenderContext.CubeGeometry cube : snapshot.cubes())
-			boxes.put(cube.cubeId(), CubeBox.of(cube.corners(), BODY_SPACE));
-		return Map.copyOf(boxes);
-	}
-
-	/** Bakes immutable dimensions for every articulated or single-piece arm. */
-	@Nullable
-	public static SurgicalAssembly.AttackGeometry bakeAttackGeometry(SurgicalAssembly assembly,
-		List<SourceState> sources, Vec3 bodyOrigin) {
-		return BionicAttackGeometryBaker.bakeAttackGeometry(assembly, sources, bodyOrigin);
-	}
-
-	/** All native renderer data is frozen by the client before this worker-safe calculation. */
-	@Nullable
-	public static SurgicalAssembly.AttackGeometry bakeAttackGeometry(SurgicalAssembly assembly,
-		List<SourceState> sources, Vec3 bodyOrigin, List<SurgicalSourceModelRenderer.DonorGeometry> donors) {
-		return BionicAttackGeometryBaker.bakeAttackGeometry(assembly, sources, bodyOrigin, donors);
-	}
-
-	/** Translate an already baked rest frame without repeating limb/volume or accessory measurements. */
-	@Nullable
-	public static SurgicalAssembly.AttackGeometry rebaseAttackGeometry(SurgicalAssembly.AttackGeometry geometry,
-		Vec3 bodyOrigin) {
-		return BionicAttackGeometryBaker.rebaseAttackGeometry(geometry, bodyOrigin);
-	}
-
 	/**
 	 * Everything the per-frame solve needs that reads only the assembly and the rest-pose sources -
 	 * never the entity, the pose or the partial tick: the limb solve (a fixed 16-iteration power
@@ -104,7 +61,7 @@ public final class SlimeBionicAnimator {
 	 * length, the torso pivot and the leg cubes the torso rotation skips. The renderer holds one of
 	 * these for as long as the body is unchanged, which is exactly how long it stays valid.
 	 */
-	public static final class Rig {
+	public static class Rig {
 		final SurgicalAssembly assembly;
 		final List<SourceState> sources;
 		final List<ResolvedLimb> limbs;
@@ -115,10 +72,8 @@ public final class SlimeBionicAnimator {
 		final Vec3 bodyPivot;
 		final float restSwimPitch;
 		final Set<Member> legMembers;
-		final Map<Integer, WingHinge> wingHinges = new HashMap<>();
-		final BionicNativePose.Attachments nativeAttachments;
 
-		private Rig(SurgicalAssembly assembly, List<SourceState> sources, List<ResolvedLimb> limbs) {
+		Rig(SurgicalAssembly assembly, List<SourceState> sources, List<ResolvedLimb> limbs) {
 			this.assembly = assembly;
 			this.sources = sources;
 			this.limbs = limbs;
@@ -131,7 +86,19 @@ public final class SlimeBionicAnimator {
 			this.bodyPivot = BionicRigBuilder.bodyPivot(limbs, sources);
 			this.restSwimPitch = BionicPoseSolver.restSwimPitch(limbs, sources, bodyPivot);
 			this.legMembers = BionicPoseSolver.legMembers(limbs);
-			this.nativeAttachments = new BionicNativePose.Attachments(assembly, limbs);
+		}
+
+		SlimeBionicAnimations.Pose sample(SlimeBionicAnimations.Context context) {
+			return SlimeBionicAnimations.sample(context);
+		}
+
+		void applyNative(SlimeBionicEntity entity, float partialTick, Map<Integer, Map<Integer, Vec3>> offsets,
+			Map<Integer, Map<Integer, SurgicalCubeRotation>> rotations) {}
+
+		@Nullable
+		Transform wingTransform(int index, ResolvedLimb limb, Member wing, SlimeBionicAnimations.Context context,
+			Transform parent) {
+			return null;
 		}
 	}
 
@@ -466,7 +433,7 @@ public final class SlimeBionicAnimator {
 		}
 
 		/** {@code corners} are a captured cube's eight corners, which its geometry record guarantees. */
-		private static CubeBox of(List<Vec3> corners, Basis basis) {
+		static CubeBox of(List<Vec3> corners, Basis basis) {
 			double[] min = { Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE };
 			double[] max = { -Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE };
 			Vec3 sum = Vec3.ZERO;

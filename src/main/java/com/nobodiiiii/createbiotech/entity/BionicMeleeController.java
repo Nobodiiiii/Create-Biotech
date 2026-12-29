@@ -40,7 +40,7 @@ final class BionicMeleeController {
 		SurgicalAssembly assembly = operationOwner.getAssembly();
 		SurgicalAssembly.AttackGeometry geometry = assembly == null ? null : assembly.attackGeometry();
 		for (SurgicalAssembly.ArmAttackGeometry arm : geometry.arms())
-			if (!operationOwner.isBionicWing(arm) && SlimeBionicCombat.withinStartEnvelope(targetBounds, operationOwner.position(), BionicMeleeController.combatBodyYaw(operationOwner), arm))
+			if (!operationOwner.isBionicWing(arm) && SlimeBionicCombat.withinStartEnvelope(targetBounds, operationOwner.position(), BionicMeleeController.combatBodyYaw(operationOwner), operationOwner.attackRange(arm)))
 				return true;
 		return false;
 	}
@@ -105,13 +105,14 @@ final class BionicMeleeController {
 					continue;
 				SurgicalAssembly.ArmAttackGeometry arm = arms.get(slot);
 				if (operationOwner.isBionicWing(arm)) continue;
-				if (!SlimeBionicCombat.withinStartEnvelope(target.getBoundingBox(), operationOwner.position(), bodyYaw, arm)
+				var range = operationOwner.attackRange(arm);
+				if (!SlimeBionicCombat.withinStartEnvelope(target.getBoundingBox(), operationOwner.position(), bodyYaw, range)
 					|| !BionicMeleeController.hasAttackLineOfSight(operationOwner, target, arm, bodyYaw))
 					continue;
 				// Count coordination before posture filtering, preserving the existing attack cadence.
-				if (SlimeBionicCombat.contributesToCadence(target.getBoundingBox(), operationOwner.position(), bodyYaw, arm))
+				if (SlimeBionicCombat.contributesToCadence(target.getBoundingBox(), operationOwner.position(), bodyYaw, range))
 					cadenceArms++;
-				if (!SlimeBionicCombat.canStart(target.getBoundingBox(), operationOwner.position(), bodyYaw, arm))
+				if (!SlimeBionicCombat.canStart(target.getBoundingBox(), operationOwner.position(), bodyYaw, range))
 					continue;
 				Vec3 origin = SlimeBionicCombat.worldOrigin(operationOwner.position(), bodyYaw, arm);
 				Vec3 aim = SlimeBionicCombat.constrainAim(
@@ -244,7 +245,8 @@ final class BionicMeleeController {
 		Vec3 targetPoint = SlimeBionicCombat.aimPoint(target.getBoundingBox(), origin);
 		if (origin.distanceToSqr(targetPoint) < 1.0e-8d)
 			return true;
-		return operationOwner.level().clip(new ClipContext(origin, targetPoint, ClipContext.Block.COLLIDER,
-			ClipContext.Fluid.NONE, operationOwner)).getType() == HitResult.Type.MISS;
+		ClipContext ray = new ClipContext(origin, targetPoint, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, operationOwner);
+		return operationOwner.level().clip(com.nobodiiiii.createbiotech.content.prosthetic.ProstheticPhysics
+			.attackRay(operationOwner, ray)).getType() == HitResult.Type.MISS;
 	}
 }
