@@ -14,6 +14,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
@@ -34,7 +35,7 @@ final class ChamberFeed implements IFluidHandler {
 	}
 
 	@Nullable
-	LivingEntity createBody(ServerLevel level) {
+	LivingEntity createBody(Level level) {
 		CompoundTag tag = GreenprintData.cultivationEntity(owner.specimen());
 		if (tag == null)
 			return null;
@@ -46,7 +47,7 @@ final class ChamberFeed implements IFluidHandler {
 	}
 
 	// Resolve attributes on assembly, load or a Greenprint change, never during pipe simulation.
-	void bind(ServerLevel level, @Nullable GreenprintModelSize size) {
+	void bind(Level level, @Nullable GreenprintModelSize size) {
 		maxHealth = 0;
 		oversized = false;
 		required = 0;

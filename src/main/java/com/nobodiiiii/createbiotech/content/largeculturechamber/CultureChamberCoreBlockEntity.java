@@ -38,12 +38,12 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Slime;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 
 /** The stand owns the inventory, cultivation cycle and occupant history throughout assembly and repairs. */
@@ -69,6 +69,9 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	@Nullable
 	private ChamberSlimeBatch slimeBatch;
 	private int releaseTicks;
+	// Position relative to the hatch, in the chamber's local axes, for a previously released body.
+	@Nullable
+	private Vec3 packingStart;
 	private boolean ruptured;
 	private boolean dismantling;
 	private boolean resolvingBody;
@@ -77,6 +80,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	private boolean syncGreenprint;
 
 	private ItemStack clientGreenprint = ItemStack.EMPTY;
+	private ItemStack clientPackingBox = ItemStack.EMPTY;
 	private int clientBoxes;
 	private int clientResidents;
 	private boolean clientPackage;
@@ -90,11 +94,11 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		return greenprints;
 	}
 
-	IItemHandler items() {
+	ChamberInventory items() {
 		return inventory;
 	}
 
-	IFluidHandler fluids() {
+	ChamberFeed fluids() {
 		return feed;
 	}
 
@@ -277,6 +281,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 			else if (releasing() && hasPackage())
 				occupants.delayNextGrowth(server.getGameTime());
 			releaseTicks = 0;
+			packingStart = null;
 			floor = ChamberAssembly.restoreShell(server, this);
 			endCultivation(server);
 			ruptured = false;
@@ -368,17 +373,6 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		return true;
 	}
 
-	void insertBoxes(Player player, ItemStack stack) {
-		if (!itemsAvailable() || !(level instanceof ServerLevel))
-			return;
-		int inserted = stack.getCount() - inventory.insertItem(ChamberInventory.INPUT, stack, false).getCount();
-		if (inserted <= 0)
-			return;
-		if (!player.isCreative())
-			stack.shrink(inserted);
-		level.playSound(null, anchor(), SoundEvents.ITEM_FRAME_ADD_ITEM, SoundSource.BLOCKS, .6f, 1f);
-	}
-
 	boolean takeBoxes(Player player) {
 		if (!itemsAvailable())
 			return false;
@@ -441,6 +435,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	}
 
 	void fragmentsReady(ServerLevel server) {
+		inventory.resetPreview();
 		occupants.fragmentsReady(server, slimeBatch);
 		if (!formed() || dismantling || slimeBatch.count() == 0 || ChamberSlimeOutlet.find(server, this).isEmpty())
 			leaveSlimesInside();
@@ -475,8 +470,10 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 			slimeBatch = ChamberSlimeBatch.gatherResidents(worldPosition, occupants.residents);
 			occupants.residents.removeAll(slimeBatch.ids());
 		}
-		if (before != occupants.count())
+		if (before != occupants.count()) {
+			inventory.resetPreview();
 			notifyUpdate();
+		}
 	}
 
 	// A player can still take the last living slime while it is being drawn toward the hatch.
@@ -494,6 +491,56 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	boolean readyToRelease() {
 		return itemsAvailable() && !hasPendingOccupants() && !ruptured && !feed.oversized() && feed.mature()
 			&& !occupants.waitingToRestart(level.getGameTime()) && pulse.ready(feed.required());
+	}
+
+	@Nullable
+	LivingEntity occupyingMimic() {
+		// A pending death also reserves the UUID. Only a living, in-bounds world entity can be boxed.
+		if (!(level instanceof ServerLevel server) || occupants.mimic == null || !itemsAvailable()
+			|| releasing() || ruptured || slimeBatch != null || !occupants.residents.isEmpty())
+			return null;
+		Entity entity = server.getEntity(occupants.mimic);
+		return entity instanceof LivingEntity living && !(living instanceof Player) && living.isAlive()
+			&& living.level() == server && ChamberSpace.contains(dimensions.bounds(anchor(), facing()), living.position())
+			? living : null;
+	}
+
+	private boolean startRequestedRelease(ServerLevel server) {
+		if (resolvingBody || !inventory.takeRequest())
+			return false;
+		LivingEntity target = occupyingMimic();
+		if (occupants.mimic != null && (target == null || ChamberSlimeOutlet.find(server, this).isEmpty()))
+			return false;
+		resolvingBody = true;
+		try {
+			if (!inventory.pack(target))
+				return false;
+			if (target != null) {
+				packingStart = target.position().subtract(Vec3.atBottomCenterOf(anchor().above()))
+					.yRot(facing().toYRot() * Mth.DEG_TO_RAD);
+				occupants.mimic = null;
+				syncGreenprint = true;
+			}
+			feed.reset();
+			pulse.reset();
+			openHatch();
+			// The real box is already stored and locked. Removal must never trigger mimic death.
+			if (target != null)
+				target.discard();
+			notifyUpdate();
+			return true;
+		} finally {
+			resolvingBody = false;
+		}
+	}
+
+	@Nullable
+	Vec3 packingStart() {
+		return packingStart;
+	}
+
+	ItemStack packingBox() {
+		return clientPackingBox;
 	}
 
 	ItemStack boxMimic(ItemStack input) {
@@ -574,6 +621,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 			if (releaseTicks == RELEASE_TICKS - DROP_TICKS)
 				level.playSound(null, anchor(), SoundEvents.SLIME_BLOCK_FALL, SoundSource.BLOCKS, .65f, .8f);
 			if (!releasing()) {
+				packingStart = null;
 				if (slimeBatch != null) {
 					slimeBatch.eject(server, this);
 					leaveSlimesInside();
@@ -608,6 +656,8 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 			tickRuptured(server);
 			return;
 		}
+		if (startRequestedRelease(server))
+			return;
 		if (occupants.count() > 0) {
 			tickOccupants(server);
 			return;
@@ -618,8 +668,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		case ADVANCED -> setChanged();
 		case STARTED, SETTLED, READY -> notifyUpdate();
 		case EXPANDING -> {
-			float progress = (float) feed.consumed() / feed.required();
-			float volume = Mth.clampedLerp(.18f, .6f, progress);
+			float volume = ChamberGrowthPulse.volume(feed.consumed(), feed.required());
 			level.playSound(null, anchor().above(), SoundEvents.SLIME_SQUISH_SMALL, SoundSource.BLOCKS, volume, 1.05f);
 			setChanged();
 		}
@@ -636,12 +685,6 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 			pulse.beginExtension();
 			notifyUpdate();
 			return;
-		}
-		if (inventory.beginRequestedRelease()) {
-			feed.reset();
-			pulse.reset();
-			openHatch();
-			notifyUpdate();
 		}
 	}
 
@@ -670,8 +713,8 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	}
 
 	@Nullable
-	private LivingEntity prepareBody(ServerLevel server) {
-		LivingEntity body = feed.createBody(server);
+	LivingEntity prepareBody(Level world) {
+		LivingEntity body = feed.createBody(world);
 		if (body == null)
 			return null;
 		Direction facing = facing();
@@ -778,6 +821,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		pulse.read(tag, feed.consumed(), false);
 		ruptured = tag.getBoolean("Ruptured");
 		releaseTicks = Mth.clamp(tag.getInt("ReleaseTicks"), 0, RELEASE_TICKS);
+		packingStart = readPackingStart(tag);
 		// Contraptions may restore NBT onto an already placed controller in a watched chunk.
 		syncGreenprint = true;
 	}
@@ -790,6 +834,17 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 			slimeBatch.write(tag);
 		tag.putBoolean("Ruptured", ruptured);
 		tag.putInt("ReleaseTicks", releaseTicks);
+		if (packingStart != null) {
+			tag.putDouble("PackingX", packingStart.x);
+			tag.putDouble("PackingY", packingStart.y);
+			tag.putDouble("PackingZ", packingStart.z);
+		}
+	}
+
+	@Nullable
+	private static Vec3 readPackingStart(CompoundTag tag) {
+		return tag.contains("PackingX") && tag.getInt("ReleaseTicks") > 0
+			? new Vec3(tag.getDouble("PackingX"), tag.getDouble("PackingY"), tag.getDouble("PackingZ")) : null;
 	}
 
 	private CompoundTag writeProgress(CompoundTag tag) {
@@ -807,6 +862,8 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	@Override
 	public CompoundTag writeClient(CompoundTag tag, HolderLookup.Provider registries) {
 		tag.put("Greenprint", greenprint().saveOptional(registries));
+		if (packingStart != null)
+			tag.put("PackingBox", inventory.packedBox().saveOptional(registries));
 		if (specimen != null)
 			tag.put("Specimen", specimen);
 		return writeProgress(tag);
@@ -825,6 +882,11 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	@Override
 	public void readClient(CompoundTag tag, HolderLookup.Provider registries) {
 		dimensions = ChamberDimensions.read(tag);
+		packingStart = readPackingStart(tag);
+		if (packingStart == null)
+			clientPackingBox = ItemStack.EMPTY;
+		else if (tag.contains("PackingBox"))
+			clientPackingBox = ItemStack.parseOptional(registries, tag.getCompound("PackingBox"));
 		if (tag.contains("Greenprint")) {
 			clientGreenprint = ItemStack.parseOptional(registries, tag.getCompound("Greenprint"));
 			specimen = tag.contains("Specimen") ? tag.getCompound("Specimen") : null;
@@ -853,7 +915,8 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		tooltip.add(CBBlocks.LARGE_CULTURE_CHAMBER.get().getName().withStyle(ChatFormatting.GRAY));
 		tooltip.add(Component.translatable(key + "boxes", clientBoxes).withStyle(ChatFormatting.GOLD));
 		if (occupants.mimic != null) {
-			tooltip.add(Component.translatable(key + "waiting_mimic").withStyle(ChatFormatting.YELLOW));
+			tooltip.add(Component.translatable(key + (clientBoxes > 0 ? "waiting_mimic" : "waiting_mimic_box"))
+				.withStyle(ChatFormatting.YELLOW));
 		} else if (slimeBatch != null) {
 			tooltip.add(Component.translatable(key + "slimes", slimeBatch.count()).withStyle(ChatFormatting.GREEN));
 		} else if (clientResidents > 0) {
@@ -876,7 +939,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		} else {
 			tooltip.add(Component.translatable(key + "growth", feed.consumed(), feed.required()).withStyle(ChatFormatting.AQUA));
 		}
-		if (feed.oversized() && !ruptured && !clientPackage)
+		if (feed.oversized() && !ruptured && !clientPackage && !hasPendingOccupants())
 			tooltip.add(Component.translatable(key + "oversized").withStyle(ChatFormatting.RED));
 		return true;
 	}

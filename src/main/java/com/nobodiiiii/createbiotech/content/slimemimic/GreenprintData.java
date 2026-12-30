@@ -30,7 +30,7 @@ public final class GreenprintData {
 
 	private GreenprintData() {}
 
-	static CompoundTag capture(LivingEntity target) throws IOException {
+	public static CompoundTag capture(LivingEntity target) throws IOException {
 		CompoundTag snapshot = snapshot(target);
 		if (snapshot == null)
 			throw new IOException("No recordable body");

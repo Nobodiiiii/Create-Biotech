@@ -47,26 +47,28 @@ public final class GreenprintTooltip implements TooltipModifier {
 		Player player = Minecraft.getInstance().player;
 		if (player == null || !GreenprintItem.isBound(stack))
 			return;
+		Binding key = new Binding(stack.get(AllDataComponents.SCHEMATIC_OWNER),
+			stack.get(AllDataComponents.SCHEMATIC_FILE));
+		Supplier<Details> preview = PREVIEWS.getIfPresent(key);
+		int slot = preview == null ? findSlot(player, stack) : -1;
+		if (preview == null && slot < 0)
+			return;
 		var lines = context.getToolTip();
 		boolean expanded = Screen.hasAltDown();
 		CapturedEntityBoxStatsTooltip.appendHint(lines, expanded);
 		if (!expanded)
 			return;
 
-		Binding key = new Binding(stack.get(AllDataComponents.SCHEMATIC_OWNER),
-			stack.get(AllDataComponents.SCHEMATIC_FILE));
-		Supplier<Details> preview = PREVIEWS.getIfPresent(key);
 		if (preview == null) {
-			Boolean requested = REQUESTS.getIfPresent(key);
-			if (requested == null) {
+			if (REQUESTS.getIfPresent(key) == null) {
 				if (key.owner().length() > GreenprintFiles.MAX_NAME || !GreenprintFiles.validFilename(key.file())) {
 					lines.add(invalid());
 					return;
 				}
-				requested = request(player, stack);
-				REQUESTS.put(key, requested);
+				CBPackets.sendToServer(new GreenprintTooltipRequest(menu(player).containerId, slot));
+				REQUESTS.put(key, Boolean.TRUE);
 			}
-			lines.add(Component.translatable(KEY + (requested ? "loading" : "inventory")).withStyle(ChatFormatting.DARK_GRAY));
+			lines.add(Component.translatable(KEY + "loading").withStyle(ChatFormatting.DARK_GRAY));
 			return;
 		}
 		Details details = preview.get();
@@ -75,18 +77,20 @@ public final class GreenprintTooltip implements TooltipModifier {
 			CapturedEntityBoxStatsTooltip.appendExpanded(details.box(), player.level(), lines);
 	}
 
-	private static boolean request(Player player, ItemStack stack) {
+	private static AbstractContainerMenu menu(Player player) {
 		// The creative picker uses a different slot layout for the same inventory menu id.
-		AbstractContainerMenu menu = player.containerMenu.containerId == player.inventoryMenu.containerId
+		return player.containerMenu.containerId == player.inventoryMenu.containerId
 			? player.inventoryMenu : player.containerMenu;
+	}
+
+	private static int findSlot(Player player, ItemStack stack) {
+		AbstractContainerMenu menu = menu(player);
 		for (int i = 0; i < menu.slots.size(); i++) {
 			var slot = menu.getSlot(i);
-			if (slot.isActive() && ItemStack.isSameItemSameComponents(stack, slot.getItem())) {
-				CBPackets.sendToServer(new GreenprintTooltipRequest(menu.containerId, i));
-				return true;
-			}
+			if (slot.isActive() && ItemStack.isSameItemSameComponents(stack, slot.getItem()))
+				return i;
 		}
-		return false;
+		return -1;
 	}
 
 	/** A table write can replace a file under the same name. Use its fresh preview even for existing sheets. */

@@ -61,7 +61,7 @@ public final class LargeCultureChamberRenderer implements BlockEntityRenderer<Cu
 			CBPackets.sendToServer(new SlimeMimicDeathGeometryPacket(request.entityId(), cubes));
 	}
 
-	private static void orient(PoseStack pose, Direction facing) {
+	static void orient(PoseStack pose, Direction facing) {
 		pose.translate(.5, 0, .5);
 		pose.mulPose(Axis.YP.rotationDegrees(-facing.toYRot()));
 	}
@@ -98,16 +98,29 @@ public final class LargeCultureChamberRenderer implements BlockEntityRenderer<Cu
 
 	@Override
 	public boolean shouldRender(CultureChamberCoreBlockEntity be, Vec3 camera) {
-		return be.formed() && (BlockEntityRenderer.super.shouldRender(be, camera)
-			|| getRenderBoundingBox(be).distanceToSqr(camera) < Mth.square(getViewDistance()));
+		return BlockEntityRenderer.super.shouldRender(be, camera)
+			|| be.formed() && getRenderBoundingBox(be).distanceToSqr(camera) < Mth.square(getViewDistance());
 	}
 
 	@Override
 	public void render(CultureChamberCoreBlockEntity be, float partialTick, PoseStack pose,
 		MultiBufferSource buffer, int packedLight, int overlay) {
-		BlockState state = be.getBlockState();
-		if (be.getLevel() == null || !be.formed() || !be.releasing() && be.greenprint().isEmpty())
+		if (be.getLevel() == null)
 			return;
+		if (!be.formed()) {
+			pose.pushPose();
+			try {
+				orient(pose, be.facing());
+				pose.translate(0, .5, 0);
+				CultureChamberCoreItemRenderer.renderTotem(be.getLevel(), pose, buffer, packedLight, overlay);
+			} finally {
+				pose.popPose();
+			}
+			return;
+		}
+		if (!be.releasing() && be.greenprint().isEmpty())
+			return;
+		BlockState state = be.getBlockState();
 		BlockPos hatch = be.anchor();
 		// All chamber-local transforms and death geometry still originate at the hatch.
 		pose.pushPose();
@@ -121,8 +134,9 @@ public final class LargeCultureChamberRenderer implements BlockEntityRenderer<Cu
 
 	private void renderAtHatch(CultureChamberCoreBlockEntity be, BlockState state, float partialTick, PoseStack pose,
 		MultiBufferSource buffer, int insideLight) {
-		// Queue the mesh before the first fill and use its full resting bounds for the hatch.
-		var body = GreenprintPreview.growingBody(be.specimen());
+		// A captured occupant can be unrelated to the Greenprint currently on the stand.
+		var body = be.packingStart() != null ? GreenprintPreview.packedBody(be.packingBox())
+			: GreenprintPreview.growingBody(be.specimen());
 		boolean direct = be.slimeBatch() == null && body != null && body.span() <= 1 && body.height() <= 1;
 		float descent = 0;
 		if (be.releasing()) {
@@ -134,17 +148,17 @@ public final class LargeCultureChamberRenderer implements BlockEntityRenderer<Cu
 			float close = ChamberGrowthPulse.smooth(RELEASE_TICKS - CLOSE_TICKS, RELEASE_TICKS, time);
 			ChamberHatch.render(state, pose, buffer, insideLight, open - close, time < openTicks ? descent : 0);
 		}
-		if (be.greenprint().isEmpty())
-			return;
 		Direction facing = state.getValue(LargeCultureChamberBlock.FACING);
 		ChamberDimensions size = be.dimensions();
-		int light = LevelRenderer.getLightColor(be.getLevel(), be.getBlockPos().relative(facing));
 		pose.pushPose();
 		try {
 			orient(pose, facing);
 			if (body != null && !body.parts().isEmpty())
 				ChamberGrowthRenderer.render(be, body, direct, be.slimeBatch() == null ? descent : 0,
 					partialTick, pose, buffer, insideLight);
+			if (be.greenprint().isEmpty())
+				return;
+			int light = LevelRenderer.getLightColor(be.getLevel(), be.getBlockPos().relative(facing));
 			pose.translate(size.frontOffset() - .5, 0, size.frontDistance() - .5);
 			CachedBuffers.partial(PAPER, state).light(light).renderInto(pose, buffer.getBuffer(RenderType.cutout()));
 

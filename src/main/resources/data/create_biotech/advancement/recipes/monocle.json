@@ -1,15 +1,15 @@
 {
   "parent": "minecraft:recipes/root",
   "criteria": {
-    "has_goggles": {
+    "has_gold_plate": {
       "trigger": "minecraft:inventory_changed",
-      "conditions": { "items": [{ "items": ["create:goggles"] }] }
+      "conditions": { "items": [{ "items": "#c:plates/gold" }] }
     },
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": { "recipe": "create_biotech:monocle" }
     }
   },
-  "requirements": [["has_goggles", "has_the_recipe"]],
+  "requirements": [["has_gold_plate", "has_the_recipe"]],
   "rewards": { "recipes": ["create_biotech:monocle"] }
 }

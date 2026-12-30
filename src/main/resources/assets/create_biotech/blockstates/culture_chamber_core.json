@@ -1,12 +1,16 @@
 {
   "variants": {
-    "facing=south,joined=false": {"model": "create_biotech:block/culture_chamber_core"},
-    "facing=south,joined=true": {"model": "create_biotech:block/large_culture_chamber/part_7"},
-    "facing=west,joined=false": {"model": "create_biotech:block/culture_chamber_core", "y": 90},
-    "facing=west,joined=true": {"model": "create_biotech:block/large_culture_chamber/part_7", "y": 90},
-    "facing=north,joined=false": {"model": "create_biotech:block/culture_chamber_core", "y": 180},
-    "facing=north,joined=true": {"model": "create_biotech:block/large_culture_chamber/part_7", "y": 180},
-    "facing=east,joined=false": {"model": "create_biotech:block/culture_chamber_core", "y": 270},
-    "facing=east,joined=true": {"model": "create_biotech:block/large_culture_chamber/part_7", "y": 270}
+    "facing=south,formed=false,joined=false": {"model": "create_biotech:block/culture_chamber_core"},
+    "facing=south,formed=false,joined=true": {"model": "create_biotech:block/large_culture_chamber/core_joined"},
+    "facing=south,formed=true": {"model": "create_biotech:block/large_culture_chamber/part_7"},
+    "facing=west,formed=false,joined=false": {"model": "create_biotech:block/culture_chamber_core", "y": 90},
+    "facing=west,formed=false,joined=true": {"model": "create_biotech:block/large_culture_chamber/core_joined", "y": 90},
+    "facing=west,formed=true": {"model": "create_biotech:block/large_culture_chamber/part_7", "y": 90},
+    "facing=north,formed=false,joined=false": {"model": "create_biotech:block/culture_chamber_core", "y": 180},
+    "facing=north,formed=false,joined=true": {"model": "create_biotech:block/large_culture_chamber/core_joined", "y": 180},
+    "facing=north,formed=true": {"model": "create_biotech:block/large_culture_chamber/part_7", "y": 180},
+    "facing=east,formed=false,joined=false": {"model": "create_biotech:block/culture_chamber_core", "y": 270},
+    "facing=east,formed=false,joined=true": {"model": "create_biotech:block/large_culture_chamber/core_joined", "y": 270},
+    "facing=east,formed=true": {"model": "create_biotech:block/large_culture_chamber/part_7", "y": 270}
   }
 }

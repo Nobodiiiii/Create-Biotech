@@ -5,11 +5,11 @@ import net.minecraft.util.Mth;
 
 /** Server-timed growth and the final burst share a clock. Both endpoints are already consumed amounts. */
 final class ChamberGrowthPulse {
-	private static final int INTERVAL = 20;
+	static final int INTERVAL = 20;
 	private static final int ANIMATION_TICKS = 15;
 	private static final int SQUASH_END = ANIMATION_TICKS / 4;
 	private static final int EXPAND_END = ANIMATION_TICKS * 5 / 8;
-	private static final int READY_AT = ANIMATION_TICKS + 10;
+	static final int READY_AT = ANIMATION_TICKS + 10;
 	private static final int BURST_AT = ANIMATION_TICKS + SQUASH_END;
 	private static final int EMERGE_AT = 2 * ANIMATION_TICKS;
 	private static final int MAX_AGE = Math.max(INTERVAL - 1, Math.max(READY_AT, EMERGE_AT));
@@ -19,6 +19,10 @@ final class ChamberGrowthPulse {
 	private int age;
 
 	enum Event { NONE, ADVANCED, STARTED, EXPANDING, SETTLED, READY }
+
+	static float volume(long consumed, long required) {
+		return Mth.clampedLerp(.18f, .6f, (float) consumed / required);
+	}
 
 	void reset() {
 		from = to = 0;

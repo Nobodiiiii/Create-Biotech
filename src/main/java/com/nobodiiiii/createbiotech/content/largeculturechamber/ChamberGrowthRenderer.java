@@ -109,13 +109,19 @@ final class ChamberGrowthRenderer {
 			float settle = t + t * t * (1 - t);
 			floor -= settle * Math.max(0, body.height() * height - ChamberSpace.WELL_HEIGHT);
 		}
-		// Even spans put the chamber center between blocks.
-		pose.translate(chamber.centerOffsetX() * (1 - align), floor, chamber.centerOffsetZ() * (1 - align));
+		// Live occupants slide from their actual position. A growing model starts at the chamber center.
+		Vec3 start = be.packingStart();
+		float x = (start == null ? chamber.centerOffsetX() : (float) start.x) * (1 - align);
+		float z = (start == null ? chamber.centerOffsetZ() : (float) start.z) * (1 - align);
+		if (start != null)
+			floor += (float) start.y * (1 - align);
+		pose.translate(x, floor, z);
 		pose.scale(width, height, depth);
 		// Apply breathing and pulse to each clearance in the model's local coordinate system.
-		float wallX = ChamberSpace.wall(chamber.width(), chamber.centerOffsetX() * align) / width;
-		float wallZ = ChamberSpace.wall(chamber.depth(), chamber.centerOffsetZ() * align) / depth;
-		float ceiling = ChamberSpace.maxHeight(chamber) / height;
+		float wallX = Math.max(ChamberSpace.CLEARANCE, ChamberSpace.wall(chamber.width(), chamber.centerOffsetX() - x)) / width;
+		float wallZ = Math.max(ChamberSpace.CLEARANCE, ChamberSpace.wall(chamber.depth(), chamber.centerOffsetZ() - z)) / depth;
+		float rise = start == null ? 0 : Math.max(0, floor - ChamberSpace.FLOOR);
+		float ceiling = Math.max(ChamberSpace.CLEARANCE, ChamberSpace.maxHeight(chamber) - rise) / height;
 		// Keep vertices hidden by the lining from poking out of the underside of the base.
 		float minY = floor < ChamberSpace.CLEARANCE ? (ChamberSpace.CLEARANCE - floor) / height : 0;
 		boolean fits = body.width() <= wallX * 2 && body.depth() <= wallZ * 2 && body.height() <= ceiling;

@@ -8,6 +8,8 @@ import com.nobodiiiii.createbiotech.content.largeculturechamber.ChamberSlimeBatc
 import com.nobodiiiii.createbiotech.entity.SlimeMimicCubeEntity;
 
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -36,19 +38,10 @@ public final class SlimeMimicFragmentSpawner {
 	static boolean spawn(ServerLevel level, MimicProfile profile, int cube, List<Vec3> corners,
 		@Nullable java.util.UUID owner, boolean livestock, @Nullable SlimeMimicDeathImpulse impulse,
 		@Nullable ChamberSlimeBatch batch) {
-		if (level == null || profile == null || profile.isProsthetic() || cube < 0)
-			return false;
-		Measure measure = measure(corners);
-		if (measure == null)
-			return false;
-		SlimeMimicCubeEntity fragment = SlimeMimicCubeEntity.create(level, profile, cube, measure.center,
-			(float) measure.width, (float) measure.height, (float) measure.depth,
-			measure.volume, slimeSize(measure.volume), corners);
+		SlimeMimicCubeEntity fragment = create(level, profile, cube, corners, impulse);
 		if (fragment == null)
 			return false;
 		fragment.setSlimeOwner(owner, livestock);
-		if (impulse != null)
-			impulse.launch(fragment, measure.center);
 		if (batch != null && fragment.slimeSize() > 0)
 			fragment.setChamberCore(batch.corePos());
 		if (!level.addFreshEntity(fragment))
@@ -56,6 +49,28 @@ public final class SlimeMimicFragmentSpawner {
 		if (batch != null && fragment.chamberCore() != null)
 			batch.track(fragment.getUUID());
 		return true;
+	}
+
+	@Nullable
+	public static SlimeMimicCubeEntity chamberFragment(LivingEntity body, MimicProfile profile, SlimeMimicCubeGeometry cube) {
+		return create(body.level(), profile, cube.cube(), cube.corners(),
+			SlimeMimicDeathImpulse.capture(body, body.damageSources().generic()));
+	}
+
+	@Nullable
+	private static SlimeMimicCubeEntity create(Level level, MimicProfile profile, int cube, List<Vec3> corners,
+		@Nullable SlimeMimicDeathImpulse impulse) {
+		if (level == null || profile == null || profile.isProsthetic() || cube < 0)
+			return null;
+		Measure measure = measure(corners);
+		if (measure == null)
+			return null;
+		SlimeMimicCubeEntity fragment = SlimeMimicCubeEntity.create(level, profile, cube, measure.center,
+			(float) measure.width, (float) measure.height, (float) measure.depth,
+			measure.volume, slimeSize(measure.volume), corners);
+		if (fragment != null && impulse != null)
+			impulse.launch(fragment, measure.center);
+		return fragment;
 	}
 
 	public static int slimeSize(double volume) {

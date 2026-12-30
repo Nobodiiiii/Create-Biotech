@@ -5,7 +5,6 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 import com.mojang.serialization.MapCodec;
-import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.content.largeculturechamber.ChamberAssembly.Source;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
 import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
@@ -138,23 +137,18 @@ public class LargeCultureChamberBlock extends HorizontalDirectionalBlock
 
 	static ItemInteractionResult interact(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player,
 		InteractionHand hand, BlockHitResult hit) {
-		boolean box = CapturedEntityBoxHelper.isEmptyBox(stack);
-		if (!box && !stack.is(CBItems.GREENPRINT.get()))
+		if (!stack.is(CBItems.GREENPRINT.get()))
 			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
-		if (player.isSpectator() || !player.mayBuild() || !box && !GreenprintItem.isBound(stack))
+		if (player.isSpectator() || !player.mayBuild() || !GreenprintItem.isBound(stack))
 			return ItemInteractionResult.FAIL;
 		var be = controller(level, pos, state);
 		if (be == null)
 			return ItemInteractionResult.FAIL;
 		// A missed slot must not fall through to opening the held Greenprint.
-		if (!box && !GreenprintHolder.isTargeted(state, player, hit, be))
+		if (!GreenprintHolder.isTargeted(state, player, hit, be))
 			return ItemInteractionResult.CONSUME;
-		if (!level.isClientSide) {
-			if (box)
-				be.insertBoxes(player, stack);
-			else
-				be.exchangeGreenprint(player, hand);
-		}
+		if (!level.isClientSide)
+			be.exchangeGreenprint(player, hand);
 		return ItemInteractionResult.sidedSuccess(level.isClientSide);
 	}
 

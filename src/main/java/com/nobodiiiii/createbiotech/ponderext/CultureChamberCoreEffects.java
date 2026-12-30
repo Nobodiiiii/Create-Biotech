@@ -1,0 +1,33 @@
+package com.nobodiiiii.createbiotech.ponderext;
+
+import com.nobodiiiii.createbiotech.content.largeculturechamber.ChamberPonder;
+import com.nododiiiii.ponderer.runtime.api.RuntimeEngine;
+import net.minecraft.world.entity.EntityType;
+
+/** Each action owns one animation. Timing, controls and block changes stay in the editable scene. */
+final class CultureChamberCoreEffects {
+    private static final String PREFIX = "create_biotech:java/culture_chamber_core/";
+
+    private CultureChamberCoreEffects() {}
+
+    static void install(RuntimeEngine engine) {
+        engine.steps().registerJava(PREFIX + "cow", "装入牛的绿图", ctx ->
+            ctx.builder().addInstruction(scene -> ChamberPonder.insert(scene, EntityType.COW)));
+        engine.steps().registerJava(PREFIX + "ravager", "装入劫掠兽的绿图", ctx ->
+            ctx.builder().addInstruction(scene -> ChamberPonder.insert(scene, EntityType.RAVAGER)));
+        engine.steps().registerJava(PREFIX + "grow", "培养至长成", ctx ->
+            ctx.builder().addInstruction(new ChamberPonder.Growth(false)));
+        engine.steps().registerJava(PREFIX + "grow_partial", "培养至中途", ctx ->
+            ctx.builder().addInstruction(new ChamberPonder.Growth(true)));
+        engine.steps().registerJava(PREFIX + "remove", "取下绿图", ctx ->
+            ctx.builder().addInstruction(new ChamberPonder.Removal()));
+        engine.steps().registerJava(PREFIX + "emerge", "破仓后放出拟态生物", ctx ->
+            ctx.builder().addInstruction(ChamberPonder::emerge));
+        engine.steps().registerJava(PREFIX + "collect", "收集并排出史莱姆", ctx ->
+            ctx.builder().addInstruction(new ChamberPonder.Collect()));
+        engine.steps().registerJava(PREFIX + "input", "通过漏斗送入空纸箱", ctx ->
+            ctx.builder().addInstruction(new ChamberPonder.BoxTransfer(true)));
+        engine.steps().registerJava(PREFIX + "output", "装箱并从漏斗输出", ctx ->
+            ctx.builder().addInstruction(new ChamberPonder.BoxTransfer(false)));
+    }
+}

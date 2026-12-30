@@ -17,6 +17,7 @@ import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
 import com.nobodiiiii.createbiotech.content.capturenet.client.CaptureNetRenderer;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogItem;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogItemRenderer;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.CultureChamberCoreItemRenderer;
 import com.nobodiiiii.createbiotech.content.magmabelt.MagmaBeltBlock;
 import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltBlock;
 import com.nobodiiiii.createbiotech.content.processing.basin.CapturedSmallSlimeItem;
@@ -108,6 +109,8 @@ final class CBClientExtensions {
 			return SimpleCustomRenderer.create(item, new ButterCatItemRenderer());
 		if (item instanceof CapturedEntityBoxItem)
 			return SimpleCustomRenderer.create(item, new CapturedEntityBoxItemRenderer());
+		if (item == CBItems.CULTURE_CHAMBER_CORE.get())
+			return SimpleCustomRenderer.create(item, new CultureChamberCoreItemRenderer());
 		if (item == CBItems.BIONIC_MECHANISM.get())
 			return SimpleCustomRenderer.create(item, new BionicMechanismItemRenderer());
 		if (item instanceof SurgicalKitItem)

@@ -8,6 +8,7 @@ public final class PonderExtensions {
     public static void install(RuntimeEngine engine) {
         ButterCatEngineEffects.install(engine);
         CreeperBlastChamberEffects.install(engine);
+        CultureChamberCoreEffects.install(engine);
         ExperiencePumpOrbEffects.install(engine);
         PowerBeltConnectorEffects.install(engine);
         PoweredCaptureNetEffects.install(engine);

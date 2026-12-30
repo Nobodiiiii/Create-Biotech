@@ -1,6 +1,6 @@
 # 思索场景与自动导出
 
-22 组场景使用 Ponderer 的标准 **Java + Lib** 导出结构。`ponder/generated/` 和 `.ponderer-export/manifest.json` 由真实导出器生成；可以手改场景中的 `JavaScene` 数据调用，Java 实现放在独立扩展类中。
+23 组场景使用 Ponderer 的标准 **Java + Lib** 导出结构。`ponder/generated/` 和 `.ponderer-export/manifest.json` 记录场景源码和导出清单。可以手改场景中的 `JavaScene` 数据调用，Java 实现放在独立扩展类中。
 
 Java 输出使用直接参数调用，每个分段独立成方法，例如 `scene.idle(20)`、`scene.keyframe().showText(...)` 和 `scene.setBlock(...)`。步骤 ID 全部由 API 内部生成和保存，插入步骤无需编号；源码无需 `.at(...)`，也没有额外的 ID 对照资源。
 
@@ -26,6 +26,16 @@ Java 输出使用直接参数调用，每个分段独立成方法，例如 `scen
 生成 Java 使用 `scene.showText(text("scene_1.text_1"), ...)` 引用文本，正文和标题分别维护在各场景的 `zh_cn.json` / `en_us.json` 中，不再合并进模组总语言文件。已有文本键在调整步骤顺序时保留；手写内容可使用语义键。Lib 负责语言选择、英文回退、资源包覆盖和重载。编辑器直接写回目标工程的 Java 与独立文本资源。
 
 文本取值 Mixin 随 Lib 分发并由导出能力声明启用，无需给本模组添加 Mixin 配置。资源包可覆盖单个场景的单个语言文件；该文件整体替换，缺少的条目回退到英文。署名分类的中英文资源统一由 Lib 提供。
+
+## 培养仓核心
+
+`create_biotech:culture_chamber_core` 只绑定培养仓核心，分为介绍、搭建、运作、取换绿图和超大生物五章。场景见 `ponder/generated/scenes/GeneratedCultureChamberCore_b414eb9e.java`，中英文字幕在 `assets/create_biotech/ponderer/texts/culture_chamber_core/`。
+
+各章共用 `generated/ponderer/basic_xl` 底板。`assets/create_biotech/ponder/generated/create_biotech/culture_chamber_core/` 中的 `base` 和 `walls` 分别展示拼合的底座和三层玻璃板。`standard` 为 3×4×3，`expanded` 为 5×5×4。扩建时向西和向南延伸，保持朝北的核心在 `(4, 1, 3)`。
+
+五章保持默认视角。运作演示只在 `(2, 1, 4)` 放一个朝西的漏斗。扳手切换其 `extracting` 状态，沿用 `ref/1.21.1/Create/src/main/java/com/simibubi/create/content/logistics/funnel/FunnelBlock.java` 的 `onWrenched` 逻辑。绿图操作提示带 `PonderGreenprint` 标记，仅用于显示已写入的图标。
+
+`ponderext/CultureChamberCoreEffects.java` 注册动作，`content/largeculturechamber/ChamberPonder.java` 复用培养仓的绿图快照、生长、装箱和解体逻辑。取图时按当前模型的体块生成碎块，收集时沿用这些碎块变成的史莱姆。等待、操作提示、漏斗换向和仓壁破裂均在可编辑的场景中。生长第 98 刻破仓，首刻计入动作，故调用后等待 97 刻再移除仓壁和顶盖。模型再舒展 12 刻后放出活体。
 
 ## 动力捕捉网
 

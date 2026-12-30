@@ -93,7 +93,7 @@ public final class BakedCapturedEntityIcon {
 	}
 
 	/** Keep the complete model, centered horizontally with its lowest vertex on the floor. */
-	static BakedCapturedEntityIcon bakeBody(LivingEntity entity, boolean cultivation) {
+	public static BakedCapturedEntityIcon bakeBody(LivingEntity entity, boolean cultivation) {
 		Builder builder = builder();
 		try (CapturedEntityRenderTime.Scope ignored = CapturedEntityRenderTime.open()) {
 			// A devourer already draws its own gel shell and never goes through mimic conversion.

@@ -192,6 +192,18 @@ public class CapturedEntityBoxHelper {
 		return true;
 	}
 
+	/** Read-only package preview for a live target. Do not detach it or run capture events here. */
+	public static ItemStack previewCapture(ItemStack emptyBox, LivingEntity target) {
+		ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType());
+		if (id == null || target instanceof Player || !target.isAlive())
+			return ItemStack.EMPTY;
+		CompoundTag snapshot = target.saveWithoutId(new CompoundTag());
+		snapshot.putString("id", id.toString());
+		snapshot.remove("Passengers");
+		snapshot.remove("leash");
+		return boxSnapshot(emptyBox, snapshot, target.getHealth());
+	}
+
 	/** Package a detached snapshot without spawning or capturing a live world entity. */
 	public static ItemStack boxSnapshot(ItemStack emptyBox, CompoundTag snapshot, float health) {
 		EntityType<?> type = EntityType.byString(snapshot.getString("id")).orElse(null);

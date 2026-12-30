@@ -8,6 +8,7 @@ import com.nobodiiiii.createbiotech.content.largeculturechamber.CultureChamberCo
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
 
+import net.createmod.ponder.api.level.PonderLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -202,7 +203,8 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 				return;
 			}
 			setDeltaMovement(Vec3.ZERO);
-			if (!level().isClientSide) {
+			// A Ponder world has no server to send the landing and morph transition.
+			if (!level().isClientSide || level() instanceof PonderLevel) {
 				morphTicks = 0;
 				// Use the ordinary entity rotation update and save data for the settled heading.
 				if (slimeSize > 0)
@@ -286,7 +288,7 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 
 	@Nullable
 	public Slime finishedSlime() {
-		if (slimeSize <= 0 || !fullyMorphed() || level().isClientSide)
+		if (slimeSize <= 0 || !fullyMorphed() || level().isClientSide && !(level() instanceof PonderLevel))
 			return null;
 		if (finishedSlime != null)
 			return finishedSlime;

@@ -29,7 +29,7 @@ public class GreenprintItem extends Item {
 		super(properties);
 	}
 
-	static ItemStack create(String owner, String file) {
+	public static ItemStack create(String owner, String file) {
 		ItemStack result = new ItemStack(CBItems.GREENPRINT.get());
 		result.set(AllDataComponents.SCHEMATIC_OWNER, owner);
 		result.set(AllDataComponents.SCHEMATIC_FILE, file);

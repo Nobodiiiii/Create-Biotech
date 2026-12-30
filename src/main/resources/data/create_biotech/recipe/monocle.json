@@ -1,9 +1,23 @@
 {
-  "type": "minecraft:crafting_shapeless",
+  "type": "minecraft:crafting_shaped",
   "category": "equipment",
-  "ingredients": [
-    { "item": "create:goggles" },
-    { "item": "minecraft:spider_eye" }
+  "key": {
+    "G": {
+      "tag": "c:glass_blocks"
+    },
+    "P": {
+      "tag": "c:plates/gold"
+    },
+    "S": {
+      "tag": "c:strings"
+    }
+  },
+  "pattern": [
+    "PG",
+    "S "
   ],
-  "result": { "id": "create_biotech:monocle" }
+  "result": {
+    "count": 1,
+    "id": "create_biotech:monocle"
+  }
 }

@@ -4,7 +4,8 @@
   "textures": {
     "particle": "create_biotech:block/biotech_casing",
     "atlas": "create_biotech:block/large_culture_chamber/atlas",
-    "casing": "create_biotech:block/biotech_casing"
+    "casing": "create_biotech:block/biotech_casing",
+    "glass": "minecraft:block/glass"
   },
   "render_type": "minecraft:cutout",
   "elements": [
@@ -12,7 +13,7 @@
       "from": [
         0,
         0,
-        0
+        12
       ],
       "to": [
         16,
@@ -33,18 +34,9 @@
           "texture": "#atlas",
           "uv": [
             2.0,
-            2.5,
+            1.0,
             4.0,
             0.5
-          ]
-        },
-        "down": {
-          "texture": "#atlas",
-          "uv": [
-            2.0,
-            3.5,
-            4.0,
-            5.5
           ]
         }
       }
@@ -53,7 +45,7 @@
       "from": [
         0,
         6,
-        0
+        10
       ],
       "to": [
         16,
@@ -411,6 +403,274 @@
     {
       "from": [
         0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        0,
+        16
+      ],
+      "faces": {
+        "down": {
+          "texture": "#atlas",
+          "uv": [
+            2.0,
+            3.5,
+            4.0,
+            5.5
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        14,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#casing",
+          "cullface": "north"
+        },
+        "down": {
+          "texture": "#atlas",
+          "uv": [
+            2.0,
+            0.5,
+            4.0,
+            1.75
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        2,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#casing",
+          "cullface": "north"
+        },
+        "up": {
+          "texture": "#atlas",
+          "uv": [
+            2.0,
+            1.75,
+            4.0,
+            0.5
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        2,
+        0
+      ],
+      "to": [
+        2,
+        14,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#casing",
+          "cullface": "north"
+        },
+        "east": {
+          "texture": "#atlas",
+          "uv": [
+            3.25,
+            0.75,
+            2.0,
+            2.25
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        14,
+        2,
+        0
+      ],
+      "to": [
+        16,
+        14,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#casing",
+          "cullface": "north"
+        },
+        "west": {
+          "texture": "#atlas",
+          "uv": [
+            2.0,
+            0.75,
+            3.25,
+            2.25
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        2,
+        0.5
+      ],
+      "to": [
+        14,
+        14,
+        0.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#glass",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "north"
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        0,
+        10
+      ],
+      "to": [
+        16,
+        16,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#casing"
+        }
+      }
+    },
+    {
+      "from": [
+        13,
+        13,
+        0
+      ],
+      "to": [
+        14,
+        14,
+        0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#casing",
+          "uv": [
+            2,
+            2,
+            3,
+            3
+          ],
+          "cullface": "north"
+        }
+      }
+    },
+    {
+      "from": [
+        13,
+        2,
+        0
+      ],
+      "to": [
+        14,
+        3,
+        0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#casing",
+          "uv": [
+            2,
+            13,
+            3,
+            14
+          ],
+          "cullface": "north"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        13,
+        0
+      ],
+      "to": [
+        3,
+        14,
+        0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#casing",
+          "uv": [
+            13,
+            2,
+            14,
+            3
+          ],
+          "cullface": "north"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        2,
+        0
+      ],
+      "to": [
+        3,
+        3,
+        0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#casing",
+          "uv": [
+            13,
+            13,
+            14,
+            14
+          ],
+          "cullface": "north"
+        }
+      }
+    },
+    {
+      "from": [
+        0,
         16,
         0
       ],
@@ -453,126 +713,6 @@
             16
           ],
           "cullface": "up"
-        }
-      }
-    },
-    {
-      "from": [
-        0,
-        13,
-        0
-      ],
-      "to": [
-        16,
-        16,
-        0
-      ],
-      "faces": {
-        "north": {
-          "texture": "#casing",
-          "uv": [
-            0,
-            0,
-            16,
-            3
-          ],
-          "cullface": "north"
-        }
-      }
-    },
-    {
-      "from": [
-        13,
-        3,
-        0
-      ],
-      "to": [
-        16,
-        13,
-        0
-      ],
-      "faces": {
-        "north": {
-          "texture": "#casing",
-          "uv": [
-            0,
-            3,
-            3,
-            13
-          ],
-          "cullface": "north"
-        }
-      }
-    },
-    {
-      "from": [
-        3,
-        3,
-        0
-      ],
-      "to": [
-        13,
-        13,
-        0
-      ],
-      "faces": {
-        "north": {
-          "texture": "#atlas",
-          "uv": [
-            7.0,
-            8.0,
-            8.25,
-            9.25
-          ],
-          "cullface": "north"
-        }
-      }
-    },
-    {
-      "from": [
-        0,
-        3,
-        0
-      ],
-      "to": [
-        3,
-        13,
-        0
-      ],
-      "faces": {
-        "north": {
-          "texture": "#casing",
-          "uv": [
-            13,
-            3,
-            16,
-            13
-          ],
-          "cullface": "north"
-        }
-      }
-    },
-    {
-      "from": [
-        0,
-        0,
-        0
-      ],
-      "to": [
-        16,
-        3,
-        0
-      ],
-      "faces": {
-        "north": {
-          "texture": "#casing",
-          "uv": [
-            0,
-            13,
-            16,
-            16
-          ],
-          "cullface": "north"
         }
       }
     },

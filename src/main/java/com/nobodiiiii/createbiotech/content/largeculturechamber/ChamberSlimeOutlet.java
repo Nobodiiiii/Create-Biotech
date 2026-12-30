@@ -23,12 +23,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.monster.Slime;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 /** Only the four box outputs can discharge slimes. The front is reserved for Greenprints. */
 record ChamberSlimeOutlet(FunnelBlockEntity funnel, Direction facing, Vec3 position) {
-	static List<ChamberSlimeOutlet> find(ServerLevel level, CultureChamberCoreBlockEntity chamber) {
+	static List<ChamberSlimeOutlet> find(Level level, CultureChamberCoreBlockEntity chamber) {
 		List<ChamberSlimeOutlet> outlets = new ArrayList<>(4);
 		BlockPos anchor = chamber.anchor();
 		Direction front = chamber.getBlockState().getValue(LargeCultureChamberBlock.FACING);
@@ -42,7 +43,7 @@ record ChamberSlimeOutlet(FunnelBlockEntity funnel, Direction facing, Vec3 posit
 		return outlets;
 	}
 
-	private static void check(ServerLevel level, BlockPos pos, Direction side, List<ChamberSlimeOutlet> outlets) {
+	private static void check(Level level, BlockPos pos, Direction side, List<ChamberSlimeOutlet> outlets) {
 		if (!level.isLoaded(pos) || !(level.getBlockEntity(pos) instanceof FunnelBlockEntity funnel))
 			return;
 		BlockState state = funnel.getBlockState();
@@ -70,7 +71,7 @@ record ChamberSlimeOutlet(FunnelBlockEntity funnel, Direction facing, Vec3 posit
 		outlets.add(new ChamberSlimeOutlet(funnel, side, output));
 	}
 
-	private static boolean pushesToBelt(ServerLevel level, BlockPos pos, BlockState state, Direction side) {
+	private static boolean pushesToBelt(Level level, BlockPos pos, BlockState state, Direction side) {
 		var shape = state.getValue(BeltFunnelBlock.SHAPE);
 		if (shape == BeltFunnelBlock.Shape.PUSHING || shape == BeltFunnelBlock.Shape.PULLING)
 			return shape == BeltFunnelBlock.Shape.PUSHING;
@@ -86,6 +87,12 @@ record ChamberSlimeOutlet(FunnelBlockEntity funnel, Direction facing, Vec3 posit
 
 	record Passenger(Slime slime, @Nullable SlimeMimicCubeEntity fragment) {}
 
+	Vec3 target(Slime slime) {
+		// Restore full size outside the machine, keeping larger bodies clear of the base.
+		double extra = facing == Direction.DOWN ? slime.getBbHeight() - 1 : (slime.getBbWidth() - 1) / 2;
+		return position.relative(facing, Math.max(0, extra));
+	}
+
 	void release(ServerLevel level, List<Passenger> group, Set<UUID> remaining) {
 		boolean emitted = false;
 		for (int i = 0; i < group.size(); i++) {
@@ -93,10 +100,7 @@ record ChamberSlimeOutlet(FunnelBlockEntity funnel, Direction facing, Vec3 posit
 			Slime slime = group.get(i).slime();
 			if (!slime.isAlive() || fragment != null && fragment.isRemoved())
 				continue;
-			// Restore full size outside the machine, keeping larger bodies clear of the base.
-			double extra = facing == Direction.DOWN ? slime.getBbHeight() - 1 : (slime.getBbWidth() - 1) / 2;
-			Vec3 target = position.relative(facing, Math.max(0, extra));
-			if (CapturedSmallSlimeItem.materializeSlime(level, target, slime, i, group.size())) {
+			if (CapturedSmallSlimeItem.materializeSlime(level, target(slime), slime, i, group.size())) {
 				remaining.remove(fragment == null ? slime.getUUID() : fragment.getUUID());
 				if (fragment != null)
 					fragment.discard();

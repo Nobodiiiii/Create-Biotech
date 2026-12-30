@@ -1,0 +1,19 @@
+{
+  "assembly.facing": "Face the holder outwards. Place the core along an edge, away from the corners",
+  "assembly.size": "The minimum size is 3×4×3 (width × height × depth). Each side can reach 32 blocks",
+  "assembly.title": "Large Culture Chamber: Assembly",
+  "assembly.walls": "Build the walls up to the roof with Glass Panes or Framed Glass Panes. Leave the inside empty",
+  "exchange.clear": "If you remove or swap the Greenprint mid-growth, clear the slimes before restarting",
+  "exchange.mature": "Remove the Greenprint after growth to release the mimic inside",
+  "exchange.title": "Large Culture Chamber: Changing Greenprints",
+  "intro.purpose": "A Large Culture Chamber can grow multiple mimics from one Greenprint",
+  "intro.record": "Choose “Save and Convert to Greenprint” in the naming screen",
+  "intro.title": "Large Culture Chamber: Introduction",
+  "operation.extract": "The chamber uses a box only when a funnel extracts the mimic",
+  "operation.ports": "Use the side and rear ports for funnels or to pump in Liquid Living Slime",
+  "operation.title": "Large Culture Chamber: Cultivation",
+  "oversized.limit": "If the holder rejects an oversized creature’s Greenprint, expand the chamber first",
+  "oversized.size": "Hover over a Greenprint and hold Alt to see the minimum safe chamber size",
+  "oversized.title": "Large Culture Chamber: Oversized Creatures",
+  "title": "Large Culture Chamber: Introduction"
+}

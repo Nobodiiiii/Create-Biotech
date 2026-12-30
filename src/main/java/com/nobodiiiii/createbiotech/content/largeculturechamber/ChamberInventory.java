@@ -1,6 +1,9 @@
 package com.nobodiiiii.createbiotech.content.largeculturechamber;
 
 import java.util.List;
+import java.util.UUID;
+
+import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.foundation.item.DeferredExtractionPreviewProvider;
@@ -8,6 +11,7 @@ import com.nobodiiiii.createbiotech.registry.CBItems;
 
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -15,10 +19,13 @@ import net.neoforged.neoforge.items.IItemHandler;
 /** One stack of empty boxes in, one requested package out. All ports share this handler. */
 final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewProvider {
 	static final int INPUT = 0;
-	private static final int OUTPUT = 1;
+	static final int OUTPUT = 1;
 
 	private final CultureChamberCoreBlockEntity owner;
 	private ItemStack preview = ItemStack.EMPTY;
+	@Nullable
+	private UUID previewMimic;
+	private long previewTick;
 	private boolean requested;
 
 	ChamberInventory(CultureChamberCoreBlockEntity owner) {
@@ -79,15 +86,37 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 		return contents().getSlots() > 2;
 	}
 
+	ItemStack packedBox() {
+		return stored(2);
+	}
+
 	void resetPreview() {
 		preview = ItemStack.EMPTY;
+		previewMimic = null;
 		requested = false;
 	}
 
 	private ItemStack preview() {
 		ItemStack input = stored(1);
-		if (input.isEmpty() || hasPackage() || !owner.readyToRelease())
+		if (input.isEmpty() || hasPackage())
 			return ItemStack.EMPTY;
+		if (owner.occupants.mimic != null) {
+			LivingEntity target = owner.occupyingMimic();
+			if (target == null)
+				return ItemStack.EMPTY;
+			// All filters probing this tick share a snapshot. Only an actual capture fires pack hooks.
+			long now = target.level().getGameTime();
+			if (!target.getUUID().equals(previewMimic) || previewTick != now) {
+				previewMimic = target.getUUID();
+				previewTick = now;
+				preview = CapturedEntityBoxHelper.previewCapture(input, target);
+			}
+			return preview;
+		}
+		if (!owner.readyToRelease())
+			return ItemStack.EMPTY;
+		if (previewMimic != null)
+			resetPreview();
 		if (preview.isEmpty())
 			preview = owner.boxMimic(input);
 		return preview;
@@ -117,18 +146,37 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 		return result;
 	}
 
-	boolean beginRequestedRelease() {
-		if (!requested)
-			return false;
+	boolean takeRequest() {
+		boolean pending = requested;
 		requested = false;
-		ItemStack result = preview();
-		if (result.isEmpty())
-			return false;
-		// Commit input and payload together. The package stays inaccessible until the hatch shuts.
+		return pending;
+	}
+
+	boolean pack(@Nullable LivingEntity target) {
 		ItemStack boxes = stored(1);
+		if (boxes.isEmpty() || hasPackage() || preview.isEmpty())
+			return false;
+		ItemStack result = preview;
+		if (target == null) {
+			if (previewMimic != null || !owner.readyToRelease())
+				return false;
+		} else {
+			if (!target.getUUID().equals(previewMimic))
+				return false;
+			result = CapturedEntityBoxHelper.createCaptureBox(boxes);
+			if (result.isEmpty() || !CapturedEntityBoxHelper.captureEntity(result, target))
+				return false;
+			// A capture event can move the target, dismantle the chamber or change its inventory.
+			ItemStack current = stored(1);
+			if (owner.occupyingMimic() != target || hasPackage() || current.isEmpty()
+				|| !ItemStack.isSameItemSameComponents(current, boxes))
+				return false;
+			boxes = current;
+		}
+		// Commit input and payload together. The package stays inaccessible until the hatch shuts.
 		boxes.shrink(1);
 		store(greenprint(), boxes, result);
-		preview = ItemStack.EMPTY;
+		resetPreview();
 		return true;
 	}
 

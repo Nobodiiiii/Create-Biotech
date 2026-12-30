@@ -49,8 +49,10 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.Material;
 import net.minecraft.client.resources.model.ModelResourceLocation;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.item.component.CustomData;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.model.BakedModelWrapper;
 import net.neoforged.neoforge.client.model.data.ModelData;
@@ -243,8 +245,11 @@ final class CBClientModelRegistration {
 	}
 
 	static void registerGreenprintModelProperties() {
+		// Ponderer's showControls supplies custom data only. The preview flag never binds a real file.
 		ItemProperties.register(CBItems.GREENPRINT.get(), CreateBiotech.asResource("bound"),
-			(stack, level, entity, seed) -> GreenprintItem.isBound(stack) ? 1.0f : 0.0f);
+			(stack, level, entity, seed) -> GreenprintItem.isBound(stack)
+				|| stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).contains("PonderGreenprint")
+				? 1.0f : 0.0f);
 	}
 
 	static void registerSurgicalKitModelProperties() {

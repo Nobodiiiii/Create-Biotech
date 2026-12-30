@@ -93,6 +93,12 @@ public final class GreenprintPreview {
 	}
 
 	@Nullable
+	public static BakedCapturedEntityIcon packedBody(ItemStack box) {
+		var data = CapturedEntityBoxHelper.getCapturedEntityRenderData(box);
+		return data == null ? null : CapturedEntityRenderManager.getOrScheduleCultivation(data);
+	}
+
+	@Nullable
 	public static BakedCapturedEntityIcon growingBody(@Nullable CompoundTag greenprint) {
 		GreenprintPreview preview = of(greenprint);
 		if (preview.data == null)

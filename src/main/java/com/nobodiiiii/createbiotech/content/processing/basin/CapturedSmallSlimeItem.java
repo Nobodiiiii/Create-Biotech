@@ -161,7 +161,7 @@ public class CapturedSmallSlimeItem extends BlockCenteredSpawnableRenderedLiving
 		slime.setSize(1, false);
 	}
 
-	private static Vec3 getDropSpread(int index, int count) {
+	public static Vec3 getDropSpread(int index, int count) {
 		if (count <= 1)
 			return Vec3.ZERO;
 

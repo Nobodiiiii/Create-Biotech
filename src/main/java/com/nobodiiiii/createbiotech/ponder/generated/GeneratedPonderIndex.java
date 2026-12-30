@@ -6,6 +6,7 @@ import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedAllayPort_4
 import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedBioPackager_414a7b59;
 import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedBoneRatchet_4e031dbe;
 import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedCreeperBlastChamber_49073000;
+import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedCultureChamberCore_b414eb9e;
 import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedEvokerEnchantingChamber_4fbd77ff;
 import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedExperiencePump_31b9a53d;
 import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedGhastHelm_f923f02a;
@@ -39,6 +40,7 @@ public final class GeneratedPonderIndex {
         GeneratedBioPackager_414a7b59.register(helper);
         GeneratedBoneRatchet_4e031dbe.register(helper);
         GeneratedCreeperBlastChamber_49073000.register(helper);
+        GeneratedCultureChamberCore_b414eb9e.register(helper);
         GeneratedEvokerEnchantingChamber_4fbd77ff.register(helper);
         GeneratedExperiencePump_31b9a53d.register(helper);
         GeneratedGhastHelm_f923f02a.register(helper);
@@ -64,6 +66,7 @@ public final class GeneratedPonderIndex {
         GeneratedBioPackager_414a7b59.registerTags(helper);
         GeneratedBoneRatchet_4e031dbe.registerTags(helper);
         GeneratedCreeperBlastChamber_49073000.registerTags(helper);
+        GeneratedCultureChamberCore_b414eb9e.registerTags(helper);
         GeneratedEvokerEnchantingChamber_4fbd77ff.registerTags(helper);
         GeneratedExperiencePump_31b9a53d.registerTags(helper);
         GeneratedGhastHelm_f923f02a.registerTags(helper);
@@ -88,6 +91,7 @@ public final class GeneratedPonderIndex {
         GeneratedBioPackager_414a7b59.registerSharedText(helper);
         GeneratedBoneRatchet_4e031dbe.registerSharedText(helper);
         GeneratedCreeperBlastChamber_49073000.registerSharedText(helper);
+        GeneratedCultureChamberCore_b414eb9e.registerSharedText(helper);
         GeneratedEvokerEnchantingChamber_4fbd77ff.registerSharedText(helper);
         GeneratedExperiencePump_31b9a53d.registerSharedText(helper);
         GeneratedGhastHelm_f923f02a.registerSharedText(helper);
@@ -111,6 +115,7 @@ public final class GeneratedPonderIndex {
         GeneratedBioPackager_414a7b59.close();
         GeneratedBoneRatchet_4e031dbe.close();
         GeneratedCreeperBlastChamber_49073000.close();
+        GeneratedCultureChamberCore_b414eb9e.close();
         GeneratedEvokerEnchantingChamber_4fbd77ff.close();
         GeneratedExperiencePump_31b9a53d.close();
         GeneratedGhastHelm_f923f02a.close();
@@ -135,6 +140,7 @@ public final class GeneratedPonderIndex {
         GeneratedBioPackager_414a7b59.prepare();
         GeneratedBoneRatchet_4e031dbe.prepare();
         GeneratedCreeperBlastChamber_49073000.prepare();
+        GeneratedCultureChamberCore_b414eb9e.prepare();
         GeneratedEvokerEnchantingChamber_4fbd77ff.prepare();
         GeneratedExperiencePump_31b9a53d.prepare();
         GeneratedGhastHelm_f923f02a.prepare();

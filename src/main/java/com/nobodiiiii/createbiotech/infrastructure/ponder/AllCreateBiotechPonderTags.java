@@ -28,6 +28,7 @@ public class AllCreateBiotechPonderTags {
 			.add(CBItems.SPIDER_ASSEMBLY_TABLE);
 
 		HELPER.addToTag(AllCreatePonderTags.FLUIDS)
+			.add(CBItems.CULTURE_CHAMBER_CORE)
 			.add(CBItems.EVOKER_ENCHANTING_CHAMBER)
 			.add(CBItems.EXPERIENCE_PUMP)
 			.add(CBItems.PETRI_DISH)

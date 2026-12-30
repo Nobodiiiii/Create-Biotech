@@ -5,8 +5,11 @@ import base64
 import json
 import math
 from copy import deepcopy
+from io import BytesIO
 from itertools import product
 from pathlib import Path
+
+from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,8 +22,7 @@ MODEL_DIR = ASSETS / "models/block" / NAME
 TEXTURE_DIR = ASSETS / "textures/block" / NAME
 ATLAS = "atlas.png"
 ATLAS_SIZE = (128, 128)
-# Only the exposed rear and side insets of the loose core need dedicated atlas UVs.
-CORE_ORIGIN = (56, 64)
+CORE_SIDE_ORIGIN = (67, 64)
 ATLAS_TEXTURE = f"{NAMESPACE}:block/{NAME}/atlas"
 CASING_TEXTURE = f"{NAMESPACE}:block/biotech_casing"
 EPSILON = 1e-7
@@ -275,10 +277,33 @@ def add_corner_cap(caps, faces, bounds, origin, angle, offset):
 
 
 def write_core(front):
-    """Keep every assembled face except the top. Close the loose core's back and sides."""
+    """Open the rear of the stand without changing the assembled part or its greenprint rack."""
     elements = deepcopy(front)
+    base, = (el for el in elements if el["to"] == [16, 6, 16] and "up" in el["faces"])
     deck, = (el for el in elements if el["to"] == [16, 16, 12] and "up" in el["faces"])
-    del deck["faces"]["up"]
+    joined_top = deck["faces"].pop("up")
+    underside = base["faces"].pop("down")
+    # The old ledge ran through the entire body at y=6. Keep just its exposed front four pixels.
+    base["from"][2] = 12
+    ledge = base["faces"]["up"]["uv"]
+    ledge[1] = ledge[3] + (ledge[1] - ledge[3]) / 4
+    deck["from"][2] = 10
+    elements.append({"from": [0, 0, 0], "to": [16, 0, 16], "faces": {"down": underside}})
+
+    # Preserve the casing's blue rim. Line the 12 x 12 opening with the stand's dark blue metal.
+    for low, high, inside, uv in (
+            ([0, 14, 0], [16, 16, 10], "down", (16, 4, 32, 14)),
+            ([0, 0, 0], [16, 2, 10], "up", (16, 14, 32, 4)),
+            ([0, 2, 0], [2, 14, 10], "east", (26, 6, 16, 18)),
+            ([14, 2, 0], [16, 14, 10], "west", (16, 6, 26, 18))):
+        u, v, r, b = uv
+        elements.append({"from": low, "to": high, "faces": {
+            "north": {"texture": "#casing", "cullface": "north"},
+            inside: make_face([(u, v), (u, b), (r, b), (r, v)]),
+        }})
+    elements.append({"from": [2, 2, .5], "to": [14, 14, .5],
+                     "faces": {"north": {"texture": "#glass", "uv": [0, 0, 16, 16], "cullface": "north"}}})
+    elements.append({"from": [0, 0, 10], "to": [16, 16, 10], "faces": {"north": {"texture": "#casing"}}})
 
     def panel(side, rect, inset=None, *, casing_uv=None, mirror=False):
         # Coordinates run across and down a 16px face.
@@ -291,8 +316,8 @@ def write_core(front):
         corners = list(zip(point(x, y), point(x1, y1)))
         face = {"texture": "#casing", "uv": list(casing_uv or rect)}
         if inset is not None:
-            u = CORE_ORIGIN[0] + inset[0]
-            v = CORE_ORIGIN[1] + inset[1]
+            u = CORE_SIDE_ORIGIN[0] + inset[0]
+            v = CORE_SIDE_ORIGIN[1] + inset[1]
             r, b = u + x1 - x, v + y1 - y
             if mirror:
                 u, r = r, u
@@ -300,27 +325,30 @@ def write_core(front):
         face["cullface"] = side
         elements.append({"from": list(map(min, corners)), "to": list(map(max, corners)), "faces": {side: face}})
 
+    for x, y in product((2, 13), repeat=2):
+        panel("north", (x, y, x + 1, y + 1))
+
+    def core_model(parts):
+        core = make_model(parts)
+        core["textures"].update(casing=CASING_TEXTURE, glass="minecraft:block/glass")
+        return core
+
+    # A completed floor covers both sides and needs its continuous deck even before the shell forms.
+    top = {"from": [0, 16, 0], "to": [16, 16, 12], "faces": {"up": joined_top}}
+    write_json(MODEL_DIR / "core_joined.json", core_model([*elements, top]))
+
     # Omit four middle rows to keep both casing rims at 1:1 on the 16 x 12 top.
     panel("up", (0, 0, 16, 6))
     panel("up", (0, 6, 16, 12), casing_uv=(0, 10, 16, 16))
-
-    panel("north", (0, 0, 16, 3))
-    panel("north", (0, 3, 3, 13))
-    panel("north", (3, 3, 13, 13), (0, 0))
-    panel("north", (13, 3, 16, 13))
-    panel("north", (0, 13, 16, 16))
-
     for side in ("west", "east"):
         east = side == "east"
         for rect, inset in (
-                ((0, 0, 12, 3), None), ((0, 3, 3, 13), None), ((3, 3, 12, 10), (11, 0)),
-                ((3, 10, 13, 13), (11, 7)), ((13, 10, 16, 13), None), ((0, 13, 16, 16), None)):
+                ((0, 0, 12, 3), None), ((0, 3, 3, 13), None), ((3, 3, 12, 10), (0, 0)),
+                ((3, 10, 13, 13), (0, 7)), ((13, 10, 16, 13), None), ((0, 13, 16, 16), None)):
             x, y, x1, y1 = rect
             panel(side, (16 - x1, y, 16 - x, y1) if east else rect, inset, mirror=east)
 
-    core = make_model(elements)
-    core["textures"]["casing"] = CASING_TEXTURE
-    write_json(ASSETS / "models/block" / f"{CORE_NAME}.json", core)
+    write_json(ASSETS / "models/block" / f"{CORE_NAME}.json", core_model(elements))
 
 
 def write_preview(caps):
@@ -342,8 +370,9 @@ def write_preview(caps):
         standalone = {"model": f"{NAMESPACE}:block/{CORE_NAME}"}
         if yaw:
             standalone["y"] = yaw
-        core.append(f'    "facing={facing},joined=false": {json.dumps(standalone)}')
-        core.append(f'    "facing={facing},joined=true": {json.dumps(model("part_7", yaw))}')
+        core.append(f'    "facing={facing},formed=false,joined=false": {json.dumps(standalone)}')
+        core.append(f'    "facing={facing},formed=false,joined=true": {json.dumps(model("core_joined", yaw))}')
+        core.append(f'    "facing={facing},formed=true": {json.dumps(model("part_7", yaw))}')
     plain = [f'    "base=9": {{"model": "{NAMESPACE}:block/biotech_casing"}}']
     write_states("biotech_casing", plain, casing)
     write_states(CORE_NAME, core)
@@ -503,7 +532,10 @@ def main():
         for name, panel in panels.items():
             write_json(MODEL_DIR / f"hatch_{name}.json", make_model([panel]))
         write_json(MODEL_DIR / "greenprint.json", make_model(paper, ATLAS_TEXTURE))
-        (TEXTURE_DIR / ATLAS).write_bytes(base64.b64decode(atlas["source"].split(",", 1)[1]))
+        # Discard the obsolete sprout panel embedded in older Blockbench exports.
+        image = Image.open(BytesIO(base64.b64decode(atlas["source"].split(",", 1)[1]))).convert("RGBA")
+        image.paste((0, 0, 0, 0), (56, 64, 66, 74))
+        image.save(TEXTURE_DIR / ATLAS)
 
     write_blockstates(block_elements, full)
     if not full:

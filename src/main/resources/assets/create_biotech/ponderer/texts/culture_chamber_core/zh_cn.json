@@ -1,0 +1,19 @@
+{
+  "assembly.facing": "核心放在底座边缘，避开四角，绿图架朝外",
+  "assembly.size": "最小尺寸为 3×4×3（宽×高×深），每边最多 32 格",
+  "assembly.title": "大型培养仓 搭建",
+  "assembly.walls": "用玻璃板或边框玻璃板围到顶层，仓内留空",
+  "exchange.clear": "中途取换绿图后，要先清走史莱姆才能继续培养",
+  "exchange.mature": "长成后再取图，会直接放出拟态生物",
+  "exchange.title": "大型培养仓 取换绿图",
+  "intro.purpose": "大型培养仓能按同一张绿图反复培养拟态生物",
+  "intro.record": "在命名界面选择「保存并转换为绿图」",
+  "intro.title": "大型培养仓 介绍",
+  "operation.extract": "漏斗提取成品时才消耗空纸箱",
+  "operation.ports": "底座两侧和背面都能接漏斗或泵入液态活体史莱姆",
+  "operation.title": "大型培养仓 运作",
+  "oversized.limit": "若生物过大，培养仓会拒收绿图，需要先扩建",
+  "oversized.size": "在背包中指向绿图，按住 Alt 查看最小安全仓尺寸",
+  "oversized.title": "大型培养仓 超大生物",
+  "title": "大型培养仓 介绍"
+}

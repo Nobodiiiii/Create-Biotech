@@ -149,11 +149,13 @@ public class CBCreativeModeTabs {
 			visible(CBItems.BIO_PACKAGER.get()),
 			visible(CBItems.PETRI_DISH.get()),
 			visible(CBItems.CULTURE_CHAMBER_CORE.get()),
+			visible(CBItems.GREENPRINT_TABLE.get()),
+			visible(CBItems.EMPTY_GREENPRINT.get()),
+			visible(CBItems.GREENPRINT_AND_QUILL.get()),
 			visible(CBItems.SURGICAL_TABLE.get()),
 			visible(CBItems.SURGICAL_KIT.get()),
 			visible(CBItems.CREATIVE_SURGICAL_KIT.get()),
 			visible(CBItems.SURGICAL_JOINT.get()),
-			visible(CBItems.PROSTHETIC_JOINT.get()),
 			visible(CBItems.CAPTURED_SMALL_SLIME.get()),
 			visible(CBFluids.LIQUID_LIVING_SLIME_BUCKET.get()),
 			visible(CBFluids.LIQUID_LIVING_SLIME_BOTTLE.get())));
@@ -257,11 +259,6 @@ public class CBCreativeModeTabs {
 			visible(CBFluids.CREAM_BUCKET.get()),
 			visible(CBItems.DEVOURER_SPAWN_EGG.get()),
 			visible(CBItems.DING_DONG_CHICKEN_SPAWN_EGG.get())));
-
-		sections.add(section(CBCreativeTabSection.WORK_IN_PROGRESS,
-			visible(CBItems.EMPTY_GREENPRINT.get()),
-			visible(CBItems.GREENPRINT_AND_QUILL.get()),
-			visible(CBItems.GREENPRINT_TABLE.get())));
 
 		return sections;
 	}

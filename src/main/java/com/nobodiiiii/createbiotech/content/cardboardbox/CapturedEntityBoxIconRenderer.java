@@ -175,13 +175,13 @@ public final class CapturedEntityBoxIconRenderer {
 
 	public static void renderOnEntity(ItemStack stack, float yaw, PoseStack poseStack, MultiBufferSource buffer,
 		int light) {
-		renderOnEntity(stack, CapturedEntityBoxHelper.hasCapturedEntity(stack), yaw, poseStack, buffer, light);
+		renderOnEntity(stack, CapturedEntityBoxHelper.hasCapturedEntity(stack), yaw, poseStack, buffer, light, false);
 	}
 
 	static void renderOnEntity(ItemStack stack, boolean captured, float yaw,
-		PoseStack poseStack, MultiBufferSource buffer, int light) {
+		PoseStack poseStack, MultiBufferSource buffer, int light, boolean orthographicView) {
 		render(stack, captured, stack.is(CBItems.LARGE_CARDBOARD_BOX.get()), poseStack, buffer, light, yaw,
-			CapturedEntityRenderManager.RequestPriority.WORLD, false);
+			CapturedEntityRenderManager.RequestPriority.WORLD, orthographicView);
 	}
 
 	public static void renderOnItem(ItemStack stack, ItemDisplayContext displayContext, PoseStack poseStack,

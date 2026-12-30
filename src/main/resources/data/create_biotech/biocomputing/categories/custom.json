@@ -17,16 +17,16 @@
       "order": 10
     },
     {
-      "id": "functions",
+      "id": "procedures",
       "name": {
-        "translate": "create_biotech.biocomputing.scratch.section.functions"
+        "translate": "create_biotech.biocomputing.scratch.section.procedures"
       },
       "order": 100
     },
     {
-      "id": "procedures",
+      "id": "functions",
       "name": {
-        "translate": "create_biotech.biocomputing.scratch.section.procedures"
+        "translate": "create_biotech.biocomputing.scratch.section.functions"
       },
       "order": 200
     }

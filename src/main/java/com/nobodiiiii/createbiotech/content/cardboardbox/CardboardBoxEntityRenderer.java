@@ -7,6 +7,7 @@ import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.simibubi.create.content.logistics.box.PackageRenderer;
 
 import dev.engine_room.flywheel.lib.model.baked.PartialModel;
+import net.createmod.ponder.api.level.PonderLevel;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -40,8 +41,10 @@ public class CardboardBoxEntityRenderer extends EntityRenderer<CardboardBoxEntit
 		boolean renderCapturedEntity = captured && CBConfigs.CLIENT.shouldRenderCapturedEntitiesOnBoxes();
 		PackageRenderer.renderBox(entity, yaw, poseStack, buffer, light,
 			getModel(stack, captured, renderCapturedEntity));
-		if (renderCapturedEntity && isIconWithinDistance(entity))
-			CapturedEntityBoxIconRenderer.renderOnEntity(stack, true, yaw, poseStack, buffer, light);
+		// Ponder uses an orthographic projection in scene coordinates, independent of the player's position.
+		boolean ponder = entity.level() instanceof PonderLevel;
+		if (renderCapturedEntity && (ponder || isIconWithinDistance(entity)))
+			CapturedEntityBoxIconRenderer.renderOnEntity(stack, true, yaw, poseStack, buffer, light, ponder);
 		super.render(entity, yaw, partialTicks, poseStack, buffer, light);
 	}
 

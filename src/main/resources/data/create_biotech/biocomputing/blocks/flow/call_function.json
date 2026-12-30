@@ -1,6 +1,6 @@
 {
   "category": "create_biotech:custom",
-  "library": "create_biotech:core",
+  "library": "create_biotech:timing",
   "order": 30,
   "name": {
     "translate": "create_biotech.biocomputing.scratch.palette.call_function"

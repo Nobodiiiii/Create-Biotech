@@ -10,13 +10,16 @@ import com.nobodiiiii.createbiotech.registry.CBBlocks;
 
 import dev.engine_room.flywheel.lib.model.baked.PartialModel;
 import net.createmod.catnip.render.CachedBuffers;
+import net.createmod.ponder.api.level.PonderLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.BlockModelShaper;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.model.BakedModelWrapper;
@@ -48,6 +51,15 @@ public final class ChamberHatch extends BakedModelWrapper<BakedModel> {
 			models.computeIfPresent(BlockModelShaper.stateToModelLocation(state),
 				(location, recess) -> new ChamberHatch(deck, recess));
 		}
+	}
+
+	@Override
+	public ModelData getModelData(BlockAndTintGetter world, BlockPos pos, BlockState state, ModelData data) {
+		// Ponder builds its own section meshes without a client chunk's model data manager.
+		if (world instanceof PonderLevel && world.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity hatch
+			&& hatch.getModelData().has(LargeCultureChamberBlockEntity.HATCH_ACTIVE))
+			return data.derive().with(LargeCultureChamberBlockEntity.HATCH_ACTIVE, true).build();
+		return super.getModelData(world, pos, state, data);
 	}
 
 	@Override
