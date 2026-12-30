@@ -496,7 +496,8 @@ public final class SurgicalCapturedRenderPlan {
 		Map<Integer, SurgicalCubeRotation> cubeRotations, boolean collectGeometry,
 		@Nullable Vec3 cameraPosition, boolean renderSourceGeometry, @Nullable Boolean hurtOverlay) {
 		// A rest-pose measurement can run during a shadow pass and still needs the full silhouette.
-		boolean shadowPass = !collectGeometry && ShadersModHelper.isRenderingShadowPass();
+		boolean shadowPass = !collectGeometry && !(buffer instanceof ComponentBufferSource)
+			&& ShadersModHelper.isRenderingShadowPass();
 		draw(poseStack, buffer, packedLight, expectedCubeCount, presentCubes, cubeOffsets, cubeRotations,
 			renderSourceGeometry, shadowPass, hurtOverlay);
 		if (!collectGeometry)

@@ -4,9 +4,9 @@ import static com.nobodiiiii.createbiotech.content.surgery.client.SurgicalPacked
 import static com.nobodiiiii.createbiotech.content.surgery.client.SurgicalPackedPreviewService.packedUprightRotations;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import org.joml.Matrix4f;
 
@@ -21,16 +21,23 @@ import com.nobodiiiii.createbiotech.entity.animation.BionicAnimatorClient;
 import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.world.level.Level;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.Vec3;
 
 record SurgicalPonderGreenprint(SurgicalAssembly assembly, List<SourcePose> sources) {
-    static SurgicalPonderGreenprint load(Level level, String name) {
+    SourcePose donor(EntityType<?> type) {
+        return sources.stream().filter(source -> source.model().type == type).findFirst().orElseThrow();
+    }
+
+    static SurgicalPonderGreenprint load(String name) {
         var assembly = loadAssembly(name);
+        Map<EntityType<?>, Model> models = new HashMap<>();
         var sources = assembly.sources().stream().map(source -> {
-            Model model = new Model(Objects.requireNonNull(source.profile().createPreviewEntity(level)), Vec3.ZERO);
+            var type = BuiltInRegistries.ENTITY_TYPE.get(source.profile().entityTypeId());
+            Model model = models.computeIfAbsent(type, Model::new);
             if (model.count() != source.cubeCount())
                 throw new IllegalStateException("Donor model does not match the surgical table greenprint: "
                     + source.profile().entityTypeId());

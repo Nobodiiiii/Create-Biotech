@@ -64,7 +64,7 @@ public final class GreenprintPreview {
 	public void renderModel(GuiGraphics graphics, int x, int y, float size, float yawOffset, float pitchOffset) {
 		if (data == null)
 			return;
-		var model = CapturedEntityRenderManager.getOrScheduleBody(data, CapturedEntityRenderManager.RequestPriority.GUI);
+		var model = CapturedEntityRenderManager.getOrScheduleBody(data);
 		if (model == null || model.parts().isEmpty())
 			return;
 		if (view == null || view.body() != model)
@@ -100,8 +100,7 @@ public final class GreenprintPreview {
 			snapshot.remove("Invisible");
 			preview.body = renderData(snapshot);
 		}
-		return preview.body == null ? null
-			: CapturedEntityRenderManager.getOrScheduleBody(preview.body, CapturedEntityRenderManager.RequestPriority.WORLD);
+		return preview.body == null ? null : CapturedEntityRenderManager.getOrScheduleCultivation(preview.body);
 	}
 
 	public void renderOnPaper(PoseStack pose, MultiBufferSource buffer, int light) {

@@ -17,7 +17,9 @@ NAMESPACE = "create_biotech"
 MODEL_DIR = ASSETS / "models/block" / NAME
 TEXTURE_DIR = ASSETS / "textures/block" / NAME
 ATLAS = "atlas.png"
-ATLAS_SIZE = (256, 128)
+ATLAS_SIZE = (128, 128)
+# Only the exposed rear and side insets of the loose core need dedicated atlas UVs.
+CORE_ORIGIN = (56, 64)
 ATLAS_TEXTURE = f"{NAMESPACE}:block/{NAME}/atlas"
 EPSILON = 1e-7
 
@@ -263,6 +265,55 @@ def add_corner_cap(caps, faces, bounds, origin, angle, offset):
     add_piece(caps, {"up": faces["up"]}, bounds, surface, origin, "y", angle, shift)
 
 
+def write_core(front):
+    """Keep every assembled face except the top. Close the loose core's back and sides."""
+    elements = deepcopy(front)
+    deck, = (el for el in elements if el["to"] == [16, 16, 12] and "up" in el["faces"])
+    del deck["faces"]["up"]
+
+    def panel(side, rect, inset=None, *, casing_uv=None, mirror=False):
+        # Coordinates run across and down a 16px face.
+        start, bottom, _, right = face_vertices(((0, 0, 0), (16, 16, 16)), side)
+
+        def point(u, v):
+            return [a + (r - a) * u // 16 + (b - a) * v // 16 for a, b, r in zip(start, bottom, right)]
+
+        x, y, x1, y1 = rect
+        corners = list(zip(point(x, y), point(x1, y1)))
+        face = {"texture": "#casing", "uv": list(casing_uv or rect)}
+        if inset is not None:
+            u = CORE_ORIGIN[0] + inset[0]
+            v = CORE_ORIGIN[1] + inset[1]
+            r, b = u + x1 - x, v + y1 - y
+            if mirror:
+                u, r = r, u
+            face = make_face([(u, v), (u, b), (r, b), (r, v)])
+        face["cullface"] = side
+        elements.append({"from": list(map(min, corners)), "to": list(map(max, corners)), "faces": {side: face}})
+
+    # Omit four middle rows to keep both casing rims at 1:1 on the 16 x 12 top.
+    panel("up", (0, 0, 16, 6))
+    panel("up", (0, 6, 16, 12), casing_uv=(0, 10, 16, 16))
+
+    panel("north", (0, 0, 16, 3))
+    panel("north", (0, 3, 3, 13))
+    panel("north", (3, 3, 13, 13), (0, 0))
+    panel("north", (13, 3, 16, 13))
+    panel("north", (0, 13, 16, 16))
+
+    for side in ("west", "east"):
+        east = side == "east"
+        for rect, inset in (
+                ((0, 0, 12, 3), None), ((0, 3, 3, 13), None), ((3, 3, 12, 10), (11, 0)),
+                ((3, 10, 13, 13), (11, 7)), ((13, 10, 16, 13), None), ((0, 13, 16, 16), None)):
+            x, y, x1, y1 = rect
+            panel(side, (16 - x1, y, 16 - x, y1) if east else rect, inset, mirror=east)
+
+    core = make_model(elements)
+    core["textures"]["casing"] = core["textures"]["particle"] = f"{NAMESPACE}:block/biotech_casing"
+    write_json(ASSETS / "models/block/large_culture_chamber.json", core)
+
+
 def write_preview(caps):
     if len(caps) != 2:
         raise ValueError("Expected two beveled halves of the rear left corner")
@@ -370,7 +421,9 @@ def main():
     full = not parser.parse_args().extensions_only
     source = json.loads(SOURCE.read_text(encoding="utf-8"))
     atlas, = source["textures"]
-    if atlas["name"] != ATLAS or (atlas["uv_width"], atlas["uv_height"]) != ATLAS_SIZE:
+    resolution = source["resolution"]
+    if (atlas["name"] != ATLAS or (atlas["uv_width"], atlas["uv_height"]) != ATLAS_SIZE
+            or (resolution["width"], resolution["height"]) != ATLAS_SIZE):
         raise ValueError(f"Expected {ATLAS} with UV size {ATLAS_SIZE}")
     for group in source["groups"]:
         if any(group.get("rotation", (0, 0, 0))) or not group.get("export", True):
@@ -434,6 +487,7 @@ def main():
     block_elements.extend(extend_lid(cover, block_elements[31]))
     if full:
         write_preview(caps)
+        write_core(block_elements[7])
         TEXTURE_DIR.mkdir(parents=True, exist_ok=True)
         for name, sample in PORT_SAMPLES.items():
             write_json(MODEL_DIR / f"port_{name}.json", make_model(rims[sample]))

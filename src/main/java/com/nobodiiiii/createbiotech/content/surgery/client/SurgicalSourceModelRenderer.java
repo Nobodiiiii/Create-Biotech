@@ -246,6 +246,11 @@ public final class SurgicalSourceModelRenderer {
 			collectGeometry, cameraPosition, renderSourceGeometry, hurtOverlay);
 	}
 
+	/** Capture a whole donor in the surgical table's fixed pose, standing upright in the chamber. */
+	public static void renderCultivationBody(LivingEntity preview, ComponentBufferSource buffer, int packedLight) {
+		renderOnTable(preview, 0, new BitSet(), Map.of(), Map.of(), new PoseStack(), buffer, packedLight, false, false);
+	}
+
 	static void renderOnTable(LivingEntity preview, int cubeCount, BitSet presentCubes,
 		Map<Integer, Vec3> offsets, Map<Integer, SurgicalCubeRotation> rotations, PoseStack poseStack,
 		MultiBufferSource buffer, int packedLight, boolean projectSourceGeometry, boolean shadowPass) {
@@ -280,7 +285,18 @@ public final class SurgicalSourceModelRenderer {
 		boolean collectGeometry, @Nullable Vec3 cameraPosition, boolean renderSourceGeometry,
 		@Nullable Boolean hurtOverlay, java.util.Set<Integer> saddles, java.util.Set<Integer> chests,
 		@Nullable SlimeBionicEntity owner, int source) {
-		if (owner != null) buffer = selfDestructBuffer(buffer, owner.getSelfDestructSwelling(partialTick));
+		return renderEquipped(preview, cubeCount, presentCubes, cubeOffsets, cubeRotations, poseStack, buffer,
+			packedLight, partialTick, collectGeometry, cameraPosition, renderSourceGeometry, hurtOverlay, saddles, chests,
+			owner, source, true);
+	}
+
+	public static SurgicalModelRenderContext.Snapshot renderEquipped(LivingEntity preview, int cubeCount,
+		BitSet presentCubes, Map<Integer, Vec3> cubeOffsets, Map<Integer, SurgicalCubeRotation> cubeRotations,
+		PoseStack poseStack, MultiBufferSource buffer, int packedLight, float partialTick,
+		boolean collectGeometry, @Nullable Vec3 cameraPosition, boolean renderSourceGeometry,
+		@Nullable Boolean hurtOverlay, java.util.Set<Integer> saddles, java.util.Set<Integer> chests,
+		@Nullable SlimeBionicEntity owner, int source, boolean animate) {
+		if (animate && owner != null) buffer = selfDestructBuffer(buffer, owner.getSelfDestructSwelling(partialTick));
 		preparePreview(preview, 0);
 		SurgicalCapturedRenderPlan base = SurgicalSourcePlanCache.plan(preview, 0);
 		MimicProfile sourceProfile = PREVIEW_PROFILES.get(preview);
@@ -290,7 +306,7 @@ public final class SurgicalSourceModelRenderer {
 			return base.render(poseStack, buffer, packedLight, cubeCount, presentCubes, cubeOffsets,
 				cubeRotations, collectGeometry, cameraPosition, false, hurtOverlay);
 		}
-		if (owner != null) base = SurgicalEquipmentRenderPlans.traitPlan(preview, owner, source, partialTick, base);
+		if (animate && owner != null) base = SurgicalEquipmentRenderPlans.traitPlan(preview, owner, source, partialTick, base);
 		SurgicalCapturedRenderPlan naked = SurgicalEquipmentRenderPlans.chestPlan(preview, 0, false, false, SurgicalEquipmentRenderPlans.saddlePlan(preview, 0, false, base));
 		var snapshot = naked.render(poseStack, buffer, packedLight, cubeCount, presentCubes, cubeOffsets,
 			cubeRotations, collectGeometry, cameraPosition, renderSourceGeometry, hurtOverlay);

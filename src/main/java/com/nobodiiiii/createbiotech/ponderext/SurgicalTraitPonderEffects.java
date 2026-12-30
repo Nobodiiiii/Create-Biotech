@@ -2,6 +2,8 @@ package com.nobodiiiii.createbiotech.ponderext;
 
 import static com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTraitPonderActors.Assembly.COMPLETE;
 
+import java.util.Optional;
+
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalPonderHighlight;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTraitPonderActors;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTraitPonderActors.Assembly;
@@ -23,9 +25,8 @@ final class SurgicalTraitPonderEffects {
             @Override public StepCodec<SurgicalPonderHighlight.Spec> codec() { return SurgicalPonderHighlight.CODEC; }
             @Override public String editorLabel() { return "高亮苦力怕或幻翼部件"; }
             @Override public void build(SurgicalPonderHighlight.Spec parameters, StepBuildContext ctx) {
-                var actors = actors(ctx);
-                SurgicalPonderHighlight.schedule(ctx.builder(), parameters.color(), parameters.duration(),
-                    pt -> actors.highlightCorners(parameters.parts(), pt), true);
+                actors(ctx).ifPresent(actors -> SurgicalPonderHighlight.schedule(ctx.builder(),
+                    parameters.color(), parameters.duration(), pt -> actors.highlightCorners(parameters.parts(), pt), true));
             }
         });
         view(engine, "flight", "让仿生生物飞向盔甲架", View.FLIGHT, COMPLETE);
@@ -36,32 +37,25 @@ final class SurgicalTraitPonderEffects {
         view(engine, "dissect", "将苦力怕和幻翼拆成独立体块", View.DISSECTING, COMPLETE);
         view(engine, "assemble", "按绿图将所需体块平移到台面中央", View.ASSEMBLING, COMPLETE);
         view(engine, "table", "展示安装关节后的各部位", View.TABLE, COMPLETE);
-        engine.steps().registerJava(PREFIX + "return_to_table", "成品下落回台面并向上收起剩余部件", ctx -> {
-            var actors = actors(ctx);
-            ctx.builder().addInstruction(scene -> actors.returnToTable());
-        });
+        engine.steps().registerJava(PREFIX + "return_to_table", "成品下落回台面并向上收起剩余部件", ctx ->
+            actors(ctx).ifPresent(actors -> ctx.builder().addInstruction(scene -> actors.returnToTable())));
         view(engine, "one_shoulder", "拆下一个肩关节", View.TABLE, Assembly.ONE_SHOULDER);
         view(engine, "pack_missing", "装箱检查未生效的成品", View.PACKED, Assembly.ONE_SHOULDER);
         view(engine, "pack_complete", "再次装箱查看已生效的特性", View.PACKED, COMPLETE);
     }
 
     private static void view(RuntimeEngine engine, String id, String label, View view, Assembly assembly) {
-        engine.steps().registerJava(PREFIX + id, label, ctx -> {
-            var actors = actors(ctx);
-            ctx.builder().addInstruction(scene -> actors.show(view, assembly));
-        });
+        engine.steps().registerJava(PREFIX + id, label, ctx ->
+            actors(ctx).ifPresent(actors -> ctx.builder().addInstruction(scene -> actors.show(view, assembly))));
     }
 
-    private static SurgicalTraitPonderActors actors(StepBuildContext ctx) {
-        return (SurgicalTraitPonderActors) ctx.state().computeIfAbsent(ACTORS, key -> {
-            var actors = new SurgicalTraitPonderActors(ctx.builder().getScene().getWorld());
-            ctx.builder().addInstruction(scene -> {
+    private static Optional<SurgicalTraitPonderActors> actors(StepBuildContext ctx) {
+        return SurgicalTableEffects.prepare(ctx, ACTORS, SurgicalTraitPonderActors.class, SurgicalTraitPonderActors::new,
+            actors -> ctx.builder().addInstruction(scene -> {
                 actors.reset(scene);
                 scene.addElement(actors);
                 var rotation = scene.getTransform().yRotation;
                 rotation.startWithValue(rotation.getValue() + 180);
-            });
-            return actors;
-        });
+            }));
     }
 }

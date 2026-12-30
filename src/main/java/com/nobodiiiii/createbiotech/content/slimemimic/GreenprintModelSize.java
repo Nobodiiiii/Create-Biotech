@@ -5,7 +5,7 @@ import org.jetbrains.annotations.Nullable;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 
-/** Full, undeformed cultivation mesh in blocks. Kept outside the entity snapshot. */
+/** Effective resting dimensions in blocks for the chamber's burst check. Older files retain their recorded spans. */
 public record GreenprintModelSize(float width, float height, float depth) {
 	private static final String KEY = "ModelSize";
 

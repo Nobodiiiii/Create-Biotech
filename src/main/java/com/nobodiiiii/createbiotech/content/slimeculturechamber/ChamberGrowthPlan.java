@@ -41,12 +41,11 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 			var part = parts.get(i);
 			bounds = bounds.minmax(part.bounds());
 			if (!part.accessory())
-				tissue.add(byPart[i] = new Bud(part.bounds()));
+				tissue.add(byPart[i] = new Bud(part.bounds(), part.volume()));
 		}
 		// Custom renderers with no recovered cubes still grow as one coherent mass.
 		if (tissue.isEmpty())
-			tissue.add(new Bud(bounds));
-		measureVolumes(model, tissue);
+			tissue.add(new Bud(bounds, 0));
 		order = connect(tissue, Math.max(model.height(), model.span()));
 		projectAttachments(model);
 		// Handheld items, tack and other independent material batches follow their nearest carrier.
@@ -63,25 +62,6 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 		}
 		fullBounds = bounds;
 		buildPath((float) (bounds.getXsize() + bounds.getYsize() + bounds.getZsize()));
-	}
-
-	/** Sum the pyramids from each cuboid's center to its faces. A rotated limb should not
-	 * start earlier just because its axis-aligned bounds enclose more empty space. */
-	private void measureVolumes(BakedCapturedEntityIcon model, List<Bud> tissue) {
-		Vector3f normal = new Vector3f(), temp = new Vector3f();
-		model.forEachShellTriangle((id, a, b, c) -> {
-			Bud bud = byPart[id];
-			if (bud == null)
-				return;
-			Vec3 center = bud.center;
-			normal.set(b).sub(a).cross(temp.set(c).sub(a));
-			temp.set((float) center.x, (float) center.y, (float) center.z).sub(a);
-			bud.volume += Math.abs(normal.dot(temp)) / 6d;
-		});
-		for (Bud bud : tissue) {
-			if (bud.volume <= 0)
-				bud.volume = Math.max(1e-12, bud.box.getXsize() * bud.box.getYsize() * bud.box.getZsize());
-		}
 	}
 
 	private void projectAttachments(BakedCapturedEntityIcon model) {
@@ -294,7 +274,7 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 	private static final class Bud {
 		final AABB box;
 		final Vec3 center;
-		double volume;
+		final double volume;
 		AABB envelope;
 		Bud parent;
 		double cost = Double.POSITIVE_INFINITY;
@@ -304,9 +284,10 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 		float start, scale;
 		float tx, ty, tz;
 
-		Bud(AABB box) {
+		Bud(AABB box, double volume) {
 			this.box = envelope = box;
 			center = box.getCenter();
+			this.volume = volume > 0 ? volume : Math.max(1e-12, box.getXsize() * box.getYsize() * box.getZsize());
 		}
 
 		void attach() {

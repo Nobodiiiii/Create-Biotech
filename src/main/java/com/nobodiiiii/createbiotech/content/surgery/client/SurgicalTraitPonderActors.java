@@ -28,6 +28,7 @@ import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalPonderGreenpr
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.entity.animation.BionicAnimatorClient;
 import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator;
+import com.nobodiiiii.createbiotech.entity.animation.SurgicalPonderRig;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTraitSet;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
 
@@ -81,11 +82,11 @@ public final class SurgicalTraitPonderActors extends PonderElementBase implement
 
     public SurgicalTraitPonderActors(PonderLevel level) {
         this.level = level;
-        var exported = SurgicalPonderGreenprint.load(level, "surgical_table_creeper_phantom");
+        var exported = SurgicalPonderGreenprint.load("surgical_table_creeper_phantom");
         greenprint = exported.assembly();
         greenprintSources = exported.sources();
-        creeper = donor(EntityType.CREEPER);
-        phantom = donor(EntityType.PHANTOM);
+        creeper = exported.donor(EntityType.CREEPER);
+        phantom = exported.donor(EntityType.PHANTOM);
         phantomIndex = greenprintSources.indexOf(phantom);
         leftWing = List.of(phantom.model().part("left_wing_base"), phantom.model().part("left_wing_tip"));
         rightWing = List.of(phantom.model().part("right_wing_base"), phantom.model().part("right_wing_tip"));
@@ -102,11 +103,6 @@ public final class SurgicalTraitPonderActors extends PonderElementBase implement
         donors = List.copyOf(cubes);
         unusedDonorParts = donors.stream().filter(cube -> !cube.source().saved().containsCube(cube.cube()))
             .map(DonorCube::loosePart).toList();
-    }
-
-    private SourcePose donor(EntityType<?> type) {
-        return greenprintSources.stream().filter(source -> source.model().entity.getType() == type)
-            .findFirst().orElseThrow();
     }
 
     private void addDonor(List<DonorCube> cubes, SourcePose source, SurgicalLayPose donorPose, double x) {
@@ -271,7 +267,7 @@ public final class SurgicalTraitPonderActors extends PonderElementBase implement
         entity.setNoAi(true);
         entity.setSilent(true);
         entity.setAssembly(assembly);
-        return new Body(entity, BionicAnimatorClient.rig(assembly, rest), upright, origin);
+        return new Body(entity, new SurgicalPonderRig(assembly, rest, phantom.model().cubes), upright, origin);
     }
 
     private boolean isWing(int cube) {

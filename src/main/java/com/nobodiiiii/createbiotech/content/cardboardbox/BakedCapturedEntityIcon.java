@@ -17,6 +17,12 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.logging.LogUtils;
 import com.nobodiiiii.createbiotech.compat.iris.IrisRenderGroups;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintModelSize;
+import com.nobodiiiii.createbiotech.content.surgery.SurgicalBodyBounds;
+import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalSourceModelRenderer;
+import com.nobodiiiii.createbiotech.entity.DevourerEntity;
+import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
+import com.nobodiiiii.createbiotech.entity.SlimeBionicRenderer;
 import com.nobodiiiii.createbiotech.foundation.render.ComponentBufferSource;
 import com.nobodiiiii.createbiotech.foundation.render.EntityGeometry;
 import com.nobodiiiii.createbiotech.foundation.render.EntityRenderHelper;
@@ -85,15 +91,21 @@ public final class BakedCapturedEntityIcon {
 	}
 
 	/** Keep the complete model, centered horizontally with its lowest vertex on the floor. */
-	static BakedCapturedEntityIcon bakeBody(LivingEntity entity) {
+	static BakedCapturedEntityIcon bakeBody(LivingEntity entity, boolean cultivation) {
 		Builder builder = builder();
 		try (CapturedEntityRenderTime.Scope ignored = CapturedEntityRenderTime.open()) {
-			EntityRenderHelper.renderUnoriented(entity, new PoseStack(), builder, LIGHT_SENTINEL);
+			// A devourer already draws its own gel shell and never goes through mimic conversion.
+			if (!cultivation || entity instanceof DevourerEntity)
+				EntityRenderHelper.renderUnoriented(entity, new PoseStack(), builder, LIGHT_SENTINEL);
+			else if (entity instanceof SlimeBionicEntity bionic)
+				SlimeBionicRenderer.renderCultivationBody(bionic, builder, LIGHT_SENTINEL);
+			else
+				EntityRenderHelper.batch(() -> SurgicalSourceModelRenderer.renderCultivationBody(entity, builder, LIGHT_SENTINEL));
 		}
 		return builder.build(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString(), true);
 	}
 
-	/** Per-part bounds are measured after donor offsets, joint rotations and sitting poses. */
+	/** Measure each part in the same pose as the vertices that will be replayed. */
 	private List<BodyPart> measureParts(int count, BitSet accessories) {
 		EntityGeometry.Bounds[] bounds = new EntityGeometry.Bounds[count];
 		for (int v = 0, i = 0; i < geometry.length; v++, i += FLOATS_PER_VERTEX) {
@@ -102,6 +114,18 @@ public final class BakedCapturedEntityIcon {
 				bounds[part] = new EntityGeometry.Bounds();
 			bounds[part].include(geometry[i], geometry[i + 1], geometry[i + 2]);
 		}
+		// Sum the pyramids from the cuboid center to its shell faces. A rotated thin limb can
+		// enclose a large amount of empty space in its axis-aligned bounds.
+		double[] volumes = new double[count];
+		BitSet shells = new BitSet(count);
+		Vector3f normal = new Vector3f(), temp = new Vector3f();
+		forEachShellTriangle((id, a, b, c) -> {
+			var center = bounds[id];
+			shells.set(id);
+			normal.set(b).sub(a).cross(temp.set(c).sub(a));
+			temp.set(center.centerX(), center.centerY(), center.centerZ()).sub(a);
+			volumes[id] += Math.abs(normal.dot(temp)) / 6d;
+		});
 		// A hidden layer or the vertex limit can leave some requested streams empty.
 		List<BodyPart> result = new ArrayList<>();
 		int[] remap = new int[count];
@@ -110,15 +134,24 @@ public final class BakedCapturedEntityIcon {
 			if (b == null)
 				continue;
 			remap[i] = result.size();
-			result.add(new BodyPart(new AABB(b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ()),
-				accessories.get(i)));
+			AABB box = new AABB(b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ());
+			double volume = shells.get(i) ? volumes[i] : box.getXsize() * box.getYsize() * box.getZsize();
+			result.add(new BodyPart(box, accessories.get(i), accessories.get(i) ? 0 : volume));
 		}
 		for (int i = 0; i < quadParts.length; i++)
 			quadParts[i] = remap[quadParts[i]];
 		return List.copyOf(result);
 	}
 
-	public record BodyPart(AABB bounds, boolean accessory) {}
+	public record BodyPart(AABB bounds, boolean accessory, double volume) {}
+
+	/** Only the quill needs effective dimensions. Growth and wall pressure retain the full mesh. */
+	public GreenprintModelSize cultivationSize() {
+		return new GreenprintModelSize(
+			SurgicalBodyBounds.weightedSpan(parts, BodyPart::volume, p -> p.bounds.minX, p -> p.bounds.maxX, width()),
+			SurgicalBodyBounds.weightedSpan(parts, BodyPart::volume, p -> p.bounds.minY, p -> p.bounds.maxY, height()),
+			SurgicalBodyBounds.weightedSpan(parts, BodyPart::volume, p -> p.bounds.minZ, p -> p.bounds.maxZ, depth()));
+	}
 
 	public List<BodyPart> parts() {
 		return parts;

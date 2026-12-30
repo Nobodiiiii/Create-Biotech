@@ -97,7 +97,7 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 		if (assembly == null)
 			return false;
 		float partialTick = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
-		List<SlimeBionicAnimator.SourceState> sourceStates = firstPersonSourceStates(entity, assembly,
+		List<SlimeBionicAnimator.SourceState> sourceStates = restSourceStates(entity, assembly,
 			partialTick, packedLight);
 		if (sourceStates == null)
 			return false;
@@ -126,15 +126,15 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 		// The selected chain keeps its captured rest pose and does not inherit the world-view
 		// shoulder/elbow animation.
 		BodyFrame componentFrame = BodyFrame.of(0.0f, poseStack.last().pose());
-		renderFirstPersonSources(entity, assembly, sourceStates, arm.cubes, componentFrame, poseStack, buffer,
+		renderRestSources(entity, assembly, sourceStates, arm, componentFrame, poseStack, buffer,
 			packedLight, partialTick);
 		poseStack.popPose();
 		return true;
 	}
 
-	/** The cached rest states of the body being possessed, measuring them first when needed. */
+	/** The static donor plans already include the saved cuts and the upright assembly transforms. */
 	@Nullable
-	private static List<SlimeBionicAnimator.SourceState> firstPersonSourceStates(SlimeBionicEntity entity,
+	private static List<SlimeBionicAnimator.SourceState> restSourceStates(SlimeBionicEntity entity,
 		SurgicalAssembly assembly, float partialTick, int packedLight) {
 		boolean slimeForm = SlimeMimicHandler.isSlimeMimic(entity);
 		if (isComposite(assembly)) {
@@ -167,7 +167,7 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 	/** Warm the rest geometry and await only its worker result before baking an icon. Never blocks. */
 	public static boolean prepareBodyGeometry(SlimeBionicEntity entity) {
 		SurgicalAssembly assembly = entity.getAssembly();
-		if (assembly == null || firstPersonSourceStates(entity, assembly, 1.0f,
+		if (assembly == null || restSourceStates(entity, assembly, 1.0f,
 			net.minecraft.client.renderer.LightTexture.FULL_BRIGHT) == null)
 			return true;
 		return isComposite(assembly) ? COMPOSITE_GEOMETRY.get(entity).bodyGeometry.resolved
@@ -200,18 +200,28 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 		return bounds.hasVertices() ? new FirstPersonArm(cubes, bounds) : null;
 	}
 
-	private static void renderFirstPersonSources(SlimeBionicEntity entity, SurgicalAssembly assembly,
-		List<SlimeBionicAnimator.SourceState> sourceStates, Map<Integer, BitSet> cubes, BodyFrame componentFrame,
+	/** The bake centers the final vertices itself. No world pose, joint animation or growth transform applies. */
+	public static void renderCultivationBody(SlimeBionicEntity entity, ComponentBufferSource buffer, int packedLight) {
+		SurgicalAssembly assembly = entity.getAssembly();
+		if (assembly == null)
+			return;
+		var states = restSourceStates(entity, assembly, 0, packedLight);
+		if (states != null)
+			renderRestSources(entity, assembly, states, null, BodyFrame.IDENTITY, new PoseStack(), buffer, packedLight, 0);
+	}
+
+	private static void renderRestSources(SlimeBionicEntity entity, SurgicalAssembly assembly,
+		List<SlimeBionicAnimator.SourceState> sourceStates, @Nullable FirstPersonArm arm, BodyFrame componentFrame,
 		PoseStack poseStack, MultiBufferSource buffer, int packedLight, float partialTick) {
 		boolean composite = isComposite(assembly);
 		poseStack.pushPose();
 		if (composite)
 			SurgicalTablePoseResolver.applyInverseRotation(poseStack, assembly.layoutLayPose());
 		for (int sourceIndex = 0; sourceIndex < assembly.sources().size(); sourceIndex++) {
-			BitSet selected = cubes.get(sourceIndex);
+			SurgicalAssembly.Source source = assembly.sources().get(sourceIndex);
+			BitSet selected = arm == null ? source.presentCubes() : arm.cubes.get(sourceIndex);
 			if (selected == null || selected.isEmpty())
 				continue;
-			SurgicalAssembly.Source source = assembly.sources().get(sourceIndex);
 			LivingEntity preview = SurgicalSourceModelRenderer.preview(source.profile());
 			if (preview == null)
 				continue;
@@ -223,13 +233,14 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 					SurgicalTablePoseResolver.resolve(source.layPose()).apply(poseStack);
 			}
 			SlimeBionicAnimator.SourceState state = sourceStates.get(sourceIndex);
-			// First-person arms do not display the body's hurt overlay.
+			// The chamber keeps the complete gel body in table pose, including its fitted equipment.
 			SurgicalSourceModelRenderer.renderEquipped(preview, source.cubeCount(),
 				SurgicalSourceModelRenderer.visibleCubes(preview, selected, entity.isSheared()),
-				componentFrame.rotateOffsets(state.offsets(), Map.of()),
-				componentFrame.rotateRotations(state.rotations(), Map.of()),
-				poseStack, buffer, packedLight, partialTick, false, null, true, false,
-				entity.getBionicEquipment().saddleCubes(sourceIndex), entity.getBionicEquipment().chestCubes(sourceIndex), entity, sourceIndex);
+				arm == null ? state.offsets() : componentFrame.rotateOffsets(state.offsets(), Map.of()),
+				arm == null ? state.rotations() : componentFrame.rotateRotations(state.rotations(), Map.of()),
+				poseStack, buffer, packedLight, partialTick, false, null, arm != null, false,
+				entity.getBionicEquipment().saddleCubes(sourceIndex), entity.getBionicEquipment().chestCubes(sourceIndex),
+				entity, sourceIndex, arm != null);
 			poseStack.popPose();
 		}
 		poseStack.popPose();

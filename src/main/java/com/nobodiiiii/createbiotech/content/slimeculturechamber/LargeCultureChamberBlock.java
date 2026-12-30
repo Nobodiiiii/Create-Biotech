@@ -27,7 +27,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 /** The unassembled front panel. Once assembled, the floor controller owns all machine state. */
 public class LargeCultureChamberBlock extends ChamberCoreBlock {
 	public static final MapCodec<LargeCultureChamberBlock> CODEC = simpleCodec(LargeCultureChamberBlock::new);
-	static final BooleanProperty JOINED = BooleanProperty.create("joined");
+	public static final BooleanProperty JOINED = BooleanProperty.create("joined");
 
 	public LargeCultureChamberBlock(Properties properties) {
 		super(properties);

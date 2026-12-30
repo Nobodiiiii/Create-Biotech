@@ -43,7 +43,6 @@ import com.nobodiiiii.createbiotech.content.shulkerpackager.ShulkerPackagerVisua
 import com.nobodiiiii.createbiotech.content.shulkerteleporter.ShulkerTeleporterScreen;
 import com.nobodiiiii.createbiotech.content.slimebelt.SlimeBeltHelper;
 import com.nobodiiiii.createbiotech.content.slimebelt.SlimeBeltVisual;
-import com.nobodiiiii.createbiotech.content.slimeculturechamber.BiotechCasingBlock;
 import com.nobodiiiii.createbiotech.content.slimebelt.SlimeBeltSpriteShifts;
 import com.nobodiiiii.createbiotech.content.spiderassemblytable.SpiderAssemblyTableCasingModel;
 import com.nobodiiiii.createbiotech.content.spiderassemblytable.SpiderAssemblyTableScreen;
@@ -318,7 +317,9 @@ public class CreateBiotechClient {
 			CreateClient.CASING_CONNECTIVITY.makeCasing(CBBlocks.ASURINE_CASING.get(),
 				CBSpriteShifts.ASURINE_CASING);
 			CreateClient.CASING_CONNECTIVITY.make(CBBlocks.BIOTECH_CASING.get(),
-				CBSpriteShifts.BIOTECH_CASING, (state, face) -> BiotechCasingBlock.plain(state));
+				CBSpriteShifts.BIOTECH_CASING, ChamberCasingCTBehaviour::usesCasing);
+			CreateClient.CASING_CONNECTIVITY.make(CBBlocks.LARGE_CULTURE_CHAMBER.get(),
+				CBSpriteShifts.BIOTECH_CASING, ChamberCasingCTBehaviour::usesCasing);
 			CreateClient.CASING_CONNECTIVITY.makeCasing(CBBlocks.EXPLOSION_PROOF_CASING.get(),
 				CBSpriteShifts.EXPLOSION_PROOF_CASING_SIDE);
 			CreateClient.CASING_CONNECTIVITY.make(CBBlocks.CREEPER_BLAST_CHAMBER.get(),

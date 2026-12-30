@@ -91,9 +91,8 @@ public final class GreenprintPromptScreen extends AbstractSimiScreen {
 			return;
 		// Queue the same undeformed mimic mesh as the chamber while the player types.
 		var body = GreenprintPreview.growingBody(specimen);
-		if (body != null && !body.parts().isEmpty()) {
-			size = new GreenprintModelSize(body.width(), body.height(), body.depth());
-		}
+		if (body != null && !body.parts().isEmpty())
+			size = body.cultivationSize();
 		if (waitTicks == 0)
 			return;
 		if (size == null && --waitTicks > 0)

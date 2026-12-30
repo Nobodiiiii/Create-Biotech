@@ -1,23 +1,20 @@
 package com.nobodiiiii.createbiotech.content.surgery.client;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.stream.IntStream;
 
 import org.joml.Quaternionf;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicAccess;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalBodyBounds;
@@ -31,8 +28,6 @@ import com.nobodiiiii.createbiotech.entity.SlimeBionicCombat;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.entity.animation.BionicAnimatorClient;
 import com.nobodiiiii.createbiotech.entity.animation.SlimeBionicAnimator;
-import com.nobodiiiii.createbiotech.entity.trait.BionicAnatomySnapshot;
-import com.nobodiiiii.createbiotech.entity.trait.BionicTrait;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
 
 import net.createmod.catnip.animation.LerpedFloat;
@@ -41,14 +36,12 @@ import net.createmod.ponder.api.level.PonderLevel;
 import net.createmod.ponder.foundation.PonderScene;
 import net.createmod.ponder.foundation.element.PonderElementBase;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.Level;
@@ -76,6 +69,7 @@ public final class SurgicalPonderActors extends PonderElementBase implements Pon
 
     private enum ResultVariant { INTRO, HOPPING, WALKING }
 
+    private final PonderLevel level;
     private final Model zombie;
     private final Model golem;
     private final Model pillager;
@@ -92,7 +86,8 @@ public final class SurgicalPonderActors extends PonderElementBase implements Pon
     private final SurgicalCubeRotation armRotation;
     private final Vec3 armOffset;
     private final Map<ResultVariant, Body> bodies = new EnumMap<>(ResultVariant.class);
-    private final Map<String, SurgicalPonderGreenprint> greenprints = new HashMap<>();
+    private final SurgicalPonderGreenprint assembled;
+    private final SurgicalPonderGreenprint intro;
     private int stage;
     private ResultVariant resultVariant;
     private final LerpedFloat movement = LerpedFloat.linear();
@@ -109,9 +104,12 @@ public final class SurgicalPonderActors extends PonderElementBase implements Pon
     private int nextAttackTick;
 
     public SurgicalPonderActors(PonderLevel level) {
-        zombie = new Model(Objects.requireNonNull(EntityType.ZOMBIE.create(level)), ZOMBIE_POSITION);
-        golem = new Model(Objects.requireNonNull(EntityType.IRON_GOLEM.create(level)), GOLEM_POSITION);
-        pillager = new Model(Objects.requireNonNull(EntityType.PILLAGER.create(level)), PILLAGER_POSITION);
+        this.level = level;
+        assembled = SurgicalPonderGreenprint.load("surgical_table_zombie_golem");
+        intro = SurgicalPonderGreenprint.load("surgical_table_intro");
+        zombie = assembled.donor(EntityType.ZOMBIE).model();
+        golem = assembled.donor(EntityType.IRON_GOLEM).model();
+        pillager = assembled.donor(EntityType.PILLAGER).model();
         rightKnee = pillager.part("right_leg");
         leftKnee = pillager.part("left_leg");
         double rightLegSide = Math.signum(center(pillager.cube(rightKnee)).x - center(pillager.cube(leftKnee)).x);
@@ -156,14 +154,17 @@ public final class SurgicalPonderActors extends PonderElementBase implements Pon
     public SlimeBionicEntity createOldArmPreview() {
         BitSet selected = new BitSet();
         selected.set(zombieArm);
-        var source = zombie.source(selected, Map.of(), Map.of());
+        var donor = assembled.donor(EntityType.ZOMBIE).saved();
+        var source = Objects.requireNonNull(SurgicalAssembly.Source.create(donor.profile(), donor.donorId(),
+            zombie.count(), selected, donor.anatomy(), donor.seams(), new BitSet(), List.of(),
+            Direction.NORTH, SurgicalLayPose.IDENTITY, Vec3.ZERO, Map.of(), Map.of()));
         var assembly = Objects.requireNonNull(SurgicalAssembly.createComposite(
             List.of(source), List.of(), List.of(), List.of(), source.facing(), source.layPose()));
         var pose = new SourcePose(assembly, source, zombie);
         var rest = pose.measure(SurgicalPonderGreenprint.upright(assembly));
         assembly = measureBody(assembly, List.of(zombie), List.of(rest), member -> true);
 
-        var preview = Objects.requireNonNull(CBEntityTypes.SLIME_BIONIC.get().create(zombie.entity.level()));
+        var preview = Objects.requireNonNull(CBEntityTypes.SLIME_BIONIC.get().create(level));
         ((SlimeMimicAccess) (Object) preview).createBiotech$setSlimeMimic(false);
         preview.setAssembly(assembly);
         preview.setHealth(preview.getMaxHealth());
@@ -230,7 +231,6 @@ public final class SurgicalPonderActors extends PonderElementBase implements Pon
         oldArmBoxed = false;
         packed = false;
         hideResult();
-        greenprints.clear();
         bodies.clear();
         setVisible(true);
     }
@@ -454,7 +454,7 @@ public final class SurgicalPonderActors extends PonderElementBase implements Pon
     record PlacedCube(Model model, int cube, Vec3 origin, boolean flat, Vec3 offset,
                       SurgicalCubeRotation rotation, Matrix4f root) {
         boolean matches(EntityType<?> type, String name) {
-            return model.entity.getType() == type && cube == model.part(name);
+            return model.type == type && cube == model.part(name);
         }
 
         void draw(PoseStack pose, MultiBufferSource buffer, boolean sourceAppearance) {
@@ -469,10 +469,7 @@ public final class SurgicalPonderActors extends PonderElementBase implements Pon
                 pose.mulPose(new Quaternionf((float) rotation.x(), (float) rotation.y(), (float) rotation.z(), (float) rotation.w()));
                 pose.translate(-pivot.x, -pivot.y, -pivot.z);
             }
-            BitSet selected = new BitSet();
-            selected.set(cube);
-            model.plan.render(pose, buffer, LightTexture.FULL_BRIGHT, model.count(), selected,
-                Map.of(), Map.of(), false, null, sourceAppearance, null);
+            model.fixed.draw(cube, pose, buffer, sourceAppearance);
             pose.popPose();
         }
 
@@ -493,8 +490,7 @@ public final class SurgicalPonderActors extends PonderElementBase implements Pon
     }
 
     private Body createBody(ResultVariant variant) {
-        String name = variant == ResultVariant.INTRO ? "surgical_table_intro" : "surgical_table_zombie_golem";
-        var resultGreenprint = greenprints.computeIfAbsent(name, id -> SurgicalPonderGreenprint.load(zombie.entity.level(), id));
+        var resultGreenprint = variant == ResultVariant.INTRO ? intro : assembled;
         SurgicalAssembly assembly = resultGreenprint.assembly();
         List<SourcePose> sources = resultGreenprint.sources();
         Matrix4f upright = SurgicalPonderGreenprint.upright(assembly);
@@ -507,7 +503,7 @@ public final class SurgicalPonderActors extends PonderElementBase implements Pon
         }
         Vec3 origin = bodyOrigin(assembly, rest);
         var attack = assembly.attackGeometry();
-        SceneBionicEntity entity = new SceneBionicEntity(zombie.entity.level());
+        SceneBionicEntity entity = new SceneBionicEntity(level);
         ((SlimeMimicAccess) (Object) entity).createBiotech$setSlimeMimic(false);
         entity.setAssembly(assembly);
         // A real client receives these server-calibrated attributes over the network.
@@ -526,7 +522,7 @@ public final class SurgicalPonderActors extends PonderElementBase implements Pon
         var arm = arms.isEmpty() ? null : arms.getFirst();
         int interval = SurgicalCombatCalibration.attackInterval(SurgicalCombatCalibration.stats(arm, entity.level()),
             attack == null ? 1 : attack.arms().size(), entity.level());
-        return new Body(sources, upright, entity, BionicAnimatorClient.rig(assembly, rest), origin, arm, attackOnLeft, interval);
+        return new Body(sources, upright, entity, SlimeBionicAnimator.rig(assembly, rest), origin, arm, attackOnLeft, interval);
     }
 
     static Vec3 bodyOrigin(SurgicalAssembly assembly, List<SlimeBionicAnimator.SourceState> rest) {
@@ -626,53 +622,29 @@ public final class SurgicalPonderActors extends PonderElementBase implements Pon
                         int attackInterval) {}
 
     static final class Model {
-        final LivingEntity entity;
-        final MimicProfile profile;
-        final SurgicalCapturedRenderPlan plan;
+        final EntityType<?> type;
+        final SurgicalPonderModel fixed;
         final List<SurgicalModelRenderContext.CubeGeometry> cubes;
-        final List<SurgicalAssembly.Seam> seams;
-        final BionicAnatomySnapshot anatomy;
         final Vec3 origin;
-        private final Map<String, Integer> partIds = new HashMap<>();
 
-        Model(LivingEntity entity, Vec3 position) {
-            this.entity = entity;
-            if (entity instanceof Mob mob) mob.setNoAi(true);
-            profile = MimicProfile.capture(entity);
-            plan = SurgicalSourcePlanCache.plan(entity, 0);
-            cubes = plan.snapshot(new PoseStack(), 0, new BitSet(), Map.of(), Map.of(), null).cubes();
-            seams = SurgicalClientTopology.buildContactTopology(cubes.size(), cubes).seams();
-            anatomy = SurgicalPlacementController.discoveredAnatomy(cubes, cubes.size(), profile, seams);
+        Model(EntityType<?> type) {
+            this.type = type;
+            fixed = SurgicalPonderModel.bake(EntityType.getKey(type));
+            cubes = IntStream.range(0, fixed.count()).mapToObj(fixed::cube).toList();
+            Vec3 position = type == EntityType.ZOMBIE ? ZOMBIE_POSITION : type == EntityType.IRON_GOLEM
+                ? GOLEM_POSITION : type == EntityType.PILLAGER ? PILLAGER_POSITION : Vec3.ZERO;
             AABB flat = bounds(cubes.stream().flatMap(c -> c.corners().stream()).map(FLAT::rotate).toList());
             origin = position.add(-flat.getCenter().x, TABLETOP_OFFSET - flat.minY, -flat.getCenter().z);
         }
 
         int count() { return cubes.size(); }
         SurgicalModelRenderContext.CubeGeometry cube(int id) { return cubes.get(id); }
-        int part(String name) {
-            return partIds.computeIfAbsent(name, requested -> findPart(cubes, requested));
-        }
-        private static int findPart(List<SurgicalModelRenderContext.CubeGeometry> cubes, String name) {
-            // HumanoidModel exposes fields such as rightArm; hierarchical models expose right_arm children.
-            // SurgicalRenderCapture retains both kinds of native labels without normalizing their spelling.
-            String key = partKey(name);
-            return cubes.stream().filter(c -> c.partNames().stream().anyMatch(label -> partKey(label).equals(key)))
-                .mapToInt(SurgicalModelRenderContext.CubeGeometry::cubeId).findFirst()
-                .orElseThrow(() -> new IllegalStateException("Missing surgical Ponder model part: " + name
-                    + "; captured labels: " + cubes.stream().flatMap(c -> c.partNames().stream()).distinct().sorted().toList()));
-        }
-        private static String partKey(String name) { return name.replace("_", "").toLowerCase(Locale.ROOT); }
+        int part(String name) { return fixed.part(name); }
         BitSet all() { BitSet all = new BitSet(); all.set(0, count()); return all; }
         SurgicalSourceModelRenderer.DonorGeometry donorGeometry() {
             Map<Integer, SurgicalModelRenderContext.CubeGeometry> byId = new HashMap<>();
             for (var cube : cubes) byId.put(cube.cubeId(), cube);
             return new SurgicalSourceModelRenderer.DonorGeometry(byId, Map.of(), Map.of(), Map.of());
-        }
-        SurgicalAssembly.Source source(BitSet present, Map<Integer, Vec3> offsets, Map<Integer, SurgicalCubeRotation> rotations) {
-            return Objects.requireNonNull(SurgicalAssembly.Source.create(profile,
-                UUID.nameUUIDFromBytes(profile.entityTypeId().toString().getBytes(StandardCharsets.UTF_8)), count(), present,
-                anatomy, seams, new BitSet(), List.of(), net.minecraft.core.Direction.NORTH,
-                SurgicalLayPose.IDENTITY, Vec3.ZERO, offsets, rotations));
         }
     }
 

@@ -213,18 +213,32 @@ public final class SurgicalVolumeSampler {
 		double[] quantiles(int axis, double lower, double upper) {
 			if (masses == null || !(volume > GEOMETRY_EPSILON))
 				return new double[] { Double.NaN, Double.NaN };
-			List<ProjectionEvent> events = new ArrayList<>(masses.size() * 2);
-			for (Mass mass : masses) {
-				double min = axis == 0 ? mass.minX : mass.minZ;
-				double max = axis == 0 ? mass.maxX : mass.maxZ;
-				if (max - min <= GEOMETRY_EPSILON) {
-					events.add(new ProjectionEvent(min, 0.0d, mass.weight));
-				} else {
-					double density = mass.weight / (max - min);
-					events.add(new ProjectionEvent(min, density, 0.0d));
-					events.add(new ProjectionEvent(max, -density, 0.0d));
-				}
+			Projection projection = new Projection(masses.size());
+			for (Mass mass : masses)
+				projection.add(axis == 0 ? mass.minX : mass.minZ, axis == 0 ? mass.maxX : mass.maxZ, mass.weight);
+			return projection.quantiles(volume, lower, upper);
+		}
+	}
+
+	/** Sweep one axis, spreading each part's volume uniformly over its projected interval. */
+	static final class Projection {
+		private final List<ProjectionEvent> events;
+
+		Projection(int count) {
+			events = new ArrayList<>(count * 2);
+		}
+
+		void add(double min, double max, double weight) {
+			if (max - min <= GEOMETRY_EPSILON) {
+				events.add(new ProjectionEvent(min, 0.0d, weight));
+			} else {
+				double density = weight / (max - min);
+				events.add(new ProjectionEvent(min, density, 0.0d));
+				events.add(new ProjectionEvent(max, -density, 0.0d));
 			}
+		}
+
+		double[] quantiles(double volume, double lower, double upper) {
 			events.sort(Comparator.comparingDouble(ProjectionEvent::coordinate));
 			return new double[] { quantile(events, volume * lower), quantile(events, volume * upper) };
 		}

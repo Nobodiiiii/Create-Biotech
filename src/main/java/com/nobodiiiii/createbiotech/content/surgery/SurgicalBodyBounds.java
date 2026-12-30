@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.content.surgery;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ToDoubleFunction;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -14,6 +15,26 @@ public final class SurgicalBodyBounds {
 	private static final double GEOMETRY_EPSILON = 1.0e-10d;
 
 	private SurgicalBodyBounds() {}
+
+	/** Same volume percentiles as the collision core, applied to any axis of an already baked mesh. */
+	public static <T> float weightedSpan(List<T> parts, ToDoubleFunction<T> volume,
+		ToDoubleFunction<T> min, ToDoubleFunction<T> max, float fullSpan) {
+		var projection = new SurgicalVolumeSampler.Projection(parts.size());
+		double total = 0;
+		for (T part : parts) {
+			double weight = volume.applyAsDouble(part);
+			if (!(weight > 0) || !Double.isFinite(weight))
+				continue;
+			projection.add(min.applyAsDouble(part), max.applyAsDouble(part), weight);
+			total += weight;
+		}
+		if (!(total > GEOMETRY_EPSILON))
+			return fullSpan;
+		double[] limits = projection.quantiles(total, TAIL_FRACTION, 1.0d - TAIL_FRACTION);
+		// Restore the trimmed ends of a uniform box without expanding past its visible geometry.
+		double span = (limits[1] - limits[0]) / CENTRAL_FRACTION;
+		return span > 0 ? (float) Math.min(span, fullSpan) : fullSpan;
+	}
 
 	/**
 	 * Measures the horizontally weighted core and complete vertical span of {@code bodyCubes}, then
