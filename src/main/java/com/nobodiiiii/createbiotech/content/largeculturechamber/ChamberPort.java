@@ -62,8 +62,7 @@ enum ChamberPort implements StringRepresentable {
 		BlockPos adjacent = pos.relative(side);
 		if (!level.isLoaded(adjacent))
 			return;
-		// The placement transaction installs the peripheral blocks before their controller.
-		// Give an existing pipe a second chance to discover the now-live capability.
+		// Recheck existing pipes once the stand has activated the ports.
 		BlockState neighbor = level.getBlockState(adjacent);
 		if (FluidPipeBlock.isPipe(neighbor) && !FluidPipeBlock.isOpenAt(neighbor, side.getOpposite())
 			&& LargeCultureChamberBlock.controller(level, pos, state) != null)

@@ -2,6 +2,10 @@ package com.nobodiiiii.createbiotech.content.largeculturechamber;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.content.beltsurface.BeltFunnelStateExtensions;
 import com.nobodiiiii.createbiotech.content.beltsurface.BeltSurface;
@@ -24,9 +28,9 @@ import net.minecraft.world.phys.Vec3;
 
 /** Only the four box outputs can discharge slimes. The front is reserved for Greenprints. */
 record ChamberSlimeOutlet(FunnelBlockEntity funnel, Direction facing, Vec3 position) {
-	static List<ChamberSlimeOutlet> find(ServerLevel level, LargeCultureChamberBlockEntity chamber) {
+	static List<ChamberSlimeOutlet> find(ServerLevel level, CultureChamberCoreBlockEntity chamber) {
 		List<ChamberSlimeOutlet> outlets = new ArrayList<>(4);
-		BlockPos anchor = chamber.getBlockPos();
+		BlockPos anchor = chamber.anchor();
 		Direction front = chamber.getBlockState().getValue(LargeCultureChamberBlock.FACING);
 		for (Direction side : Direction.Plane.HORIZONTAL) {
 			if (side == front)
@@ -80,18 +84,22 @@ record ChamberSlimeOutlet(FunnelBlockEntity funnel, Direction facing, Vec3 posit
 		return magma != null && magma.getMovementFacing() == side;
 	}
 
-	void release(ServerLevel level, List<SlimeMimicCubeEntity> group) {
+	record Passenger(Slime slime, @Nullable SlimeMimicCubeEntity fragment) {}
+
+	void release(ServerLevel level, List<Passenger> group, Set<UUID> remaining) {
 		boolean emitted = false;
 		for (int i = 0; i < group.size(); i++) {
-			var fragment = group.get(i);
-			Slime slime = fragment.finishedSlime();
-			if (slime == null || fragment.isRemoved())
+			var fragment = group.get(i).fragment();
+			Slime slime = group.get(i).slime();
+			if (!slime.isAlive() || fragment != null && fragment.isRemoved())
 				continue;
 			// Restore full size outside the machine, keeping larger bodies clear of the base.
 			double extra = facing == Direction.DOWN ? slime.getBbHeight() - 1 : (slime.getBbWidth() - 1) / 2;
 			Vec3 target = position.relative(facing, Math.max(0, extra));
 			if (CapturedSmallSlimeItem.materializeSlime(level, target, slime, i, group.size())) {
-				fragment.discard();
+				remaining.remove(fragment == null ? slime.getUUID() : fragment.getUUID());
+				if (fragment != null)
+					fragment.discard();
 				emitted = true;
 			}
 		}

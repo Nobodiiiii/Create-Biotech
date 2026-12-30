@@ -13,6 +13,7 @@ import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.largeculturechamber.ChamberDeathPacket;
 import com.nobodiiiii.createbiotech.content.largeculturechamber.ChamberSlimeBatch;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.CultureChamberCoreBlockEntity;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.entity.DevourerEntity;
 import com.nobodiiiii.createbiotech.entity.DevourGrowth;
@@ -62,33 +63,39 @@ public final class SlimeMimicDeathHandler {
 		List<MimicProfile> profiles = profiles(entity);
 		if (profiles.isEmpty())
 			return;
-		PENDING.put(entity.getId(), new PendingDeath(event, level,
+		PENDING.put(entity.getId(), new PendingDeath(event, level, entity.position(),
 			entity instanceof SlimeBionicEntity bionic ? bionic.getBoundingBoxForCulling() : entity.getBoundingBox(), profiles,
 			fallbackGeometry(entity), SlimeMimicDeathImpulse.capture(entity, event.getSource()),
-			level.getGameTime(), SlimeCompanionHandler.ownerOf(entity), SlimeCompanionHandler.isLivestock(entity), null));
+			level.getGameTime(), SlimeCompanionHandler.ownerOf(entity), SlimeCompanionHandler.isLivestock(entity), entity.getUUID()));
+	}
+
+	/** The chamber must use the death location even if the corpse moves while waiting for geometry. */
+	@Nullable
+	public static Vec3 pendingDeathPosition(ServerLevel level, UUID mimic) {
+		for (PendingDeath pending : PENDING.values())
+			if (pending.level == level && !pending.canceled() && mimic.equals(pending.mimic))
+				return pending.deathPosition;
+		return null;
 	}
 
 	/** Only the growing mesh existed. Never spawn a full donor or roll its loot to break it apart. */
-	public static void chamberDeath(ServerLevel level, LivingEntity body, BlockPos anchor, AABB bounds,
-		float growth, float motion, @Nullable ChamberSlimeBatch batch) {
+	public static void chamberDeath(ServerLevel level, LivingEntity body, BlockPos core, AABB bounds,
+		float growth, float motion) {
 		List<MimicProfile> profiles = profiles(body);
-		if (profiles.isEmpty()) {
-			if (batch != null)
-				batch.finishSpawning(level);
+		if (profiles.isEmpty())
 			return;
-		}
 		var impulse = SlimeMimicDeathImpulse.capture(body, level.damageSources().generic());
 		// The devourer's native inner cube and shell grow as one mass without surgical render streams.
 		boolean devourer = body instanceof DevourerEntity;
 		var fallback = devourer ? List.of(boxCube(0, 0, bounds.deflate(bounds.getXsize() / 8,
 			bounds.getYsize() / 8, bounds.getZsize() / 8)), boxCube(0, 1, bounds)) : List.of(fallbackCube(body, bounds));
-		PendingDeath death = new PendingDeath(null, level, bounds, profiles, fallback, impulse, level.getGameTime(),
-			SlimeCompanionHandler.ownerOf(body), SlimeCompanionHandler.isLivestock(body), batch);
+		PendingDeath death = new PendingDeath(null, level, body.position(), bounds, profiles, fallback, impulse,
+			level.getGameTime(), SlimeCompanionHandler.ownerOf(body), SlimeCompanionHandler.isLivestock(body), body.getUUID());
 		if (devourer) {
 			spawn(death, fallback, profiles);
 		} else {
 			PENDING.put(body.getId(), death);
-			CBPackets.sendToTrackingChunk(new ChamberDeathPacket(anchor, body.getId(), growth, motion), level, anchor);
+			CBPackets.sendToTrackingChunk(new ChamberDeathPacket(core, body.getId(), growth, motion), level, core);
 		}
 		boolean large = Math.max(bounds.getXsize(), Math.max(bounds.getYsize(), bounds.getZsize())) > .75;
 		level.playSound(null, body.getX(), body.getY(), body.getZ(), large ? SoundEvents.SLIME_DEATH
@@ -182,14 +189,18 @@ public final class SlimeMimicDeathHandler {
 	}
 
 	private static void spawn(PendingDeath pending, List<SlimeMimicCubeGeometry> cubes, List<MimicProfile> profiles) {
+		// Resolve the owner at the original death position only once death is confirmed.
+		// The shell may have been removed or rebuilt while the geometry report was in flight.
+		ChamberSlimeBatch batch = CultureChamberCoreBlockEntity.beginMimicDeath(pending.level,
+			pending.mimic, pending.deathPosition);
 		for (SlimeMimicCubeGeometry geometry : cubes) {
 			if (geometry.source() < 0 || geometry.source() >= pending.profiles.size())
 				continue;
 			SlimeMimicFragmentSpawner.spawn(pending.level, profiles.get(geometry.source()),
-				geometry.cube(), geometry.corners(), pending.owner, pending.livestock, pending.impulse, pending.batch);
+				geometry.cube(), geometry.corners(), pending.owner, pending.livestock, pending.impulse, batch);
 		}
-		if (pending.batch != null)
-			pending.batch.finishSpawning(pending.level);
+		if (batch != null)
+			batch.finishSpawning(pending.level);
 	}
 
 	private static List<MimicProfile> profiles(LivingEntity entity) {
@@ -251,9 +262,9 @@ public final class SlimeMimicDeathHandler {
 			new Vec3(box.minX, box.maxY, box.maxZ), new Vec3(box.maxX, box.maxY, box.maxZ)));
 	}
 
-	private record PendingDeath(@Nullable LivingDeathEvent deathEvent, ServerLevel level, AABB bounds,
+	private record PendingDeath(@Nullable LivingDeathEvent deathEvent, ServerLevel level, Vec3 deathPosition, AABB bounds,
 		List<MimicProfile> profiles, List<SlimeMimicCubeGeometry> fallback, SlimeMimicDeathImpulse impulse,
-		long createdTick, UUID owner, boolean livestock, @Nullable ChamberSlimeBatch batch) {
+		long createdTick, UUID owner, boolean livestock, UUID mimic) {
 		private PendingDeath {
 			profiles = List.copyOf(profiles);
 		}

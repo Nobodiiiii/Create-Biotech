@@ -105,7 +105,7 @@ final class CBClientRenderRegistration {
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.SHULKER_TELEPORTER.get(), ShulkerTeleporterRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.BONE_RATCHET.get(), BoneRatchetRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.PETRI_DISH.get(), PetriDishRenderer::new);
-		event.registerBlockEntityRenderer(CBBlockEntityTypes.LARGE_CULTURE_CHAMBER.get(), LargeCultureChamberRenderer::new);
+		event.registerBlockEntityRenderer(CBBlockEntityTypes.CULTURE_CHAMBER_CORE.get(), LargeCultureChamberRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.SURGICAL_TABLE.get(), SurgicalTableRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.BUTTER_CAT_ENGINE.get(), ButterCatEngineRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.ALLAY_PORT.get(), AllayPortRenderer::new);

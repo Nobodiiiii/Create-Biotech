@@ -6,27 +6,22 @@ import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper
 import com.nobodiiiii.createbiotech.foundation.item.DeferredExtractionPreviewProvider;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 
-import net.minecraft.core.NonNullList;
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.items.IItemHandler;
-import net.neoforged.neoforge.items.ItemStackHandler;
 
 /** One stack of empty boxes in, one requested package out. All ports share this handler. */
 final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewProvider {
 	static final int INPUT = 0;
 	private static final int OUTPUT = 1;
 
-	private final LargeCultureChamberBlockEntity owner;
-	private final ItemStackHandler boxes = new ItemStackHandler(1);
-	private ItemStack output = ItemStack.EMPTY;
+	private final CultureChamberCoreBlockEntity owner;
 	private ItemStack preview = ItemStack.EMPTY;
 	private boolean requested;
 
-	ChamberInventory(LargeCultureChamberBlockEntity owner) {
+	ChamberInventory(CultureChamberCoreBlockEntity owner) {
 		this.owner = owner;
 	}
 
@@ -48,28 +43,40 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 	@Override
 	public ItemStack getStackInSlot(int slot) {
 		if (slot == INPUT)
-			return boxes.getStackInSlot(INPUT);
-		return slot == OUTPUT && !owner.releasing() && !owner.ruptured() ? output : ItemStack.EMPTY;
+			return stored(1);
+		return slot == OUTPUT && !owner.releasing() && !owner.ruptured() ? stored(2) : ItemStack.EMPTY;
 	}
 
 	@Override
 	public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
 		if (!owner.itemsAvailable() || !isItemValid(slot, stack))
 			return stack;
-		// The handler may retain its argument. Never let a player's held stack alias our inventory.
-		ItemStack remainder = boxes.insertItem(INPUT, simulate ? stack : stack.copy(), simulate);
-		if (!simulate && remainder.getCount() != stack.getCount())
-			owner.itemsChanged();
-		return remainder;
+		ItemStack boxes = stored(1);
+		if (!boxes.isEmpty() && !ItemStack.isSameItemSameComponents(boxes, stack))
+			return stack;
+		int inserted = Math.min(stack.getCount(), Math.min(stack.getMaxStackSize(), getSlotLimit(slot)) - boxes.getCount());
+		if (inserted <= 0)
+			return stack;
+		if (!simulate) {
+			store(greenprint(), stack.copyWithCount(boxes.getCount() + inserted), stored(2));
+			owner.notifyUpdate();
+		}
+		return inserted == stack.getCount() ? ItemStack.EMPTY : stack.copyWithCount(stack.getCount() - inserted);
 	}
 
 	ItemStack takeBoxes() {
-		resetPreview();
-		return boxes.extractItem(INPUT, Integer.MAX_VALUE, false);
+		ItemStack boxes = stored(1);
+		if (!boxes.isEmpty()) {
+			resetPreview();
+			store(greenprint(), ItemStack.EMPTY, stored(2));
+			owner.notifyUpdate();
+		}
+		return boxes;
 	}
 
 	boolean hasPackage() {
-		return !output.isEmpty();
+		// ItemContainerContents.fromItems trims trailing empty slots.
+		return contents().getSlots() > 2;
 	}
 
 	void resetPreview() {
@@ -78,8 +85,8 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 	}
 
 	private ItemStack preview() {
-		ItemStack input = boxes.getStackInSlot(INPUT);
-		if (!owner.readyToRelease() || input.isEmpty() || hasPackage() || !owner.itemsAvailable())
+		ItemStack input = stored(1);
+		if (input.isEmpty() || hasPackage() || !owner.readyToRelease())
 			return ItemStack.EMPTY;
 		if (preview.isEmpty())
 			preview = owner.boxMimic(input);
@@ -102,11 +109,11 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 				requested = true;
 			return ItemStack.EMPTY;
 		}
-		if (simulate)
-			return output.copy();
-		ItemStack result = output;
-		output = ItemStack.EMPTY;
-		owner.itemsChanged();
+		ItemStack result = stored(2);
+		if (!simulate) {
+			store(greenprint(), stored(1), ItemStack.EMPTY);
+			owner.notifyUpdate();
+		}
 		return result;
 	}
 
@@ -118,39 +125,36 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 		if (result.isEmpty())
 			return false;
 		// Commit input and payload together. The package stays inaccessible until the hatch shuts.
-		boxes.extractItem(INPUT, 1, false);
-		output = result;
+		ItemStack boxes = stored(1);
+		boxes.shrink(1);
+		store(greenprint(), boxes, result);
 		preview = ItemStack.EMPTY;
 		return true;
 	}
 
-	// The output belongs to the core even while the hatch is moving. A pending preview does not.
-	ItemContainerContents coreContents() {
-		return ItemContainerContents.fromItems(List.of(owner.greenprint(), boxes.getStackInSlot(INPUT), output));
+	// Both capabilities and vanilla loot read the same three slots on the stand.
+	private ItemContainerContents contents() {
+		return owner.components().getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY);
 	}
 
-	static ItemContainerContents contents(BlockEntity core) {
-		return core.components().getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY);
+	private ItemStack stored(int slot) {
+		ItemContainerContents contents = contents();
+		return slot < contents.getSlots() ? contents.getStackInSlot(slot) : ItemStack.EMPTY;
 	}
 
-	static void store(BlockEntity core, ItemContainerContents contents) {
-		DataComponentMap.Builder builder = DataComponentMap.builder().addAll(core.components());
-		builder.set(DataComponents.CONTAINER, contents.equals(ItemContainerContents.EMPTY) ? null : contents);
-		core.setComponents(builder.build());
-		core.setChanged();
+	ItemStack greenprint() {
+		return contents().copyOne();
 	}
 
-	static NonNullList<ItemStack> unpack(ItemContainerContents contents) {
-		NonNullList<ItemStack> slots = NonNullList.withSize(3, ItemStack.EMPTY);
-		contents.copyInto(slots);
-		return slots;
-	}
-
-	ItemStack restoreContents(ItemContainerContents contents) {
-		NonNullList<ItemStack> slots = unpack(contents);
+	void setGreenprint(ItemStack stack) {
 		resetPreview();
-		boxes.setStackInSlot(INPUT, slots.get(1));
-		output = slots.get(2);
-		return slots.get(0);
+		store(stack.copyWithCount(1), stored(1), stored(2));
+	}
+
+	private void store(ItemStack greenprint, ItemStack boxes, ItemStack output) {
+		ItemContainerContents contents = ItemContainerContents.fromItems(List.of(greenprint, boxes, output));
+		DataComponentMap.Builder builder = DataComponentMap.builder().addAll(owner.components());
+		builder.set(DataComponents.CONTAINER, contents == ItemContainerContents.EMPTY ? null : contents);
+		owner.setComponents(builder.build());
 	}
 }

@@ -17,7 +17,6 @@ import com.simibubi.create.content.decoration.palettes.AllPaletteBlocks;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -51,7 +50,9 @@ final class ChamberAssembly {
 		}
 	}
 
-	static boolean tryForm(ServerLevel level, BlockPos core, Direction facing, @Nullable ChamberFloor floor) {
+	static boolean tryForm(ServerLevel level, CultureChamberCoreBlockEntity controller, @Nullable ChamberFloor floor) {
+		BlockPos core = controller.getBlockPos();
+		Direction facing = controller.facing();
 		if (!isPane(level.getBlockState(core.above())))
 			return false;
 		ChamberDimensions size = measure(level, core, facing);
@@ -59,7 +60,7 @@ final class ChamberAssembly {
 			return false;
 		BlockPos anchor = size.anchorFromCore(core, facing);
 		return size.loaded(level, anchor, facing) && checkMaterials(level, anchor, facing, size, floor)
-			&& form(level, core, anchor, facing, size);
+			&& form(level, controller, anchor, facing, size);
 	}
 
 	/** A front edge has air immediately behind its pane. A corner has a side pane there. */
@@ -110,48 +111,42 @@ final class ChamberAssembly {
 		return true;
 	}
 
-	private static boolean form(ServerLevel level, BlockPos core, BlockPos anchor, Direction facing, ChamberDimensions size) {
+	private static boolean form(ServerLevel level, CultureChamberCoreBlockEntity controller, BlockPos anchor,
+		Direction facing, ChamberDimensions size) {
+		BlockPos core = controller.getBlockPos();
 		BlockState base = CBBlocks.LARGE_CULTURE_CHAMBER.get().defaultBlockState().setValue(FACING, facing);
-		// The anchor owns the bounds before any other swaps, including a possible rollback.
-		if (!install(level, anchor, base, ANCHOR_PART))
-			return false;
-		if (!(level.getBlockEntity(anchor) instanceof LargeCultureChamberBlockEntity controller)) {
-			restore(level, anchor, base);
-			return false;
-		}
-		controller.setDimensions(size);
-		for (int i = 0; i < size.volume(); i++) {
-			int part = size.part(i);
-			if (part == ANCHOR_PART || part == FRONT)
+		// The stand is never swapped. Publish the formed state only after all its parts are in place.
+		int installed = 0;
+		for (; installed < size.volume(); installed++) {
+			int part = size.part(installed);
+			if (part == FRONT)
 				continue;
-			if (controller.isRemoved())
-				return false;
-			if (!install(level, size.position(anchor, facing, i), base, part)) {
-				restore(level, anchor, base);
-				return false;
-			}
+			if (controller.isRemoved() || !install(level, size.position(anchor, facing, installed), base, part))
+				break;
 		}
-		// The core is the last swap. Until it succeeds, a rollback leaves its items in place.
-		if (controller.isRemoved() || !(level.getBlockEntity(core) instanceof CultureChamberCoreBlockEntity panel)
-			|| !install(level, core, base, FRONT)) {
-			restore(level, anchor, base);
-			return false;
-		}
-		if (!(level.getBlockEntity(core) instanceof LargeCultureChamberBlockEntity front)) {
-			restore(level, anchor, base);
-			if (level.getBlockEntity(core) instanceof CultureChamberCoreBlockEntity restored) {
-				restored.setComponents(panel.components());
-				restored.setChanged();
+		if (installed != size.volume() || controller.isRemoved() || controller.facing() != facing
+			|| level.getBlockEntity(core) != controller || !level.setBlock(core, formedCore(facing), SWAP_FLAGS)) {
+			// Roll back only the positions actually installed by this attempt.
+			for (int i = installed - 1; i >= 0; i--) {
+				if (size.part(i) == FRONT)
+					continue;
+				BlockPos pos = size.position(anchor, facing, i);
+				BlockState state = level.getBlockState(pos);
+				if (belongs(state, base, size.part(i)))
+					level.setBlock(pos, original(state), SWAP_FLAGS);
 			}
 			return false;
 		}
-		front.setComponents(panel.components());
-		front.setChanged();
-		controller.attachCore(level, front);
+		controller.assembled(level, size);
 		for (int i = 0; i < size.volume(); i++)
 			if (!ChamberDimensions.hollow(size.part(i)))
 				notifyNeighbors(level, size.position(anchor, facing, i));
-		return !controller.isRemoved();
+		return controller.formed() && !controller.isRemoved();
+	}
+
+	static BlockState formedCore(Direction facing) {
+		return CBBlocks.CULTURE_CHAMBER_CORE.get().defaultBlockState().setValue(FACING, facing)
+			.setValue(CultureChamberCoreBlock.JOINED, true).setValue(CultureChamberCoreBlock.FORMED, true);
 	}
 
 	private static boolean isPane(BlockState state) {
@@ -186,8 +181,6 @@ final class ChamberAssembly {
 		// A callback during a preceding swap may have changed this position since the initial scan.
 		BlockState state = level.getBlockState(pos);
 		Source source = sourceOf(state, part);
-		if (source != null && part == FRONT && state.getValue(FACING) != base.getValue(FACING))
-			return false;
 		return source != null && level.setBlock(pos, base.setValue(PART, part).setValue(SOURCE, source), SWAP_FLAGS);
 	}
 
@@ -225,81 +218,68 @@ final class ChamberAssembly {
 	}
 
 	static boolean compatible(BlockState actual, BlockState reference) {
-		return actual.is(reference.getBlock()) && actual.getValue(FACING) == reference.getValue(FACING);
+		return actual.getBlock() instanceof LargeCultureChamberBlock && actual.getValue(FACING) == reference.getValue(FACING);
 	}
 
 	static boolean belongs(BlockState actual, BlockState reference, int part) {
+		if (part == FRONT)
+			return actual == formedCore(reference.getValue(FACING));
 		return compatible(actual, reference) && actual.getValue(PART) == part;
 	}
 
-	/**
-	 * Repeated cells don't need their own block entity or an absolute offset in the block state.
-	 * Descend to the floor, follow its rear edge to the port, then walk straight to the hatch.
-	 * The starting state is supplied because onRemove has already replaced that cell.
-	 */
-	@Nullable
-	static BlockPos findAnchor(Level level, BlockPos pos, BlockState state, boolean removing) {
+	static boolean connects(int part, BlockState state, Direction direction, BlockState neighbour) {
 		Direction facing = state.getValue(FACING);
-		BlockPos.MutableBlockPos cursor = pos.mutable();
-		int part = state.getValue(PART);
-		for (int steps = 0; !ChamberDimensions.floor(part); steps++) {
-			part = readPart(level, cursor.move(Direction.DOWN), state, removing);
-			if (part < 0 || steps >= MAX - 1 || ChamberDimensions.roof(part))
-				return null;
-		}
-		if (part == ANCHOR_PART)
-			return cursor.immutable();
-		// Only the three ports are guaranteed to line up with the hatch.
-		Direction outward = ChamberPort.outward(part, facing);
-		if (outward == null) {
-			BlockPos floor = cursor.immutable();
-			outward = facing.getOpposite();
-			for (int steps = 0; !ChamberDimensions.boundary(part, facing, outward); steps++) {
-				part = readPart(level, cursor.move(outward), state, removing);
-				if (part < 0 || steps >= MAX - 1 || !ChamberDimensions.floor(part))
-					return null;
-				if (part == ANCHOR_PART)
-					return cursor.immutable();
-			}
-			// Already on the hatch column. Never retrace the cell onRemove just cleared.
-			if (part == 1)
-				cursor.set(floor);
-			else if (!findRearPort(level, cursor, part, state, removing))
-				return null;
-		}
-		for (int i = 0; i < MAX / 2; i++) {
-			part = readPart(level, cursor.move(outward.getOpposite()), state, removing);
-			if (part == ANCHOR_PART)
-				return cursor.immutable();
-			if (part != ChamberDimensions.FLOOR_FILL + ANCHOR_PART)
-				break;
-		}
-		return null;
+		if (ChamberDimensions.boundary(part, facing, direction))
+			return false;
+		if (neighbour.getBlock() instanceof CultureChamberCoreBlock)
+			return belongs(neighbour, state, FRONT) && !ChamberDimensions.boundary(FRONT, facing, direction.getOpposite());
+		return compatible(neighbour, state)
+			&& !ChamberDimensions.boundary(neighbour.getValue(PART), facing, direction.getOpposite());
 	}
 
-	private static boolean findRearPort(Level level, BlockPos.MutableBlockPos cursor, int startPart, BlockState state,
-		boolean removing) {
-		BlockPos start = cursor.immutable();
-		Direction side = state.getValue(FACING).getClockWise();
-		for (int pass = 0; pass < 2; pass++, side = side.getOpposite()) {
-			if (ChamberDimensions.boundary(startPart, state.getValue(FACING), side))
-				continue;
-			cursor.set(start);
-			for (int i = 0; i < MAX / 2; i++) {
-				int part = readPart(level, cursor.move(side), state, removing);
-				if (part == 1)
-					return true;
-				if (part != ChamberDimensions.FLOOR_FILL + 1)
+	/** Clients and removals before the core's first onLoad can resolve it from the floor alone. */
+	@Nullable
+	static BlockPos findCore(Level level, BlockPos start, BlockState state, boolean removing) {
+		Direction facing = state.getValue(FACING);
+		var cursor = start.mutable();
+		int part = state.getValue(PART);
+		for (int i = 0; !ChamberDimensions.floor(part); i++) {
+			if (i >= MAX - 1)
+				return null;
+			part = readPart(level, cursor.move(Direction.DOWN), state, removing);
+			if (part < 0 || ChamberDimensions.roof(part))
+				return null;
+		}
+		for (int i = 0; !ChamberDimensions.boundary(part, facing, facing); i++) {
+			if (i >= MAX - 1)
+				return null;
+			part = readPart(level, cursor.move(facing), state, removing);
+			if (part < 0 || !ChamberDimensions.floor(part))
+				return null;
+		}
+		if (part == FRONT)
+			return cursor.immutable();
+		BlockPos row = cursor.immutable();
+		for (Direction side : List.of(facing.getClockWise(), facing.getCounterClockWise())) {
+			cursor.set(row);
+			int tile = part;
+			for (int i = 0; i < MAX - 1 && !ChamberDimensions.boundary(tile, facing, side); i++) {
+				tile = readPart(level, cursor.move(side), state, removing);
+				if (tile == FRONT)
+					return cursor.immutable();
+				if (tile < 0 || !ChamberDimensions.floor(tile) || !ChamberDimensions.boundary(tile, facing, facing))
 					break;
 			}
 		}
-		return false;
+		return null;
 	}
 
 	private static int readPart(Level level, BlockPos pos, BlockState reference, boolean removing) {
 		if (!removing && !level.isLoaded(pos))
 			return -1;
 		BlockState state = level.getBlockState(pos);
+		if (state.getBlock() instanceof CultureChamberCoreBlock)
+			return belongs(state, reference, FRONT) ? FRONT : -1;
 		return compatible(state, reference) ? state.getValue(PART) : -1;
 	}
 
@@ -316,73 +296,47 @@ final class ChamberAssembly {
 		return pane.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, source.wet());
 	}
 
-	/** Restoring the anchor invokes its onRemove once. Subsequent removals find no anchor to split. */
-	static void restore(Level level, BlockPos pos, BlockState state) {
-		if (!belongs(level.getBlockState(pos), state, state.getValue(PART)))
-			return;
-		BlockState material = original(state);
-		if (isPane(material))
-			material = Block.updateFromNeighbourShapes(material, level, pos);
-		level.setBlock(pos, material, Block.UPDATE_ALL);
-	}
-
-	// Check the entire floor before replacing the anchor. Its onRemove hands intact tiles
-	// directly to the core, even when the remaining walls and roof still need restoring.
-	static void dismantle(Level level, LargeCultureChamberBlockEntity controller) {
-		BlockPos anchor = controller.getBlockPos();
-		BlockState base = controller.getBlockState();
-		if (level.getBlockState(anchor) != base)
-			return;
-		ChamberDimensions size = controller.dimensions();
-		Direction facing = base.getValue(FACING);
-		for (int i = 0; i < size.layer(); i++) {
-			BlockPos pos = size.position(anchor, facing, i);
-			int part = size.part(i);
-			if (!belongs(level.getBlockState(pos), base, part)
-				|| part == FRONT && !(level.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity)) {
-				restore(level, anchor, base);
-				return;
-			}
-		}
-		level.setBlock(anchor, closedFloorPart(base), Block.UPDATE_ALL);
+	static boolean intact(Level level, BlockPos anchor, BlockState reference, ChamberDimensions size, int count) {
+		Direction facing = reference.getValue(FACING);
+		for (int i = 0; i < count; i++)
+			if (!belongs(level.getBlockState(size.position(anchor, facing, i)), reference, size.part(i)))
+				return false;
+		return true;
 	}
 
 	static BlockState closedFloorPart(BlockState state) {
 		int part = state.getValue(PART);
-		if (part == FRONT)
-			return original(state).setValue(CultureChamberCoreBlock.JOINED, true);
 		int tile = part >= ChamberDimensions.FLOOR_FILL ? part - ChamberDimensions.FLOOR_FILL : part;
 		return original(state).setValue(FACING, state.getValue(FACING)).setValue(BiotechCasingBlock.BASE, tile);
 	}
 
-	static void restoreShell(Level level, BlockPos anchor, BlockState reference, BlockState replacement,
-		@Nullable LargeCultureChamberBlockEntity controller) {
-		ChamberDimensions size = controller == null ? ChamberDimensions.STANDARD : controller.dimensions();
+	/** The missing block already has its replacement state when onRemove calls here. */
+	@Nullable
+	static ChamberFloor restoreShell(ServerLevel level, CultureChamberCoreBlockEntity core) {
+		ChamberDimensions size = core.dimensions();
+		BlockPos anchor = core.anchor();
+		BlockState reference = core.getBlockState();
+		Direction facing = core.facing();
+		boolean keepFloor = intact(level, anchor, reference, size, size.layer());
+		int count = core.ruptured() ? size.layer() : size.volume();
 		List<BlockPos> changed = new ArrayList<>();
-		boolean keepFloor = controller != null && replacement == closedFloorPart(reference);
-		int count = controller != null && controller.ruptured() ? size.layer() : size.volume();
 		for (int i = 0; i < count; i++) {
 			int part = size.part(i);
-			if (part == ANCHOR_PART)
+			if (part == FRONT)
 				continue;
-			BlockPos pos = size.position(anchor, reference.getValue(FACING), i);
+			BlockPos pos = size.position(anchor, facing, i);
 			BlockState state = level.getBlockState(pos);
 			if (!belongs(state, reference, part))
 				continue;
-			DataComponentMap contents = DataComponentMap.EMPTY;
-			if (part == FRONT && level.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity front)
-				contents = front.components();
 			BlockState restored = keepFloor && ChamberDimensions.floor(part) ? closedFloorPart(state) : original(state);
-			if (!level.setBlock(pos, restored, SWAP_FLAGS))
-				continue;
-			if (part == FRONT && level.getBlockEntity(pos) instanceof CultureChamberCoreBlockEntity core) {
-				core.setComponents(contents);
-				if (keepFloor)
-					core.adoptFloor(size);
-				core.setChanged();
-			}
-			if (!ChamberDimensions.hollow(part))
+			if (level.setBlock(pos, restored, SWAP_FLAGS) && !ChamberDimensions.hollow(part))
 				changed.add(pos);
+		}
+		BlockPos stand = core.getBlockPos();
+		if (level.getBlockState(stand) == reference && level.getBlockEntity(stand) == core) {
+			level.setBlock(stand, reference.setValue(CultureChamberCoreBlock.FORMED, false)
+				.setValue(CultureChamberCoreBlock.JOINED, keepFloor), SWAP_FLAGS);
+			changed.add(stand);
 		}
 		// Pane arms depend on the final neighbours, including panes outside the chamber.
 		for (BlockPos pos : changed) {
@@ -392,6 +346,7 @@ final class ChamberAssembly {
 		}
 		for (BlockPos pos : changed)
 			notifyNeighbors(level, pos);
+		return keepFloor ? new ChamberFloor(stand, facing, size) : null;
 	}
 
 	private static void notifyNeighbors(Level level, BlockPos pos) {

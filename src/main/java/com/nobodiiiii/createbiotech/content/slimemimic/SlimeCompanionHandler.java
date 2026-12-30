@@ -4,6 +4,7 @@ import java.util.EnumSet;
 import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.CultureChamberCoreBlockEntity;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.entity.trait.BionicTrait;
 import com.nobodiiiii.createbiotech.registry.CBFluids;
@@ -63,6 +64,8 @@ public final class SlimeCompanionHandler {
 			event.setCanceled(true);
 			return;
 		}
+		if (parent instanceof Slime slime)
+			CultureChamberCoreBlockEntity.trackSlimeSplit(slime, event.getChildren());
 		UUID owner = ownerOf(parent);
 		if (owner == null)
 			return;

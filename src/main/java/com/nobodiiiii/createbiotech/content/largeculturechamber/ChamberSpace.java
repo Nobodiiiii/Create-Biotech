@@ -5,6 +5,8 @@ import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintModelSize;
 
 import net.minecraft.core.Vec3i;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /** Interior dimensions in blocks, measured from the rendered glass, deck and lid. */
 public final class ChamberSpace {
@@ -21,6 +23,12 @@ public final class ChamberSpace {
 	static final float WELL_HEIGHT = 13 / 16f - CLEARANCE - WELL_FLOOR;
 
 	private ChamberSpace() {}
+
+	static boolean contains(AABB shell, Vec3 feet) {
+		return feet.x >= shell.minX + PANE_INSET && feet.x <= shell.maxX - PANE_INSET
+			&& feet.z >= shell.minZ + PANE_INSET && feet.z <= shell.maxZ - PANE_INSET
+			&& feet.y >= shell.minY + DECK_HEIGHT - CLEARANCE && feet.y < shell.maxY - LID_INSET;
+	}
 
 	/** Preserve every axis that already fits. Leave a small gap around compressed axes. */
 	static float packingScale(float extent) {

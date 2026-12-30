@@ -50,10 +50,10 @@ public final class SlimeMimicFragmentSpawner {
 		if (impulse != null)
 			impulse.launch(fragment, measure.center);
 		if (batch != null && fragment.slimeSize() > 0)
-			fragment.setChamberAnchor(batch.anchor());
+			fragment.setChamberCore(batch.corePos());
 		if (!level.addFreshEntity(fragment))
 			return false;
-		if (batch != null && fragment.chamberAnchor() != null)
+		if (batch != null && fragment.chamberCore() != null)
 			batch.track(fragment.getUUID());
 		return true;
 	}

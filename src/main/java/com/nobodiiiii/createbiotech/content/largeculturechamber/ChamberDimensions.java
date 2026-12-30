@@ -3,6 +3,8 @@ package com.nobodiiiii.createbiotech.content.largeculturechamber;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 
@@ -106,13 +108,22 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int fron
 	}
 
 	boolean loaded(Level level, BlockPos anchor, Direction facing) {
+		return loaded(level, anchor, facing, false);
+	}
+
+	boolean entitiesLoaded(ServerLevel level, BlockPos anchor, Direction facing) {
+		return loaded(level, anchor, facing, true);
+	}
+
+	private boolean loaded(Level level, BlockPos anchor, Direction facing, boolean entities) {
 		BlockPos a = position(anchor, facing, 0);
 		BlockPos b = position(anchor, facing, volume() - 1);
 		int maxChunkX = Math.max(a.getX(), b.getX()) >> 4;
 		int maxChunkZ = Math.max(a.getZ(), b.getZ()) >> 4;
 		for (int x = Math.min(a.getX(), b.getX()) >> 4; x <= maxChunkX; x++)
 			for (int z = Math.min(a.getZ(), b.getZ()) >> 4; z <= maxChunkZ; z++)
-				if (!level.getChunkSource().hasChunk(x, z))
+				if (!level.getChunkSource().hasChunk(x, z)
+					|| entities && level instanceof ServerLevel server && !server.areEntitiesLoaded(ChunkPos.asLong(x, z)))
 					return false;
 		return true;
 	}

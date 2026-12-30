@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.compat.curios.MonocleCurios;
 import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
 import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetTier;
 import com.nobodiiiii.createbiotech.content.buttercat.item.ButterCatBlockItem;
@@ -52,6 +53,7 @@ import com.nobodiiiii.createbiotech.content.squidprinter.SquidPrinterItem;
 import com.nobodiiiii.createbiotech.content.universaljoint.UniversalJointItem;
 import com.nobodiiiii.createbiotech.content.wirelessterminal.WirelessTerminalItem;
 import com.nobodiiiii.createbiotech.content.automaticfishreleasemachine.AutomaticFishReleaseMachineItem;
+import com.simibubi.create.compat.Mods;
 import com.simibubi.create.content.equipment.goggles.GogglesItem;
 import com.simibubi.create.content.logistics.tableCloth.TableClothBlockItem;
 import com.simibubi.create.content.decoration.MetalScaffoldingBlockItem;
@@ -92,7 +94,8 @@ public class CBItems {
 		() -> new GogglesItem(new Item.Properties().stacksTo(1)));
 
 	public static boolean isWearingMonocle(Player player) {
-		return player.getItemBySlot(EquipmentSlot.HEAD).is(MONOCLE.get());
+		return player.getItemBySlot(EquipmentSlot.HEAD).is(MONOCLE.get())
+			|| (Mods.CURIOS.isLoaded() && MonocleCurios.isEquipped(player));
 	}
 
 	private static DeferredHolder<Item, CaptureNetItem> captureNet(CaptureNetTier tier) {

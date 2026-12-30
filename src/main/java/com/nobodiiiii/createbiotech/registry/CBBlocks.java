@@ -335,6 +335,7 @@ public class CBBlocks {
 		BLOCKS.register("biotech_casing",
 			() -> new BiotechCasingBlock(CBSharedProperties.createStone()
 				.sound(SoundType.WOOD)
+				.isSuffocating((state, level, pos) -> false)
 				.mapColor(MapColor.COLOR_LIGHT_BLUE)));
 
 	public static final DeferredHolder<Block, CBTableClothBlock> ASURINE_TABLE_CLOTH =

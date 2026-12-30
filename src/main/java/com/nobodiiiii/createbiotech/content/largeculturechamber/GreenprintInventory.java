@@ -5,15 +5,13 @@ import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.ItemContainerContents;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.items.IItemHandler;
 
 /** Only the core exposes this slot. A funnel on a box port must never pull out the Greenprint. */
 final class GreenprintInventory implements IItemHandler {
-	private final BlockEntity core;
+	private final CultureChamberCoreBlockEntity core;
 
-	GreenprintInventory(BlockEntity core) {
+	GreenprintInventory(CultureChamberCoreBlockEntity core) {
 		this.core = core;
 	}
 
@@ -34,7 +32,7 @@ final class GreenprintInventory implements IItemHandler {
 
 	@Override
 	public ItemStack getStackInSlot(int slot) {
-		return slot == 0 && !core.isRemoved() ? ChamberInventory.contents(core).copyOne() : ItemStack.EMPTY;
+		return slot == 0 && !core.isRemoved() ? core.greenprint() : ItemStack.EMPTY;
 	}
 
 	@Override
@@ -55,18 +53,13 @@ final class GreenprintInventory implements IItemHandler {
 	private boolean change(ItemStack stack, boolean simulate) {
 		if (core.isRemoved() || !(core.getLevel() instanceof ServerLevel))
 			return false;
-		if (core instanceof LargeCultureChamberBlockEntity front) {
-			var chamber = front.attachedController();
-			return chamber != null && chamber.changeGreenprint(stack, simulate, null);
-		}
-		// Before assembly there is no chamber size yet. Preserve both box slots until the core attaches.
+		if (core.formed())
+			return core.changeGreenprint(stack, simulate, null);
+		// Before assembly, validate the file now and check its size when the walls are in place.
 		if (!stack.isEmpty() && GreenprintData.readForChamber(stack) == null)
 			return false;
-		if (!simulate) {
-			var slots = ChamberInventory.unpack(ChamberInventory.contents(core));
-			slots.set(0, stack.copyWithCount(1));
-			ChamberInventory.store(core, ItemContainerContents.fromItems(slots));
-		}
+		if (!simulate)
+			core.storeGreenprint(stack);
 		return true;
 	}
 }

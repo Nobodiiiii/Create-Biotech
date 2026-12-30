@@ -133,11 +133,19 @@ public class CapturedSmallSlimeItem extends BlockCenteredSpawnableRenderedLiving
 	public static boolean materializeSlime(ServerLevel level, Vec3 position, Slime slime, int index, int count) {
 		BlockPos source = BlockPos.containing(position);
 		Vec3 target = position.add(getDropSpread(index, count));
-		slime.moveTo(target.x, target.y, target.z, slime.getYRot(), 0);
+		// Slimes waiting for a later funnel already exist. Move that entity with all its live state.
+		boolean live = slime.isAddedToLevel();
+		if (live) {
+			slime.setDeltaMovement(Vec3.ZERO);
+			slime.fallDistance = 0;
+			slime.teleportTo(target.x, target.y, target.z);
+		} else {
+			slime.moveTo(target.x, target.y, target.z, slime.getYRot(), 0);
+		}
 		slime.setPersistenceRequired();
 		ContainedEntityHandoffPacket.announce(level, slime, source, source, source.asLong() * 31L + index,
 			BasinEntityProcessing.getContainedSlimeAnimationPhase(level, source, index, 0));
-		if (level.addFreshEntity(slime))
+		if (live || level.addFreshEntity(slime))
 			return true;
 		ContainedEntityHandoffPacket.cancel(level, slime, source);
 		return false;

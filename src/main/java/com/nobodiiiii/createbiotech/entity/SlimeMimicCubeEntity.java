@@ -4,7 +4,7 @@ import java.util.List;
 
 import org.jetbrains.annotations.Nullable;
 
-import com.nobodiiiii.createbiotech.content.largeculturechamber.LargeCultureChamberBlockEntity;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.CultureChamberCoreBlockEntity;
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
 
@@ -65,7 +65,7 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 	private float initialDepth = 0.5f;
 	private double volume;
 	private int slimeSize;
-	@Nullable private BlockPos chamberAnchor;
+	@Nullable private BlockPos chamberCore;
 	// Held off-world until the entire batch is ready. Size, heading and ownership are saved on this fragment.
 	@Nullable private Slime finishedSlime;
 	private int morphTicks = -1;
@@ -139,8 +139,9 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 			double reach = radius * 1.2;
 			AABB bounds = new AABB(getX() - reach, getY(), getZ() - reach,
 				getX() + reach, getY() + radius * 2.4 + 0.05, getZ() + reach);
-			if (chamberAnchor != null && fullyMorphed())
-				return bounds.minmax(new AABB(chamberAnchor).expandTowards(0, 2, 0));
+			if (chamberCore != null && fullyMorphed() && level().isLoaded(chamberCore)
+				&& level().getBlockEntity(chamberCore) instanceof CultureChamberCoreBlockEntity chamber)
+				return bounds.minmax(new AABB(chamber.anchor()).expandTowards(0, 2, 0));
 			return bounds;
 		}
 		double initialCenterY = getY() + initialHeight * 0.5d;
@@ -243,13 +244,13 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		return Math.max(0, fallTicks + Math.max(0, morphTicks) - 1 + partialTick);
 	}
 
-	public void setChamberAnchor(BlockPos anchor) {
-		chamberAnchor = anchor.immutable();
+	public void setChamberCore(BlockPos core) {
+		chamberCore = core.immutable();
 	}
 
 	@Nullable
-	public BlockPos chamberAnchor() {
-		return chamberAnchor;
+	public BlockPos chamberCore() {
+		return chamberCore;
 	}
 
 	public boolean fullyMorphed() {
@@ -258,18 +259,26 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 
 	private void finishMorph() {
 		if (slimeSize > 0) {
+			// The stand and the fragment can straddle a chunk boundary. Wait for the owner
+			// before handing off the fragment UUID, without loading a chunk from an entity tick.
+			if (chamberCore != null && !level().isLoaded(chamberCore)) {
+				morphTicks = MORPH_TICKS;
+				return;
+			}
 			Slime slime = finishedSlime();
 			// Keep this exact, fully transformed slime at its landing spot until the batch is ready.
 			// Losing the chamber or its outlets returns it to normal in-place spawning.
-			if (slime != null && chamberAnchor != null && level().isLoaded(chamberAnchor)
-				&& level().getBlockEntity(chamberAnchor) instanceof LargeCultureChamberBlockEntity chamber
+			if (slime != null && chamberCore != null
+				&& level().getBlockEntity(chamberCore) instanceof CultureChamberCoreBlockEntity chamber
 				&& chamber.holdsSlime(getUUID())) {
 				morphTicks = MORPH_TICKS;
 				return;
 			}
 			if (slime != null) {
 				slime.moveTo(getX(), getY(), getZ(), getYRot(), 0);
-				level().addFreshEntity(slime);
+				if (level().addFreshEntity(slime) && chamberCore != null && level().isLoaded(chamberCore)
+					&& level().getBlockEntity(chamberCore) instanceof CultureChamberCoreBlockEntity chamber)
+					chamber.slimeFormed(getUUID(), slime);
 			}
 		}
 		discard();
@@ -393,8 +402,8 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		tag.putFloat(DEPTH_TAG, initialDepth);
 		tag.putDouble(VOLUME_TAG, volume);
 		tag.putInt(SLIME_SIZE_TAG, slimeSize);
-		if (chamberAnchor != null)
-			tag.putLong("ChamberAnchor", chamberAnchor.asLong());
+		if (chamberCore != null)
+			tag.putLong("ChamberCore", chamberCore.asLong());
 		tag.putInt(MORPH_TAG, morphTicks);
 		tag.putInt(FALL_TAG, fallTicks);
 		if (spinSpeed > 0) {
@@ -417,7 +426,7 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		initialDepth = sanitizeDimension(tag.getFloat(DEPTH_TAG));
 		volume = Math.max(0.0d, tag.getDouble(VOLUME_TAG));
 		slimeSize = Mth.clamp(tag.getInt(SLIME_SIZE_TAG), 0, 127);
-		chamberAnchor = tag.contains("ChamberAnchor", Tag.TAG_LONG) ? BlockPos.of(tag.getLong("ChamberAnchor")) : null;
+		chamberCore = tag.contains("ChamberCore", Tag.TAG_LONG) ? BlockPos.of(tag.getLong("ChamberCore")) : null;
 		morphTicks = Math.max(-1, tag.getInt(MORPH_TAG));
 		if (morphTicks >= 0)
 			entityData.set(MORPHING, true);

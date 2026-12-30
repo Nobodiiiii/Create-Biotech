@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.LongStream;
 
 import javax.annotation.Nullable;
@@ -51,6 +52,20 @@ public final class ChamberWatch {
 			index.removeFromSections(core, previous);
 		index.bounds.put(core, box);
 		sectionsOf(box).forEach(key -> index.sections.computeIfAbsent(key, ignored -> new ArrayList<>()).add(core));
+	}
+
+	/** Resolve a nearby core by exact structure membership or occupant identity. */
+	@Nullable
+	public static <T extends ChamberCoreBlockEntity> T find(ServerLevel level, BlockPos pos, Class<T> type,
+		Predicate<T> matches) {
+		ChamberWatch index = LEVELS.get(level);
+		var entries = index == null ? null : index.sections.get(SectionPos.asLong(pos));
+		if (entries != null)
+			for (var core : entries)
+				if (type.isInstance(core) && !core.isRemoved() && index.bounds.get(core).isInside(pos)
+					&& matches.test(type.cast(core)))
+					return type.cast(core);
+		return null;
 	}
 
 	static void unwatch(ChamberCoreBlockEntity core) {

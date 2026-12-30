@@ -48,7 +48,7 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 		float morph = entity.morphProgress(partialTick);
 		if (profile == null || entity.slimeSize() == 0 && morph >= 1.0f)
 			return;
-		if (morph >= 1 && entity.chamberAnchor() != null
+		if (morph >= 1 && entity.chamberCore() != null
 			&& ChamberSlimeRenderer.render(entity, partialTick, poseStack, buffer, packedLight))
 			return;
 		CachedCube cached = CUBES.get(entity);
@@ -157,7 +157,7 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 
 	@Override
 	protected float getShadowRadius(SlimeMimicCubeEntity entity) {
-		if (entity.chamberAnchor() != null && entity.fullyMorphed())
+		if (entity.chamberCore() != null && entity.fullyMorphed())
 			return 0;
 		// The dispatcher draws this ground decal after the model. Follow the same squeeze
 		// and recovery instead of retaining the original limb's footprint until it stops.

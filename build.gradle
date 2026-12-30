@@ -67,6 +67,12 @@ neoForge {
 }
 
 repositories {
+    exclusiveContent {
+        forRepository {
+            maven { name = 'Curios'; url = 'https://maven.theillusivec4.top/' }
+        }
+        filter { includeGroup 'top.theillusivec4.curios' }
+    }
     maven { url = 'https://maven.latvian.dev/releases' }
     maven { url = 'https://maven.createmod.net' }
     maven { url = 'https://maven.ithundxr.dev/snapshots' }
@@ -119,6 +125,9 @@ dependencies {
     compileOnly("mezz.jei:jei-${minecraft_version}-neoforge-api:${jei_version}")
     runtimeOnly("mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}")
 
+    compileOnly("top.theillusivec4.curios:curios-neoforge:${curios_version}+${minecraft_version}:api") {
+        transitive = false
+    }
     compileOnly("maven.modrinth:jade:${jade_version}")
     compileOnly("maven.modrinth:r0v8vy1s:${alternate_current_version}") {
         transitive = false

@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.content.largeculturechamber;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -39,11 +40,11 @@ public class LargeCultureChamberItem extends BlockItem {
 			if (part == ANCHOR_PART)
 				continue;
 			BlockPlaceContext partContext = BlockPlaceContext.at(context, pos, context.getClickedFace());
-			if (!partContext.replacingClickedOnBlock() || !canPlace(partContext, state.setValue(PART, part)))
+			if (!partContext.replacingClickedOnBlock() || !canPlace(partContext, partState(state, part)))
 				return false;
 		}
 
-		// Place the controller last, with its front core already present in the same transaction.
+		// Place the clicked hatch last. No block entity is exchanged at the stand.
 		int flags = Block.UPDATE_ALL | Block.UPDATE_IMMEDIATE;
 		BlockSnapshot[] previous = new BlockSnapshot[positions.length];
 		for (int i = 0; i < positions.length; i++) {
@@ -52,16 +53,24 @@ public class LargeCultureChamberItem extends BlockItem {
 				continue;
 			BlockPos pos = positions[i];
 			BlockSnapshot snapshot = BlockSnapshot.create(level.dimension(), level, pos, flags);
-			if (!level.setBlock(pos, state.setValue(PART, part), flags)) {
+			if (!level.setBlock(pos, partState(state, part), flags)) {
 				restoreParts(previous);
 				return false;
 			}
 			previous[i] = snapshot;
 		}
-		if (super.placeBlock(context, state))
+		if (super.placeBlock(context, state)) {
+			if (level instanceof ServerLevel server
+				&& level.getBlockEntity(size.coreFromAnchor(anchor, facing)) instanceof CultureChamberCoreBlockEntity core)
+				core.assembled(server, size);
 			return true;
+		}
 		restoreParts(previous);
 		return false;
+	}
+
+	private static BlockState partState(BlockState state, int part) {
+		return part == ChamberAssembly.FRONT ? ChamberAssembly.formedCore(state.getValue(FACING)) : state.setValue(PART, part);
 	}
 
 	private static void restoreParts(BlockSnapshot[] previous) {

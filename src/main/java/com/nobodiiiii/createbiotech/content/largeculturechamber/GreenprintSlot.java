@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
+import com.simibubi.create.AllDataComponents;
 import com.simibubi.create.CreateClient;
 import com.simibubi.create.foundation.blockEntity.behaviour.ValueBox;
 import com.simibubi.create.foundation.blockEntity.behaviour.ValueBoxTransform;
@@ -39,19 +40,19 @@ import net.neoforged.neoforge.client.event.InputEvent;
 public final class GreenprintSlot extends ValueBoxTransform {
 	private static final String TIP = "create_biotech.large_culture_chamber.greenprint_slot.";
 	private static final AABB BOUNDS = new AABB(Vec3.ZERO, Vec3.ZERO).inflate(GreenprintHolder.HALF_SIZE);
-	// Cancel ValueBox's 2.01 scale at half size for pixel-aligned dots. Keep the filled outline at eight pixels.
-	private static final GreenprintSlot EMPTY = new GreenprintSlot(2f / 2.01f, GreenprintHolder.BACKING);
-	private static final GreenprintSlot OCCUPIED = new GreenprintSlot(8f / 6, GreenprintHolder.PAPER);
-	private static final AllIcons DOTS = new InsetDots();
+	// Cancel ValueBox's 2.01 scale at half size so dots and corners both use one voxel per pixel.
+	private static final float OUTLINE_SCALE = 2f / 2.01f;
+	private static final GreenprintSlot EMPTY = new GreenprintSlot(GreenprintHolder.BACKING);
+	private static final GreenprintSlot OCCUPIED = new GreenprintSlot(GreenprintHolder.PAPER);
+	private static final AllIcons DOTS = new SlotOutline(3); // VALUE_BOX_HOVER_4PX
+	private static final AllIcons CORNERS = new SlotOutline(2); // VALUE_BOX_HOVER_6PX
 	@Nullable
 	private static BlockPos highlighted;
 
 	private final Vec3 center;
-	private final float outlineScale;
 
-	private GreenprintSlot(float outlineScale, Vec3 center) {
+	private GreenprintSlot(Vec3 center) {
 		this.center = center;
-		this.outlineScale = outlineScale;
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGH)
@@ -63,18 +64,17 @@ public final class GreenprintSlot extends ValueBoxTransform {
 				highlighted = hit.getBlockPos();
 				ItemStack stack = controller.greenprint();
 				GreenprintSlot slot = stack.isEmpty() ? EMPTY : OCCUPIED;
-				var label = Component.translatable(TIP + "label");
+				String name = stack.getOrDefault(AllDataComponents.SCHEMATIC_FILE, "");
+				var label = name.isBlank() ? Component.translatable(TIP + "label") : Component.literal(name);
 				ValueBox box = new ValueBox.ItemValueBox(label, BOUNDS, highlighted, stack, null) {
 					@Override
 					public AllIcons getOutline() {
-						return slot == EMPTY ? DOTS : super.getOutline();
+						return slot == EMPTY ? DOTS : CORNERS;
 					}
 				};
 				Outliner.getInstance().showOutline(GreenprintSlot.class, box.transform(slot));
-				Component use = Component.keybind("key.use");
-				CreateClient.VALUE_SETTINGS_HANDLER.showHoverTip(stack.isEmpty()
-					? List.of(label, Component.translatable(TIP + "insert", use))
-					: List.of(label, Component.translatable(TIP + "remove", use), Component.translatable(TIP + "replace", use)));
+				var action = Component.translatable(TIP + (stack.isEmpty() ? "insert" : "replace"));
+				CreateClient.VALUE_SETTINGS_HANDLER.showHoverTip(List.of(label, action));
 				return;
 			}
 		}
@@ -101,13 +101,12 @@ public final class GreenprintSlot extends ValueBoxTransform {
 	}
 
 	@Nullable
-	private static LargeCultureChamberBlockEntity target(Minecraft mc, BlockHitResult hit) {
+	private static CultureChamberCoreBlockEntity target(Minecraft mc, BlockHitResult hit) {
 		if (mc.level == null || mc.player == null || hit.getType() != HitResult.Type.BLOCK)
 			return null;
 		BlockPos pos = hit.getBlockPos();
 		BlockState state = mc.level.getBlockState(pos);
-		if (!(state.getBlock() instanceof LargeCultureChamberBlock)
-			|| state.getValue(LargeCultureChamberBlock.PART) != ChamberAssembly.FRONT)
+		if (!(state.getBlock() instanceof CultureChamberCoreBlock) || !state.getValue(CultureChamberCoreBlock.FORMED))
 			return null;
 		var controller = LargeCultureChamberBlock.controller(mc.level, pos, state);
 		return controller != null && GreenprintHolder.isTargeted(state, mc.player, hit, controller) ? controller : null;
@@ -123,15 +122,17 @@ public final class GreenprintSlot extends ValueBoxTransform {
 		pose.mulPose(Axis.YP.rotationDegrees(180 - state.getValue(LargeCultureChamberBlock.FACING).toYRot()));
 		pose.mulPose(Axis.XP.rotationDegrees(GreenprintHolder.TILT));
 		// Reduce ValueBox's half-pixel lift to a small bias against z-fighting.
-		pose.scale(outlineScale, outlineScale, 1 / 16f);
+		pose.scale(OUTLINE_SCALE, OUTLINE_SCALE, 1 / 16f);
 	}
 
-	/** Sample Create's VALUE_BOX_HOVER_4PX dots individually so only their spacing changes. */
-	private static final class InsetDots extends AllIcons {
-		private static final int COLUMN = 3, ROW = 8;
+	/** Move each 2x2 corner of Create's icon out by one pixel without stretching it. */
+	private static final class SlotOutline extends AllIcons {
+		private static final int ROW = 8;
+		private final int column;
 
-		private InsetDots() {
-			super(COLUMN, ROW);
+		private SlotOutline(int column) {
+			super(column, ROW);
+			this.column = column;
 		}
 
 		@Override
@@ -141,15 +142,16 @@ public final class GreenprintSlot extends ValueBoxTransform {
 			int argb = 0xff000000 | color;
 			for (int i = 0; i < 4; i++) {
 				int col = i & 1, row = i >> 1;
-				// Atlas pixels 6 and 9 land on pixels 1 and 6 of the 8x8 backing.
-				float u = (COLUMN * 16 + 6.5f + col * 3) / ICON_ATLAS_SIZE;
-				float v = (ROW * 16 + 6.5f + row * 3) / ICON_ATLAS_SIZE;
-				float x = (5 + col * 5) / 16f, y = (5 + row * 5) / 16f;
-				float right = x + 1 / 16f, bottom = y + 1 / 16f;
+				// The dots occupy only the inner pixel, so they stay at 1 and 6 on the 8x8 sheet.
+				float u = (column * 16 + 5 + col * 4) / (float) ICON_ATLAS_SIZE;
+				float v = (ROW * 16 + 5 + row * 4) / (float) ICON_ATLAS_SIZE;
+				float endU = u + 2f / ICON_ATLAS_SIZE, endV = v + 2f / ICON_ATLAS_SIZE;
+				float x = (4 + col * 6) / 16f, y = (4 + row * 6) / 16f;
+				float right = x + 2 / 16f, bottom = y + 2 / 16f;
 				vertices.addVertex(matrix, x, y, 0).setColor(argb).setUv(u, v).setLight(LightTexture.FULL_BRIGHT);
-				vertices.addVertex(matrix, x, bottom, 0).setColor(argb).setUv(u, v).setLight(LightTexture.FULL_BRIGHT);
-				vertices.addVertex(matrix, right, bottom, 0).setColor(argb).setUv(u, v).setLight(LightTexture.FULL_BRIGHT);
-				vertices.addVertex(matrix, right, y, 0).setColor(argb).setUv(u, v).setLight(LightTexture.FULL_BRIGHT);
+				vertices.addVertex(matrix, x, bottom, 0).setColor(argb).setUv(u, endV).setLight(LightTexture.FULL_BRIGHT);
+				vertices.addVertex(matrix, right, bottom, 0).setColor(argb).setUv(endU, endV).setLight(LightTexture.FULL_BRIGHT);
+				vertices.addVertex(matrix, right, y, 0).setColor(argb).setUv(endU, v).setLight(LightTexture.FULL_BRIGHT);
 			}
 		}
 	}

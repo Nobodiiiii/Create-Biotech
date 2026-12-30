@@ -20,9 +20,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 /** A consuming endpoint. Only the work already done on the current body survives a pause. */
 final class ChamberFeed implements IFluidHandler {
 	private static final int MIN_GROWTH_TICKS = 40;
-	private static final int RESTART_DELAY = 10;
-	private final LargeCultureChamberBlockEntity owner;
-	private long nextGrowthTick;
+	private final CultureChamberCoreBlockEntity owner;
 	private long intakeTick = Long.MIN_VALUE;
 	private int intake;
 	private float maxHealth;
@@ -31,7 +29,7 @@ final class ChamberFeed implements IFluidHandler {
 	private long required;
 	private long consumed;
 
-	ChamberFeed(LargeCultureChamberBlockEntity owner) {
+	ChamberFeed(CultureChamberCoreBlockEntity owner) {
 		this.owner = owner;
 	}
 
@@ -47,7 +45,7 @@ final class ChamberFeed implements IFluidHandler {
 		return living;
 	}
 
-	// Resolve attributes (including surgical assemblies) once, never during pipe simulation.
+	// Resolve attributes on assembly, load or a Greenprint change, never during pipe simulation.
 	void bind(ServerLevel level, @Nullable GreenprintModelSize size) {
 		maxHealth = 0;
 		oversized = false;
@@ -74,10 +72,6 @@ final class ChamberFeed implements IFluidHandler {
 		consumed = 0;
 		intake = 0;
 		intakeTick = Long.MIN_VALUE;
-	}
-
-	void finishedPacking(long now) {
-		nextGrowthTick = now + RESTART_DELAY;
 	}
 
 	float maxHealth() {
@@ -107,14 +101,11 @@ final class ChamberFeed implements IFluidHandler {
 
 	void save(CompoundTag tag) {
 		tag.putLong("Consumed", consumed);
-		if (nextGrowthTick > 0)
-			tag.putLong("NextGrowthTick", nextGrowthTick);
 	}
 
 	void load(CompoundTag tag) {
 		reset();
 		consumed = Math.max(0, tag.getLong("Consumed"));
-		nextGrowthTick = tag.getLong("NextGrowthTick");
 	}
 
 	void readClient(CompoundTag tag) {
@@ -148,10 +139,10 @@ final class ChamberFeed implements IFluidHandler {
 	@Override
 	public int fill(FluidStack resource, FluidAction action) {
 		if (!(owner.getLevel() instanceof ServerLevel level) || !owner.itemsAvailable() || owner.hasPackage() || owner.ruptured()
-			|| owner.slimeBatch() != null || required <= consumed || !isFluidValid(0, resource))
+			|| owner.hasPendingOccupants() || required <= consumed || !isFluidValid(0, resource))
 			return 0;
 		long now = level.getGameTime();
-		if (now < nextGrowthTick)
+		if (owner.occupants.waitingToRestart(now))
 			return 0;
 		int used = now == intakeTick ? intake : 0;
 		int available = Math.min(resource.getAmount(), getTankCapacity(0) - used);
@@ -160,8 +151,8 @@ final class ChamberFeed implements IFluidHandler {
 			intakeTick = now;
 			intake = used + accepted;
 			consumed += accepted;
-			owner.onFluidAccepted(nextGrowthTick > 0);
-			nextGrowthTick = 0;
+			owner.onFluidAccepted(owner.occupants.nextGrowthTick > 0 && consumed == accepted);
+			owner.occupants.nextGrowthTick = 0;
 		}
 		return accepted;
 	}

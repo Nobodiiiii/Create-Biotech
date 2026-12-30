@@ -48,6 +48,14 @@ public final class ContainedEntityHandoffManager {
 			return;
 		}
 		Level level = player.clientLevel;
+		if (level.getEntity(packet.entityId()) instanceof Slime slime) {
+			// A late chamber outlet moves an already tracked slime. Skip the temporary render proxy.
+			Vec3 pos = packet.position();
+			slime.lerpTo(pos.x, pos.y, pos.z, packet.yaw(), packet.pitch(), 0);
+			slime.moveTo(pos.x, pos.y, pos.z, packet.yaw(), packet.pitch());
+			applyArrivalPhase(slime, packet);
+			return;
+		}
 		Entity created = BuiltInRegistries.ENTITY_TYPE.get(packet.entityType()).create(level);
 		if (!(created instanceof LivingEntity ghost))
 			return;

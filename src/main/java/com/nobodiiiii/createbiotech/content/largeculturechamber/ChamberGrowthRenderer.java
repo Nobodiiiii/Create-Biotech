@@ -16,9 +16,9 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
-import static com.nobodiiiii.createbiotech.content.largeculturechamber.LargeCultureChamberBlockEntity.DROP_TICKS;
-import static com.nobodiiiii.createbiotech.content.largeculturechamber.LargeCultureChamberBlockEntity.OPEN_TICKS;
-import static com.nobodiiiii.createbiotech.content.largeculturechamber.LargeCultureChamberBlockEntity.SETTLE_TICKS;
+import static com.nobodiiiii.createbiotech.content.largeculturechamber.CultureChamberCoreBlockEntity.DROP_TICKS;
+import static com.nobodiiiii.createbiotech.content.largeculturechamber.CultureChamberCoreBlockEntity.OPEN_TICKS;
+import static com.nobodiiiii.createbiotech.content.largeculturechamber.CultureChamberCoreBlockEntity.SETTLE_TICKS;
 
 /** Chamber-local coordinates, centered on the hatch, with +Z toward the paper. */
 final class ChamberGrowthRenderer {
@@ -30,7 +30,7 @@ final class ChamberGrowthRenderer {
 
 	private ChamberGrowthRenderer() {}
 
-	static void render(LargeCultureChamberBlockEntity be, BakedCapturedEntityIcon body, boolean direct,
+	static void render(CultureChamberCoreBlockEntity be, BakedCapturedEntityIcon body, boolean direct,
 		float descent, float partialTick, PoseStack pose, MultiBufferSource buffer, int light) {
 		// Prepare the path while idle so the first visible frame can reuse it.
 		float growth = be.growth(partialTick);
@@ -48,10 +48,10 @@ final class ChamberGrowthRenderer {
 		}
 	}
 
-	static List<SlimeMimicCubeGeometry> deathGeometry(LargeCultureChamberBlockEntity be, BakedCapturedEntityIcon body,
+	static List<SlimeMimicCubeGeometry> deathGeometry(CultureChamberCoreBlockEntity be, BakedCapturedEntityIcon body,
 		PoseStack pose, ChamberDeathPacket request) {
 		ChamberGrowthPlan plan = poseBody(be, body, pose, request.growth(), request.motion(), false, 0, 0);
-		Vec3 origin = Vec3.atLowerCornerOf(request.anchor());
+		Vec3 origin = Vec3.atLowerCornerOf(be.anchor());
 		List<SlimeMimicCubeGeometry> cubes = new ArrayList<>();
 		for (int i = 0; i < body.parts().size(); i++) {
 			var cube = body.parts().get(i).cube();
@@ -73,11 +73,11 @@ final class ChamberGrowthRenderer {
 	}
 
 	@Nullable
-	private static ChamberGrowthPlan poseBody(LargeCultureChamberBlockEntity be, BakedCapturedEntityIcon body,
+	private static ChamberGrowthPlan poseBody(CultureChamberCoreBlockEntity be, BakedCapturedEntityIcon body,
 		PoseStack pose, float growth, float motion, boolean direct, float descent, float partialTick) {
 		// Server clock corrections must not move the breathing phase.
 		float phase = be.animationTime(partialTick) * (Mth.TWO_PI / 64)
-			+ (be.getBlockPos().hashCode() & 31) * .21f;
+			+ (be.anchor().hashCode() & 31) * .21f;
 		float extension = be.ruptured() ? ChamberGrowthPulse.expansion(motion) : 0;
 		float breathe = Mth.sin(phase) * .022f * (1 - extension);
 		float squash = ChamberGrowthPulse.squash(motion);
@@ -90,7 +90,8 @@ final class ChamberGrowthRenderer {
 		float height = 1 + breathe - .09f * squash + SWELL_HEIGHT * swell;
 		float depth = width;
 		float align = 0;
-		float releaseTime = be.releaseTime(partialTick);
+		// A later funnel can open the hatch beneath a different specimen already growing here.
+		float releaseTime = be.slimeBatch() == null ? be.releaseTime(partialTick) : 0;
 		if (releaseTime > 0) {
 			if (direct) {
 				// Only the half-block offset of even chambers needs easing.

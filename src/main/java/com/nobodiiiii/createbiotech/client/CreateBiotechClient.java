@@ -2,6 +2,7 @@ package com.nobodiiiii.createbiotech.client;
 
 import java.io.IOException;
 
+import com.nobodiiiii.createbiotech.compat.curios.MonocleCurioRenderer;
 import com.nobodiiiii.createbiotech.content.automaticfishreleasemachine.AutomaticFishReleaseMachineVisual;
 import com.nobodiiiii.createbiotech.content.evokerenchantingchamber.EvokerEnchantingMachineVisual;
 import com.nobodiiiii.createbiotech.content.endermanstockkeeper.EndermanStockKeeperRequestMenu;
@@ -65,6 +66,7 @@ import com.nobodiiiii.createbiotech.registry.CBFluids;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.nobodiiiii.createbiotech.registry.CBMenuTypes;
 import com.simibubi.create.CreateClient;
+import com.simibubi.create.compat.Mods;
 import com.simibubi.create.content.contraptions.render.ContraptionVisual;
 import com.simibubi.create.content.kinetics.base.SingleAxisRotatingVisual;
 import com.simibubi.create.content.kinetics.simpleRelays.encased.EncasedCogVisual;
@@ -220,6 +222,7 @@ public class CreateBiotechClient {
 
 	@SubscribeEvent
 	public static void onClientSetup(FMLClientSetupEvent event) {
+		Mods.CURIOS.executeIfInstalled(() -> MonocleCurioRenderer::register);
 		event.enqueueWork(() -> {
 			com.nobodiiiii.createbiotech.entity.trait.BionicTraitRegistry
 				.addClientCatalogListener(SurgicalSourceModelRenderer::clear);

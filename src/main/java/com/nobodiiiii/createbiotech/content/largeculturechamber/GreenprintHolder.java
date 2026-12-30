@@ -21,8 +21,8 @@ final class GreenprintHolder {
 			.add(new Vec3(0, HALF_SIZE, depth).xRot(TILT * Mth.DEG_TO_RAD));
 	}
 
-	static boolean isTargeted(BlockState state, Player player, BlockHitResult hit, LargeCultureChamberBlockEntity chamber) {
-		if (state.getValue(LargeCultureChamberBlock.PART) != ChamberAssembly.FRONT
+	static boolean isTargeted(BlockState state, Player player, BlockHitResult hit, CultureChamberCoreBlockEntity chamber) {
+		if (!(state.getBlock() instanceof CultureChamberCoreBlock) || !chamber.formed()
 			|| hit.getType() != HitResult.Type.BLOCK || player.isShiftKeyDown() || player.isSpectator()
 			|| !player.mayBuild() || !chamber.canExchangeGreenprint())
 			return false;
