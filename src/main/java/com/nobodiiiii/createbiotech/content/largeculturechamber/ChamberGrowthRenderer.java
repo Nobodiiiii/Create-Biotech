@@ -8,10 +8,14 @@ import java.util.WeakHashMap;
 import org.jetbrains.annotations.Nullable;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import com.nobodiiiii.createbiotech.content.cardboardbox.BakedCapturedEntityIcon;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicCubeGeometry;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicFragmentSpawner;
+import com.nobodiiiii.createbiotech.foundation.render.SlimeShellRenderType;
 
+import net.createmod.catnip.render.SuperRenderTypeBuffer;
+import net.createmod.ponder.api.level.PonderLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -42,6 +46,11 @@ final class ChamberGrowthRenderer {
 		try {
 			ChamberGrowthPlan plan = poseBody(be, body, pose, growth, be.growthMotionTime(partialTick),
 				direct, descent, partialTick);
+			// Ponder draws block entities before terrain. The gel writes no depth, so the deck
+			// behind it would overwrite the shell unless it blends after the opaque sections.
+			if (be.getLevel() instanceof PonderLevel && buffer instanceof SuperRenderTypeBuffer scene)
+				buffer = type -> SlimeShellRenderType.isShell(SlimeShellRenderType.baseMaterial(type))
+					? scene.getLateBuffer(type) : scene.getBuffer(type);
 			body.render(pose, buffer, light, plan);
 		} finally {
 			pose.popPose();
@@ -115,11 +124,17 @@ final class ChamberGrowthRenderer {
 		float z = (start == null ? chamber.centerOffsetZ() : (float) start.z) * (1 - align);
 		if (start != null)
 			floor += (float) start.y * (1 - align);
+		// The hatch offset is in chamber space. Turn only the model about its own center.
 		pose.translate(x, floor, z);
+		boolean turned = start == null && be.fluids().turned();
+		if (turned)
+			pose.mulPose(Axis.YP.rotationDegrees(90));
 		pose.scale(width, height, depth);
 		// Apply breathing and pulse to each clearance in the model's local coordinate system.
-		float wallX = Math.max(ChamberSpace.CLEARANCE, ChamberSpace.wall(chamber.width(), chamber.centerOffsetX() - x)) / width;
-		float wallZ = Math.max(ChamberSpace.CLEARANCE, ChamberSpace.wall(chamber.depth(), chamber.centerOffsetZ() - z)) / depth;
+		float side = ChamberSpace.wall(chamber.width(), chamber.centerOffsetX() - x);
+		float front = ChamberSpace.wall(chamber.depth(), chamber.centerOffsetZ() - z);
+		float wallX = Math.max(ChamberSpace.CLEARANCE, turned ? front : side) / width;
+		float wallZ = Math.max(ChamberSpace.CLEARANCE, turned ? side : front) / depth;
 		float rise = start == null ? 0 : Math.max(0, floor - ChamberSpace.FLOOR);
 		float ceiling = Math.max(ChamberSpace.CLEARANCE, ChamberSpace.maxHeight(chamber) - rise) / height;
 		// Keep vertices hidden by the lining from poking out of the underside of the base.

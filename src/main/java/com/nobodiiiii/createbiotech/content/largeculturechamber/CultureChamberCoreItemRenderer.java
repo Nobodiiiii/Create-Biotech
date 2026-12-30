@@ -33,9 +33,9 @@ public final class CultureChamberCoreItemRenderer extends CustomRenderedItemMode
 		float bob = .5f * Mth.sin(time * .1f);
 		pose.pushPose();
 		try {
-			// GROUND raises the sprite 2 px, minus .25 px for its blank top row. Keep it near the glass
-			// so both arms are visible from the inventory's diagonal view.
-			pose.translate(0, (bob - 1.75f) / 16, -6 / 16f);
+			// GROUND raises the sprite 2 px, minus .25 px for its blank top row.
+			// Center the totem at z = 5 px between the flush glass and the back plate at z = 10 px.
+			pose.translate(0, (bob - 1.75f) / 16, (5 - 8) / 16f);
 			pose.mulPose(Axis.YP.rotationDegrees(180));
 			Minecraft.getInstance().getItemRenderer().renderStatic(TOTEM, ItemDisplayContext.GROUND,
 				light, overlay, pose, buffer, level, 0);

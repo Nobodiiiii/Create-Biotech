@@ -290,22 +290,31 @@ def write_core(front):
     deck["from"][2] = 10
     elements.append({"from": [0, 0, 0], "to": [16, 0, 16], "faces": {"down": underside}})
 
-    # Preserve the casing's blue rim. Line the 12 x 12 opening with the stand's dark blue metal.
-    for low, high, inside, uv in (
-            ([0, 14, 0], [16, 16, 10], "down", (16, 4, 32, 14)),
-            ([0, 0, 0], [16, 2, 10], "up", (16, 14, 32, 4)),
-            ([0, 2, 0], [2, 14, 10], "east", (26, 6, 16, 18)),
-            ([14, 2, 0], [16, 14, 10], "west", (16, 6, 26, 18))):
-        u, v, r, b = uv
-        elements.append({"from": low, "to": high, "faces": {
-            "north": {"texture": "#casing", "cullface": "north"},
-            inside: make_face([(u, v), (u, b), (r, b), (r, v)]),
-        }})
-    elements.append({"from": [2, 2, .5], "to": [14, 14, .5],
-                     "faces": {"north": {"texture": "#glass", "uv": [0, 0, 16, 16], "cullface": "north"}}})
-    elements.append({"from": [0, 0, 10], "to": [16, 16, 10], "faces": {"north": {"texture": "#casing"}}})
+    def surface(side, first, last, face, *, interior=False):
+        corners = list(zip(first, last))
+        element = {"from": list(map(min, corners)), "to": list(map(max, corners)), "faces": {side: face}}
+        if interior:
+            # Match the upward-facing lid's brightness while retaining the world's light level.
+            element["shade"] = False
+        else:
+            face["cullface"] = side
+        elements.append(element)
 
-    def panel(side, rect, inset=None, *, casing_uv=None, mirror=False):
+    def casing_panel(side, low, high, *, interior=True):
+        # Use the same two strips as the lid, including both blue edges, on each visible inner face.
+        tl, bl, br, tr = face_vertices((low, high), side)
+        left = [(a + b) // 2 for a, b in zip(tl, bl)]
+        right = [(a + b) // 2 for a, b in zip(tr, br)]
+        surface(side, tl, right, {"texture": "#casing", "uv": [0, 0, 16, 6]}, interior=interior)
+        surface(side, left, br, {"texture": "#casing", "uv": [0, 10, 16, 16]}, interior=interior)
+
+    casing_panel("down", (2, 14, 0), (14, 14, 10))
+    casing_panel("up", (2, 2, 0), (14, 2, 10))
+    casing_panel("east", (2, 2, 0), (2, 14, 10))
+    casing_panel("west", (14, 2, 0), (14, 14, 10))
+    casing_panel("north", (2, 2, 10), (14, 14, 10))
+
+    def panel(side, rect, inset=None, *, texture="#casing", uv=None, mirror=False):
         # Coordinates run across and down a 16px face.
         start, bottom, _, right = face_vertices(((0, 0, 0), (16, 16, 16)), side)
 
@@ -313,8 +322,7 @@ def write_core(front):
             return [a + (r - a) * u // 16 + (b - a) * v // 16 for a, b, r in zip(start, bottom, right)]
 
         x, y, x1, y1 = rect
-        corners = list(zip(point(x, y), point(x1, y1)))
-        face = {"texture": "#casing", "uv": list(casing_uv or rect)}
+        face = {"texture": texture, "uv": list(uv or rect)}
         if inset is not None:
             u = CORE_SIDE_ORIGIN[0] + inset[0]
             v = CORE_SIDE_ORIGIN[1] + inset[1]
@@ -322,11 +330,16 @@ def write_core(front):
             if mirror:
                 u, r = r, u
             face = make_face([(u, v), (u, b), (r, b), (r, v)])
-        face["cullface"] = side
-        elements.append({"from": list(map(min, corners)), "to": list(map(max, corners)), "faces": {side: face}})
+        surface(side, point(x, y), point(x1, y1), face)
 
+    # The glass shares the z=0 plane with the frame. Leave the four blue corner pixels uncovered.
+    for rect in ((0, 0, 16, 2), (0, 14, 16, 16), (0, 2, 2, 14), (14, 2, 16, 14)):
+        panel("north", rect)
     for x, y in product((2, 13), repeat=2):
         panel("north", (x, y, x + 1, y + 1))
+    panel("north", (3, 2, 13, 3), texture="#glass", uv=(1, 0, 15, 1))
+    panel("north", (2, 3, 14, 13), texture="#glass", uv=(0, 1, 16, 15))
+    panel("north", (3, 13, 13, 14), texture="#glass", uv=(1, 15, 15, 16))
 
     def core_model(parts):
         core = make_model(parts)
@@ -337,9 +350,7 @@ def write_core(front):
     top = {"from": [0, 16, 0], "to": [16, 16, 12], "faces": {"up": joined_top}}
     write_json(MODEL_DIR / "core_joined.json", core_model([*elements, top]))
 
-    # Omit four middle rows to keep both casing rims at 1:1 on the 16 x 12 top.
-    panel("up", (0, 0, 16, 6))
-    panel("up", (0, 6, 16, 12), casing_uv=(0, 10, 16, 16))
+    casing_panel("up", (0, 16, 0), (16, 16, 12), interior=False)
     for side in ("west", "east"):
         east = side == "east"
         for rect, inset in (

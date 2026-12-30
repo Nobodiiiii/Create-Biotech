@@ -32,12 +32,15 @@ final class GreenprintInventory implements IItemHandler {
 
 	@Override
 	public ItemStack getStackInSlot(int slot) {
-		return slot == 0 && !core.isRemoved() ? core.greenprint() : ItemStack.EMPTY;
+		if (slot != 0 || core.isRemoved())
+			return ItemStack.EMPTY;
+		ItemStack stack = core.greenprint();
+		return isItemValid(slot, stack) ? stack : ItemStack.EMPTY;
 	}
 
 	@Override
 	public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-		if (!isItemValid(slot, stack) || !getStackInSlot(slot).isEmpty() || !change(stack, simulate))
+		if (!isItemValid(slot, stack) || core.isRemoved() || !core.greenprint().isEmpty() || !change(stack, simulate))
 			return stack;
 		return stack.getCount() == 1 ? ItemStack.EMPTY : stack.copyWithCount(stack.getCount() - 1);
 	}

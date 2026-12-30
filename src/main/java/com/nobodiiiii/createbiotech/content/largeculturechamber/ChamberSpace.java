@@ -35,12 +35,18 @@ public final class ChamberSpace {
 		return extent > 1 ? (1 - 2 * CLEARANCE) / extent : 1;
 	}
 
-	static boolean tooLarge(GreenprintModelSize size, ChamberDimensions chamber) {
-		return exceeds(size, chamber, MAX_GROWTH_RATIO);
-	}
+	record Fit(boolean turned, boolean oversized, boolean tooLarge) {}
 
-	static boolean oversized(GreenprintModelSize size, ChamberDimensions chamber) {
-		return exceeds(size, chamber, BURST_RATIO);
+	/** Prefer the holder. Only turn when a horizontal limit is exceeded and the other pose reduces pressure. */
+	static Fit fit(GreenprintModelSize size, ChamberDimensions chamber) {
+		float width = chamber.width() - 2 * PANE_INSET;
+		float depth = chamber.depth() - 2 * PANE_INSET;
+		float height = chamber.height() - DECK_HEIGHT - LID_INSET;
+		double forward = Math.max(size.width() / (double) width, size.depth() / (double) depth);
+		double sideways = Math.max(size.depth() / (double) width, size.width() / (double) depth);
+		boolean turned = forward > 1 && sideways < forward;
+		double ratio = Math.max(turned ? sideways : forward, size.height() / (double) height);
+		return new Fit(turned, ratio > BURST_RATIO, ratio > MAX_GROWTH_RATIO);
 	}
 
 	/** Smallest buildable exterior that can box this body, in width, height, depth order. */
@@ -57,13 +63,6 @@ public final class ChamberSpace {
 
 	private static int safeSpan(float extent, float inset, int minimum) {
 		return Math.max(minimum, (int) Math.ceil(extent / (double) BURST_RATIO + inset));
-	}
-
-	/** Use the resting mesh recorded by the quill, independent of this frame's growth pulse. */
-	private static boolean exceeds(GreenprintModelSize size, ChamberDimensions chamber, float ratio) {
-		return size.width() > (chamber.width() - 2 * PANE_INSET) * ratio
-			|| size.depth() > (chamber.depth() - 2 * PANE_INSET) * ratio
-			|| size.height() > (chamber.height() - DECK_HEIGHT - LID_INSET) * ratio;
 	}
 
 	/** While packing, measure to the nearer pane as the body slides toward the hatch. */

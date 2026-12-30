@@ -353,7 +353,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 				player.displayClientMessage(Component.translatable("message.create_biotech.greenprint.invalid_target"), true);
 			return false;
 		}
-		if (size != null && ChamberSpace.tooLarge(size, dimensions)) {
+		if (size != null && ChamberSpace.fit(size, dimensions).tooLarge()) {
 			if (player != null)
 				player.displayClientMessage(Component.translatable("create_biotech.large_culture_chamber.goggles.too_large")
 					.withStyle(ChatFormatting.RED), true);
@@ -679,13 +679,16 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 				|| !ChamberAssembly.canChangeShell(server, anchor(), getBlockState(), dimensions))
 				return;
 			// Mark the floor first: every upper part synchronously calls onRemove during the break.
-			ruptured = true;
-			inventory.resetPreview();
+			beginBurst();
 			ChamberAssembly.burst(server, anchor(), getBlockState(), dimensions);
-			pulse.beginExtension();
 			notifyUpdate();
-			return;
 		}
+	}
+
+	void beginBurst() {
+		ruptured = true;
+		inventory.resetPreview();
+		pulse.beginExtension();
 	}
 
 	private void openHatch() {
@@ -718,7 +721,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		if (body == null)
 			return null;
 		Direction facing = facing();
-		float yaw = facing.toYRot();
+		float yaw = (feed.turned() ? facing.getCounterClockWise() : facing).toYRot();
 		var center = dimensions.bounds(anchor(), facing).getCenter();
 		body.moveTo(center.x, anchor().getY() + 1, center.z, yaw, 0);
 		body.setYBodyRot(yaw);
@@ -771,8 +774,8 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 			return;
 		Direction facing = facing();
 		boolean alongZ = facing.getAxis() == Direction.Axis.Z;
-		double width = Math.min(size.width() * progress, 2 * ChamberSpace.wall(dimensions.width(), 0));
-		double depth = Math.min(size.depth() * progress, 2 * ChamberSpace.wall(dimensions.depth(), 0));
+		double width = Math.min((feed.turned() ? size.depth() : size.width()) * progress, 2 * ChamberSpace.wall(dimensions.width(), 0));
+		double depth = Math.min((feed.turned() ? size.width() : size.depth()) * progress, 2 * ChamberSpace.wall(dimensions.depth(), 0));
 		double height = Math.min(size.height() * progress, ChamberSpace.maxHeight(dimensions));
 		AABB fallback = AABB.ofSize(body.position().add(0, height / 2, 0),
 			alongZ ? width : depth, height, alongZ ? depth : width);
@@ -850,9 +853,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	private CompoundTag writeProgress(CompoundTag tag) {
 		dimensions.write(tag);
 		writeGrowth(tag, true);
-		tag.putLong("Required", feed.required());
-		tag.putBoolean("Oversized", feed.oversized());
-		tag.putBoolean("TooLarge", feed.tooLarge());
+		feed.writeClient(tag);
 		tag.putInt("BoxCount", inventory.getStackInSlot(ChamberInventory.INPUT).getCount());
 		tag.putInt("ResidentSlimeCount", occupants.residents.size());
 		tag.putBoolean("Packaged", hasPackage());

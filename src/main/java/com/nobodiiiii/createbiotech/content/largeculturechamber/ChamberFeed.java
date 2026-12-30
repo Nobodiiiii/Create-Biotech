@@ -25,6 +25,7 @@ final class ChamberFeed implements IFluidHandler {
 	private long intakeTick = Long.MIN_VALUE;
 	private int intake;
 	private float maxHealth;
+	private boolean turned;
 	private boolean oversized;
 	private boolean tooLarge;
 	private long required;
@@ -52,8 +53,10 @@ final class ChamberFeed implements IFluidHandler {
 		oversized = false;
 		required = 0;
 		// A rebuilt chamber can inherit a Greenprint from a larger one. A burst already paid for its body.
-		tooLarge = size != null && !owner.ruptured() && ChamberSpace.tooLarge(size, owner.dimensions());
-		if (size == null || tooLarge)
+		var fit = size == null ? null : ChamberSpace.fit(size, owner.dimensions());
+		turned = fit != null && fit.turned();
+		tooLarge = fit != null && !owner.ruptured() && fit.tooLarge();
+		if (fit == null || tooLarge)
 			return;
 		LivingEntity living = createBody(level);
 		if (living == null)
@@ -62,7 +65,7 @@ final class ChamberFeed implements IFluidHandler {
 		if (!Float.isFinite(health) || health <= 0)
 			return;
 		maxHealth = health;
-		oversized = ChamberSpace.oversized(size, owner.dimensions());
+		oversized = fit.oversized();
 		// Use the dish's price per health point, independently of its tank capacity.
 		required = (long) (Math.ceil(health) * CBConfigs.SERVER.petriDish.fluidPerHealth.get());
 		if (!owner.ruptured())
@@ -77,6 +80,10 @@ final class ChamberFeed implements IFluidHandler {
 
 	float maxHealth() {
 		return maxHealth;
+	}
+
+	boolean turned() {
+		return turned;
 	}
 
 	boolean oversized() {
@@ -109,9 +116,17 @@ final class ChamberFeed implements IFluidHandler {
 		consumed = Math.max(0, tag.getLong("Consumed"));
 	}
 
+	void writeClient(CompoundTag tag) {
+		tag.putLong("Required", required());
+		tag.putBoolean("Turned", turned);
+		tag.putBoolean("Oversized", oversized);
+		tag.putBoolean("TooLarge", tooLarge);
+	}
+
 	void readClient(CompoundTag tag) {
 		required = tag.getLong("Required");
 		consumed = tag.getLong("Consumed");
+		turned = tag.getBoolean("Turned");
 		oversized = tag.getBoolean("Oversized");
 		tooLarge = tag.getBoolean("TooLarge");
 	}

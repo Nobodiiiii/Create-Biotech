@@ -164,9 +164,10 @@ public class LargeCultureChamberBlock extends HorizontalDirectionalBlock
 		var be = controller(level, pos, state);
 		if (be == null)
 			return InteractionResult.PASS;
-		if (player.isShiftKeyDown() || be.greenprint().isEmpty())
-			return be.takeBoxes(player) ? InteractionResult.sidedSuccess(level.isClientSide) : InteractionResult.PASS;
-		if (!GreenprintHolder.isTargeted(state, player, hit, be))
+		if (player.isShiftKeyDown())
+			return state.getBlock() instanceof LargeCultureChamberBlock && be.takeBoxes(player)
+				? InteractionResult.sidedSuccess(level.isClientSide) : InteractionResult.PASS;
+		if (!GreenprintHolder.isTargeted(state, player, hit, be) || be.greenprint().isEmpty())
 			return InteractionResult.PASS;
 		if (!level.isClientSide)
 			be.exchangeGreenprint(player, InteractionHand.MAIN_HAND);

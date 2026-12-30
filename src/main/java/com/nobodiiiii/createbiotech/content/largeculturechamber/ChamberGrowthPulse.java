@@ -12,6 +12,7 @@ final class ChamberGrowthPulse {
 	static final int READY_AT = ANIMATION_TICKS + 10;
 	private static final int BURST_AT = ANIMATION_TICKS + SQUASH_END;
 	private static final int EMERGE_AT = 2 * ANIMATION_TICKS;
+	static final int EXTENSION_TICKS = EMERGE_AT - BURST_AT;
 	private static final int MAX_AGE = Math.max(INTERVAL - 1, Math.max(READY_AT, EMERGE_AT));
 
 	private long from;

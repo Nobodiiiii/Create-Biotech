@@ -82,7 +82,7 @@ public final class LargeCultureChamberRenderer implements BlockEntityRenderer<Cu
 		var body = GreenprintPreview.growingBody(be.specimen());
 		if (body == null)
 			return chamber;
-		boolean alongZ = facing.getAxis() == Direction.Axis.Z;
+		boolean alongZ = (facing.getAxis() == Direction.Axis.Z) != be.fluids().turned();
 		double extraX = Math.max(0, (alongZ ? body.width() : body.depth()) * .52 - chamber.getXsize() * .5);
 		double extraZ = Math.max(0, (alongZ ? body.depth() : body.width()) * .52 - chamber.getZsize() * .5);
 		double extraY = Math.max(0, ChamberSpace.FLOOR + body.height() * (1 + ChamberGrowthRenderer.SWELL_HEIGHT)

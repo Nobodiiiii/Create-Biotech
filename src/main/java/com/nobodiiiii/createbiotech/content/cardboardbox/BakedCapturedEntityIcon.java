@@ -216,6 +216,11 @@ public final class BakedCapturedEntityIcon {
 		return Math.max(width(), depth());
 	}
 
+	/** Horizontal displacement removed by centerBody, in the entity's unrotated frame. */
+	public Vec3 bodyCenterOffset() {
+		return bodyBounds == null ? Vec3.ZERO : new Vec3(bodyBounds.centerX(), 0, bodyBounds.centerZ());
+	}
+
 	public float width() {
 		return bodyBounds == null ? 0 : bodyBounds.sizeX();
 	}

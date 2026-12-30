@@ -6,6 +6,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
+import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxItem;
 import com.nobodiiiii.createbiotech.foundation.item.DeferredExtractionPreviewProvider;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 
@@ -51,7 +52,7 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 	public ItemStack getStackInSlot(int slot) {
 		if (slot == INPUT)
 			return stored(1);
-		return slot == OUTPUT && !owner.releasing() && !owner.ruptured() ? stored(2) : ItemStack.EMPTY;
+		return slot == OUTPUT && !owner.releasing() && !owner.ruptured() ? packedBox() : ItemStack.EMPTY;
 	}
 
 	@Override
@@ -73,11 +74,11 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 
 	ItemStack takeBoxes() {
 		ItemStack boxes = stored(1);
-		if (!boxes.isEmpty()) {
-			resetPreview();
-			store(greenprint(), ItemStack.EMPTY, stored(2));
-			owner.notifyUpdate();
-		}
+		if (!CapturedEntityBoxHelper.isEmptyBox(boxes))
+			return ItemStack.EMPTY;
+		resetPreview();
+		store(greenprint(), ItemStack.EMPTY, stored(2));
+		owner.notifyUpdate();
 		return boxes;
 	}
 
@@ -87,7 +88,9 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 	}
 
 	ItemStack packedBox() {
-		return stored(2);
+		ItemStack output = stored(2);
+		return output.getItem() instanceof CapturedEntityBoxItem && CapturedEntityBoxHelper.hasCapturedEntity(output)
+			? output : ItemStack.EMPTY;
 	}
 
 	void resetPreview() {
@@ -138,8 +141,8 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 				requested = true;
 			return ItemStack.EMPTY;
 		}
-		ItemStack result = stored(2);
-		if (!simulate) {
+		ItemStack result = packedBox();
+		if (!simulate && !result.isEmpty()) {
 			store(greenprint(), stored(1), ItemStack.EMPTY);
 			owner.notifyUpdate();
 		}

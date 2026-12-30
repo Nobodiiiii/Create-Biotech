@@ -15,7 +15,10 @@ import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicFragmentSpawner;
 import com.nobodiiiii.createbiotech.entity.SlimeMimicCubeEntity;
+import com.nobodiiiii.createbiotech.registry.CBFluids;
 import com.nobodiiiii.createbiotech.registry.CBItems;
+import com.simibubi.create.content.fluids.pump.PumpBlockEntity;
+import com.simibubi.create.content.fluids.tank.FluidTankBlockEntity;
 import com.simibubi.create.content.logistics.funnel.FunnelBlockEntity;
 
 import net.createmod.ponder.api.element.WorldSectionElement;
@@ -29,16 +32,20 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Slime;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 
 /** Supply the server side of the cultivation cycle to a scene-local chamber. */
 public final class ChamberPonder {
 	private static final BlockPos CORE = new BlockPos(4, 1, 3);
 	private static final BlockPos FUNNEL = new BlockPos(2, 1, 4);
+	private static final BlockPos PUMP = new BlockPos(6, 1, 4);
+	private static final BlockPos TANK = new BlockPos(7, 1, 3);
 
 	private ChamberPonder() {}
 
@@ -88,6 +95,7 @@ public final class ChamberPonder {
 		private static final int FILL_TICKS = 4 * ChamberGrowthPulse.INTERVAL;
 		private final ChamberGrowthPulse pulse = new ChamberGrowthPulse();
 		private final boolean partial;
+		private int drawn;
 
 		public Growth(boolean partial) {
 			super(false, partial ? FILL_TICKS - 1 : FILL_TICKS + ChamberGrowthPulse.READY_AT);
@@ -97,10 +105,13 @@ public final class ChamberPonder {
 		@Override
 		protected void firstTick(PonderScene scene) {
 			pulse.reset();
+			drawn = 0;
 			var world = scene.getWorld();
 			var core = core(world);
 			if (core == null)
 				return;
+			if (world.getBlockEntity(TANK) instanceof FluidTankBlockEntity tank)
+				tank.markVirtual();
 			var body = model(world, core);
 			if (body != null)
 				core.fluids().bind(world, body.cultivationSize());
@@ -111,7 +122,8 @@ public final class ChamberPonder {
 			super.tick(scene);
 			var world = scene.getWorld();
 			var core = core(world);
-			if (core == null || core.ruptured())
+			if (core == null || core.ruptured() || !(world.getBlockEntity(TANK) instanceof FluidTankBlockEntity tank)
+				|| !(world.getBlockEntity(PUMP) instanceof PumpBlockEntity pump) || pump.getSpeed() == 0)
 				return;
 			var feed = core.fluids();
 			long required = feed.required();
@@ -119,29 +131,55 @@ public final class ChamberPonder {
 				return;
 			int elapsed = Math.min(totalTicks - remainingTicks, partial ? 3 * ChamberGrowthPulse.INTERVAL : FILL_TICKS);
 			long consumed = Math.min(Math.ceilDiv(required * elapsed, FILL_TICKS), (long) feed.getTankCapacity(0) * elapsed);
+			// Reserve half the display tank for the second cycle under custom capacity or price settings.
+			var inventory = tank.getTankInventory();
+			long dose = Math.min(required, inventory.getCapacity() / 2);
+			int target = (int) Math.ceilDiv(dose * elapsed, FILL_TICKS);
+			if (target > drawn) {
+				if (inventory.getFluid().getFluid() != CBFluids.LIQUID_LIVING_SLIME.get())
+					return;
+				drawn += inventory.drain(target - drawn, FluidAction.EXECUTE).getAmount();
+				if (drawn < target)
+					return;
+			}
 			var event = pulse.tick(consumed, required);
 			if (event == ChamberGrowthPulse.Event.EXPANDING)
 				Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.SLIME_SQUISH_SMALL,
 					1.05f, ChamberGrowthPulse.volume(consumed, required)));
-			boolean burst = !partial && feed.oversized() && pulse.readyToBurst(required);
-			if (!burst && event != ChamberGrowthPulse.Event.STARTED && event != ChamberGrowthPulse.Event.SETTLED
+			if (event != ChamberGrowthPulse.Event.STARTED && event != ChamberGrowthPulse.Event.SETTLED
 				&& event != ChamberGrowthPulse.Event.READY)
 				return;
 			var tag = progress(core);
-			tag.putLong("Required", required);
+			feed.writeClient(tag);
 			tag.putLong("Consumed", consumed);
-			tag.putBoolean("Oversized", feed.oversized());
-			if (burst) {
-				pulse.beginExtension();
-				tag.putBoolean("Ruptured", true);
-			}
 			pulse.write(tag);
 			core.readClient(tag, world.registryAccess());
 		}
 	}
 
+	/** The storyboard holds the compressed pose until the walls actually break. */
+	public static final class Burst extends TickingInstruction {
+		public Burst() {
+			super(false, ChamberGrowthPulse.EXTENSION_TICKS + 1);
+		}
+
+		@Override
+		protected void firstTick(PonderScene scene) {
+			var core = core(scene.getWorld());
+			if (core != null && core.fluids().mature())
+				core.beginBurst();
+		}
+
+		@Override
+		public void tick(PonderScene scene) {
+			super.tick(scene);
+			if (isComplete())
+				emerge(scene);
+		}
+	}
+
 	/** Use the same entity, heading and hatch-relative placement as a real chamber. */
-	public static void emerge(PonderScene scene) {
+	private static void emerge(PonderScene scene) {
 		var world = scene.getWorld();
 		var core = core(world);
 		if (core == null || !core.fluids().mature())
@@ -149,6 +187,10 @@ public final class ChamberPonder {
 		var body = core.prepareBody(world);
 		if (body == null)
 			return;
+		// Match the centered mesh even when the entity origin is behind its nose and horns.
+		var mesh = model(world, core);
+		if (mesh != null)
+			body.setPos(body.position().subtract(mesh.bodyCenterOffset().yRot(-body.getYRot() * Mth.DEG_TO_RAD)));
 		if (body instanceof Mob mob)
 			mob.setNoAi(true);
 		body.setOldPosAndRot();
@@ -234,6 +276,7 @@ public final class ChamberPonder {
 
 	private static void hatch(PonderScene scene, CultureChamberCoreBlockEntity core, ChamberSlimeBatch batch) {
 		var tag = progress(core);
+		core.fluids().writeClient(tag);
 		if (batch != null)
 			batch.write(tag);
 		tag.putInt("ReleaseTicks", CultureChamberCoreBlockEntity.RELEASE_TICKS);
