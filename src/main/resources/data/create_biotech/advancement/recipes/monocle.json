@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_goggles": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": { "items": [{ "items": ["create:goggles"] }] }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": { "recipe": "create_biotech:monocle" }
+    }
+  },
+  "requirements": [["has_goggles", "has_the_recipe"]],
+  "rewards": { "recipes": ["create_biotech:monocle"] }
+}

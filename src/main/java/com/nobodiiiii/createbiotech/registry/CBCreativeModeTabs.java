@@ -204,6 +204,7 @@ public class CBCreativeModeTabs {
 				visible(CBItems.GOLDEN_CAPTURE_NET.get()),
 				visible(CBItems.DIAMOND_CAPTURE_NET.get()),
 				visible(CBItems.NETHERITE_CAPTURE_NET.get()),
+				visible(CBItems.MONOCLE.get()),
 				visible(CBItems.SLIME_HELMET.get()),
 				visible(CBItems.SLIME_CHESTPLATE.get()),
 				visible(CBItems.SLIME_LEGGINGS.get()),

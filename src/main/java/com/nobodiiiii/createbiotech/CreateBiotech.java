@@ -55,6 +55,7 @@ import com.simibubi.create.api.packager.unpacking.UnpackingHandler;
 import com.simibubi.create.api.stress.BlockStressValues;
 import com.simibubi.create.content.contraptions.behaviour.DoorMovingInteraction;
 import com.simibubi.create.content.decoration.slidingDoor.SlidingDoorMovementBehaviour;
+import com.simibubi.create.content.equipment.goggles.GogglesItem;
 import com.nobodiiiii.createbiotech.content.allay.block.allayport.AllayPortTargetRegistry;
 import com.nobodiiiii.createbiotech.content.allay.logistics.courier.AllayCourierTaskManager;
 
@@ -127,6 +128,7 @@ public class CreateBiotech {
 
 	private static void onCommonSetup(FMLCommonSetupEvent event) {
 		event.enqueueWork(() -> {
+			GogglesItem.addIsWearingPredicate(CBItems::isWearingMonocle);
 			CBFluids.registerFluidInteractions();
 			CBMultiBlockLifecycle.registerMovementChecks();
 			CBDisplaySources.register();

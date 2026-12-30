@@ -44,6 +44,7 @@ final class CBClientTooltipRegistration {
 		registerCapturedBoxTooltip(CBItems.LARGE_CARDBOARD_BOX.get());
 		registerCreateStyleTooltip(CBItems.EMPTY_CARDBOARD_BOX.get());
 		registerCreateStyleTooltip(CBItems.EMPTY_LARGE_CARDBOARD_BOX.get());
+		registerCreateStyleTooltip(CBItems.MONOCLE.get());
 		for (var entry : List.of(CBItems.WOODEN_CAPTURE_NET, CBItems.STONE_CAPTURE_NET, CBItems.IRON_CAPTURE_NET,
 			CBItems.GOLDEN_CAPTURE_NET, CBItems.DIAMOND_CAPTURE_NET, CBItems.NETHERITE_CAPTURE_NET)) {
 			var item = entry.get();

@@ -52,7 +52,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
-/** Create-style Alt expansion for the base attributes of a boxed living entity. */
+/** Shared stats and trait readout for cardboard boxes and the monocle. */
 @OnlyIn(Dist.CLIENT)
 public final class CapturedEntityBoxStatsTooltip implements TooltipModifier {
 	private static ItemStack cachedStack = ItemStack.EMPTY;
@@ -85,7 +85,15 @@ public final class CapturedEntityBoxStatsTooltip implements TooltipModifier {
 			.withStyle(ChatFormatting.DARK_GRAY));
 		if (!expanded)
 			return;
-		BoxDetails details = details(stack, level);
+		appendDetails(tooltip, details(stack, level));
+	}
+
+	/** Live targets skip only the box's Alt hint and entity reconstruction. */
+	public static void appendExpanded(LivingEntity living, List<Component> tooltip) {
+		appendDetails(tooltip, captureDetails(living));
+	}
+
+	private static void appendDetails(List<Component> tooltip, @Nullable BoxDetails details) {
 		if (details == null)
 			return;
 
@@ -336,15 +344,14 @@ public final class CapturedEntityBoxStatsTooltip implements TooltipModifier {
 		cachedLevel = level;
 		cachedTraitRevision = revision;
 		cachedStatsRevision = BionicStats.revision(level);
-		cachedDetails = captureDetails(stack, level);
+		Entity entity = CapturedEntityBoxHelper.createCapturedEntity(stack, level);
+		cachedDetails = entity instanceof LivingEntity living ? captureDetails(living) : null;
 		return cachedDetails;
 	}
 
 	@Nullable
-	private static BoxDetails captureDetails(ItemStack stack, Level level) {
-		Entity entity = CapturedEntityBoxHelper.createCapturedEntity(stack, level);
-		if (!(entity instanceof LivingEntity living))
-			return null;
+	private static BoxDetails captureDetails(LivingEntity living) {
+		Level level = living.level();
 		if (!(living instanceof SlimeBionicEntity bionic)) {
 			MimicProfile profile = MimicProfile.capture(living);
 			BionicTraitDonors.Facts facts = profile == null ? BionicTraitDonors.detect(living)

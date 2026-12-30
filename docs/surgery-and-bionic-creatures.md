@@ -169,6 +169,8 @@ The collision core's horizontal position and width also follow the volume distri
 
 ### Reading the Stats
 
+Craft a **Monocle** with Engineer's Goggles and a Spider Eye in any arrangement. Right-click to equip it. Aim at a mob to see the same traits you would see by holding `Alt` over its box. Aiming at any limb shows the whole bionic creature's stats. The Monocle also keeps the goggles' machine readouts.
+
 With the bionic creature packed into a box, hold `Alt` to expand "Base Values". It lists maximum health, damage (DPS), movement speed, armour, knockback-related values, and how many heads, arms and legs are working. DPS assumes all arms are available under the fixed coordination parameters, excluding intelligence, weapons, enchantments, status effects and the target's position.
 
 For anatomical legs, movement speed depends on ground contact, leg length, knees and the fraction of body volume in the legs. Physical walking also depends on load and traction. Anatomical arms use static shoulder-to-tip length for melee reach. Arm volume and thickness determine base damage and cadence. Additional arms that can engage the current target provide a limited cadence benefit.

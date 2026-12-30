@@ -33,7 +33,6 @@ import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltSpriteShifts;
 import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltVisual;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalSourceModelRenderer;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTableClientHandler;
-import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTableInteractionOverlay;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTableModel;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalKitItemDecorator;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalJointItemDecorator;
@@ -156,7 +155,7 @@ public class CreateBiotechClient {
 		event.registerAbove(VanillaGuiLayers.HOTBAR, CreateBiotech.asResource("allay_courier_eta"),
 			AllayCourierHudOverlay.INSTANCE);
 		event.registerAbove(VanillaGuiLayers.HOTBAR, CreateBiotech.asResource("surgical_table_interaction"),
-			SurgicalTableInteractionOverlay.INSTANCE);
+			InteractionOverlay.INSTANCE);
 	}
 
 	@SubscribeEvent

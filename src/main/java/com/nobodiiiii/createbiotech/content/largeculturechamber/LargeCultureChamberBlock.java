@@ -146,10 +146,13 @@ public class LargeCultureChamberBlock extends HorizontalDirectionalBlock
 			return super.useItemOn(stack, state, level, pos, player, hand, hit);
 		if (player.isSpectator() || !player.mayBuild() || !box && !GreenprintItem.isBound(stack))
 			return ItemInteractionResult.FAIL;
+		LargeCultureChamberBlockEntity be = controller(level, pos, state);
+		if (be == null)
+			return ItemInteractionResult.FAIL;
+		// A missed slot must not fall through to opening the held Greenprint.
+		if (!box && !GreenprintHolder.isTargeted(state, player, hit, be))
+			return ItemInteractionResult.CONSUME;
 		if (!level.isClientSide) {
-			LargeCultureChamberBlockEntity be = controller(level, pos, state);
-			if (be == null)
-				return ItemInteractionResult.FAIL;
 			if (box)
 				be.insertBoxes(player, stack);
 			else
@@ -168,6 +171,8 @@ public class LargeCultureChamberBlock extends HorizontalDirectionalBlock
 			return InteractionResult.PASS;
 		if (player.isShiftKeyDown() || be.greenprint().isEmpty())
 			return be.takeBoxes(player) ? InteractionResult.sidedSuccess(level.isClientSide) : InteractionResult.PASS;
+		if (!GreenprintHolder.isTargeted(state, player, hit, be))
+			return InteractionResult.PASS;
 		if (!level.isClientSide)
 			be.exchangeGreenprint(player, InteractionHand.MAIN_HAND);
 		return InteractionResult.sidedSuccess(level.isClientSide);

@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    { "item": "create:goggles" },
+    { "item": "minecraft:spider_eye" }
+  ],
+  "result": { "id": "create_biotech:monocle" }
+}

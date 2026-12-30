@@ -1,0 +1,12 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "textures": { "particle": "create_biotech:item/monocle" },
+  "base": {
+    "parent": "minecraft:item/generated",
+    "textures": { "layer0": "create_biotech:item/monocle" }
+  },
+  "perspectives": {
+    "head": { "parent": "create_biotech:item/monocle_worn" }
+  }
+}

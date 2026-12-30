@@ -52,6 +52,7 @@ import com.nobodiiiii.createbiotech.content.squidprinter.SquidPrinterItem;
 import com.nobodiiiii.createbiotech.content.universaljoint.UniversalJointItem;
 import com.nobodiiiii.createbiotech.content.wirelessterminal.WirelessTerminalItem;
 import com.nobodiiiii.createbiotech.content.automaticfishreleasemachine.AutomaticFishReleaseMachineItem;
+import com.simibubi.create.content.equipment.goggles.GogglesItem;
 import com.simibubi.create.content.logistics.tableCloth.TableClothBlockItem;
 import com.simibubi.create.content.decoration.MetalScaffoldingBlockItem;
 import com.nobodiiiii.createbiotech.foundation.item.BlockCenteredRenderedLivingEntityItem;
@@ -59,6 +60,9 @@ import com.nobodiiiii.createbiotech.content.allay.block.allayport.AllayPortItem;
 import com.nobodiiiii.createbiotech.content.allay.item.allaycourier.AllayCourierItem;
 import com.nobodiiiii.createbiotech.content.allay.item.allaycourier.IncompleteAllayCourierItem;
 
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.DoubleHighBlockItem;
@@ -66,7 +70,6 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
-import net.minecraft.world.entity.EntityType;
 import net.neoforged.neoforge.common.DeferredSpawnEggItem;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -84,6 +87,13 @@ public class CBItems {
 	public static final DeferredHolder<Item, CaptureNetItem> GOLDEN_CAPTURE_NET = captureNet(CaptureNetTier.GOLDEN);
 	public static final DeferredHolder<Item, CaptureNetItem> DIAMOND_CAPTURE_NET = captureNet(CaptureNetTier.DIAMOND);
 	public static final DeferredHolder<Item, CaptureNetItem> NETHERITE_CAPTURE_NET = captureNet(CaptureNetTier.NETHERITE);
+
+	public static final DeferredHolder<Item, GogglesItem> MONOCLE = ITEMS.register("monocle",
+		() -> new GogglesItem(new Item.Properties().stacksTo(1)));
+
+	public static boolean isWearingMonocle(Player player) {
+		return player.getItemBySlot(EquipmentSlot.HEAD).is(MONOCLE.get());
+	}
 
 	private static DeferredHolder<Item, CaptureNetItem> captureNet(CaptureNetTier tier) {
 		return ITEMS.register(tier.id() + "_capture_net", () -> new CaptureNetItem(tier,

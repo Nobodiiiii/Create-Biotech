@@ -68,6 +68,8 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 	// Only death fragments have spin. Surgical drops and older saves keep their direct fall.
 	private float spinSpeed;
 	private int bounceTick = -1;
+	// Visual timing only. Sliding can delay the server's morph by several ticks after touchdown.
+	private int landingTick = -1;
 	private CubeFrame initialFrame = axisAlignedFrame(0.5f, 0.5f, 0.5f);
 
 	public SlimeMimicCubeEntity(EntityType<?> type, Level level) {
@@ -184,6 +186,8 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 				hasImpulse = true;
 				return;
 			}
+			if (spinSpeed > 0 && landingTick < 0)
+				landingTick = fallTicks;
 			if (spinSpeed > 0 && fallTicks - bounceTick < 10 && moved.horizontalDistanceSqr() > 0.0004) {
 				setDeltaMovement(moved.x * 0.32, 0, moved.z * 0.32);
 				return;
@@ -191,6 +195,10 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 			setDeltaMovement(Vec3.ZERO);
 			if (!level().isClientSide) {
 				morphTicks = 0;
+				// Use the ordinary entity rotation update and save data for the settled heading.
+				if (slimeSize > 0)
+					setYRot(new SlimeMimicCubeRotation(initialFrame, getUUID().hashCode(), spinSpeed)
+						.spawnYaw(landingTick(), bounceTick));
 				entityData.set(MORPHING, true);
 			}
 		} else {
@@ -218,8 +226,13 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		return bounceTick;
 	}
 
-	float flightTime(float partialTick) {
-		return morphTicks < 0 ? Math.max(0, fallTicks - 1 + partialTick) : fallTicks;
+	int landingTick() {
+		// A late tracker can first see the fragment during the final morph.
+		return landingTick < 0 && morphTicks >= 0 ? fallTicks : landingTick;
+	}
+
+	float animationTime(float partialTick) {
+		return Math.max(0, fallTicks + Math.max(0, morphTicks) - 1 + partialTick);
 	}
 
 	private void finishMorph() {
@@ -228,7 +241,20 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 			if (slime != null) {
 				slime.setSize(slimeSize, true);
 				com.nobodiiiii.createbiotech.content.slimemimic.SlimeCompanionHandler.tame(slime, slimeOwner, slimeLivestock);
-				slime.moveTo(getX(), getY(), getZ(), random.nextFloat() * 360.0f, 0.0f);
+				float yaw = getYRot();
+				slime.moveTo(getX(), getY(), getZ(), yaw, 0.0f);
+				slime.setYHeadRot(yaw);
+				slime.setYBodyRot(yaw);
+				slime.yHeadRotO = slime.yBodyRotO = yaw;
+				if (slime.getMoveControl() instanceof Slime.SlimeMoveControl control)
+					control.setDirection(yaw, false);
+				// Vanilla decrements before checking for zero. Keep the first idle jump's
+				// heading, then let the next direction choice and all attack goals run normally.
+				for (var wrapped : slime.goalSelector.getAvailableGoals())
+					if (wrapped.getGoal() instanceof Slime.SlimeRandomDirectionGoal idle) {
+						idle.chosenDegrees = yaw;
+						idle.nextRandomizeTime = 2;
+					}
 				slime.setDeltaMovement(Vec3.ZERO);
 				level().addFreshEntity(slime);
 			}

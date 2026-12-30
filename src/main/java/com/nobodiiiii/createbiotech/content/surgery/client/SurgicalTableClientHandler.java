@@ -8,6 +8,7 @@ import java.util.Map;
 import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.client.InteractionOverlay.InteractionPrompt;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxStatsTooltip;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
@@ -1001,12 +1002,5 @@ public final class SurgicalTableClientHandler {
 			return;
 		clear();
 		SurgicalSourceModelRenderer.clear();
-	}
-
-	public record InteractionPrompt(ItemStack icon, List<Component> tooltip) {
-		public InteractionPrompt {
-			icon = icon.copy();
-			tooltip = List.copyOf(tooltip);
-		}
 	}
 }

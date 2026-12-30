@@ -1,6 +1,5 @@
 package com.nobodiiiii.createbiotech.entity;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -26,7 +25,6 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 	private static final double AXIS_EPSILON = 1.0e-9d;
 	private static final ResourceLocation SLIME_TEXTURE =
 		ResourceLocation.withDefaultNamespace("textures/entity/slime/slime.png");
-	private static final List<Basis> AXIS_ALIGNED_BASES = axisAlignedBases();
 	private static final Map<SlimeMimicCubeEntity, CachedCube> CUBES = new WeakHashMap<>();
 
 	public SlimeMimicCubeRenderer(EntityRendererProvider.Context context) {
@@ -56,8 +54,8 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 		}
 
 		poseStack.pushPose();
-		poseStack.mulPose(cached.pose.transform(entity.flightTime(partialTick), entity.bounceTick(),
-			morph, entity.slimeSize() * 0.5f));
+		poseStack.mulPose(cached.pose.transform(entity.animationTime(partialTick), entity.bounceTick(),
+			entity.landingTick(), morph, entity.slimeSize() * 0.5f, entity.getYRot()));
 		cached.fragment.render(poseStack, buffer, packedLight);
 		poseStack.popPose();
 		super.render(entity, yaw, partialTick, poseStack, buffer, packedLight);
@@ -111,56 +109,15 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 		return frame;
 	}
 
-	private static List<Basis> axisAlignedBases() {
-		List<Vec3> directions = List.of(
-			new Vec3(1.0d, 0.0d, 0.0d), new Vec3(-1.0d, 0.0d, 0.0d),
-			new Vec3(0.0d, 1.0d, 0.0d), new Vec3(0.0d, -1.0d, 0.0d),
-			new Vec3(0.0d, 0.0d, 1.0d), new Vec3(0.0d, 0.0d, -1.0d));
-		List<Basis> bases = new ArrayList<>(24);
-		for (Vec3 a : directions)
-			for (Vec3 b : directions) {
-				if (Math.abs(a.dot(b)) > AXIS_EPSILON)
-					continue;
-				bases.add(new Basis(a, b, a.cross(b)));
-			}
-		return List.copyOf(bases);
-	}
-
-	private static Basis closestAxisAligned(Basis source) {
-		Basis closest = AXIS_ALIGNED_BASES.getFirst();
-		double bestScore = Double.NEGATIVE_INFINITY;
-		for (Basis candidate : AXIS_ALIGNED_BASES) {
-			double score = source.a.dot(candidate.a) + source.b.dot(candidate.b)
-				+ source.c.dot(candidate.c);
-			if (score > bestScore) {
-				bestScore = score;
-				closest = candidate;
-			}
-		}
-		return closest;
-	}
-
-	private static Quaternionf rotation(Basis basis) {
-		return frame(Vec3.ZERO, basis.a, basis.b, basis.c)
-			.getUnnormalizedRotation(new Quaternionf()).normalize();
-	}
-
-	private static Basis basis(Quaternionf rotation) {
-		Vector3f a = rotation.transform(new Vector3f(1.0f, 0.0f, 0.0f));
-		Vector3f b = rotation.transform(new Vector3f(0.0f, 1.0f, 0.0f));
-		Vector3f c = rotation.transform(new Vector3f(0.0f, 0.0f, 1.0f));
-		return new Basis(new Vec3(a.x, a.y, a.z), new Vec3(b.x, b.y, b.z),
-			new Vec3(c.x, c.y, c.z));
-	}
-
-	private static Vec3 perpendicular(Vec3 axis) {
-		Vec3 reference = Math.abs(axis.y) < 0.9d
-			? new Vec3(0.0d, 1.0d, 0.0d) : new Vec3(1.0d, 0.0d, 0.0d);
-		return reference.subtract(axis.scale(reference.dot(axis))).normalize();
-	}
-
 	@Override
 	protected float getShadowRadius(SlimeMimicCubeEntity entity) {
+		// The dispatcher draws this ground decal after the model. Follow the same squeeze
+		// and recovery instead of retaining the original limb's footprint until it stops.
+		if (entity.bounceTick() >= 0) {
+			if (entity.slimeSize() == 0 && entity.morphProgress(0) >= 1) return 0;
+			CachedCube cached = CUBES.get(entity);
+			if (cached != null) return cached.pose.footprintRadius;
+		}
 		return Math.max(0.0f, Math.max(entity.visualWidth(0.0f), entity.visualDepth(0.0f)) * 0.5f);
 	}
 
@@ -173,72 +130,111 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 		SlimeMimicCubeEntity.CubeFrame initialFrame, int generation,
 		SurgicalCapturedRenderPlan.Fragment fragment, FragmentPose pose) {}
 
-	private record Basis(Vec3 a, Vec3 b, Vec3 c) {}
-
 	/** Render-thread scratch. All motion is sampled by time, including repeated Iris shadow passes. */
 	private static final class FragmentPose {
 		private final Matrix4f inverseSource, initial;
 		private final Matrix4f result = new Matrix4f();
-		private final Quaternionf start, current = new Quaternionf();
-		private final Vector3f axis;
+		private final SlimeMimicCubeRotation rotation;
+		private final Quaternionf current = new Quaternionf();
 		private final Vector3f center;
-		private final float spin, lengthA, lengthB, lengthC;
-		private Quaternionf aligned;
+		private final float spin, lengthA, lengthB, lengthC, equalSide;
+		private Quaternionf resting;
+		private float restingYaw;
+		private float footprintRadius;
 
 		private FragmentPose(SlimeMimicCubeEntity.CubeFrame frame, Matrix4f inverseSource, int seed, float spin) {
 			this.inverseSource = inverseSource;
 			initial = frame(frame.origin(), frame.a(), frame.b(), frame.c()).mul(inverseSource);
 			center = frame.origin().add(frame.a().add(frame.b()).add(frame.c()).scale(0.5)).toVector3f();
 			this.spin = spin;
-			float angle = (seed & 65535) * (Mth.TWO_PI / 65536);
-			axis = new Vector3f(Mth.cos(angle), (seed >> 16) / 65536f, Mth.sin(angle)).normalize();
+			rotation = new SlimeMimicCubeRotation(frame, seed, spin);
 			lengthA = (float) frame.a().length();
 			lengthB = (float) frame.b().length();
 			lengthC = (float) frame.c().length();
-			Vec3 a = lengthA > AXIS_EPSILON ? frame.a().scale(1.0d / lengthA)
-				: new Vec3(1.0d, 0.0d, 0.0d);
-			Vec3 orthogonalB = frame.b().subtract(a.scale(frame.b().dot(a)));
-			Vec3 b = orthogonalB.lengthSqr() > AXIS_EPSILON * AXIS_EPSILON
-				? orthogonalB.normalize() : perpendicular(a);
-			start = rotation(new Basis(a, b, a.cross(b).normalize()));
+			equalSide = (float) Math.cbrt(lengthA * lengthB * lengthC);
 		}
 
-		private Matrix4f transform(float flight, int bounce, float morph, float side) {
-			if (morph == 0 && (spin == 0 || flight == 0))
+		private Matrix4f transform(float time, int bounce, int landing, float morph, float side, float spawnYaw) {
+			if (morph == 0 && (spin == 0 || time == 0))
 				return initial;
-			float after = bounce < 0 ? 0 : Math.max(0, flight - bounce);
-			float spinTime = flight - after + 0.48f * after / (1 + 0.12f * after);
-			current.rotationAxis(spin * spinTime, axis).mul(start);
-			float progress = morph * morph * (3 - 2 * morph);
-			if (morph > 0) {
-				// Flight time freezes on settling. Align from the landed orientation, not the donor pose.
-				if (aligned == null)
-					aligned = rotation(closestAxisAligned(basis(current)));
-				current.slerp(aligned, progress).normalize();
+			float flight = landing < 0 ? time : Math.min(time, landing);
+			rotation.sample(flight, bounce, current);
+
+			float progress = ease(morph);
+			float tilt = progress;
+			float height = 1, hop = 0;
+			float a = lengthA, b = lengthB, c = lengthC;
+			if (spin > 0 && bounce >= 0) {
+				float first = time - bounce;
+				float second = landing < 0 ? -1 : time - landing;
+				// The collision tick interpolates from -1 to 0. Peak compression belongs at
+				// contact, and the gel recovers its height as the actual rebound lifts it.
+				float press = ease(first + 1);
+				float release = ease(first / 2.75f);
+				float land = ease(second + 1);
+				float recover = ease(second / 3.5f);
+				height = 1 - 0.30f * press * (1 - ease(first / 1.5f))
+					+ 0.11f * pulse(first - 0.75f, 3) * (1 - land)
+					- 0.16f * land * (1 - ease(second / 1.5f))
+					+ 0.055f * pulse(second - 1, 3);
+				height = Math.max(0.70f, height);
+				hop = 0.04f * pulse(second - 1, 3);
+				tilt = ease(second / 4.5f);
+
+				// Each squeeze and release permanently redistributes some gel. Keep volume
+				// independent of the later shrink, including for pieces too small to spawn a slime.
+				if (equalSide > 0) {
+					float shape = 0.24f * press + 0.48f * release + 0.16f * land + 0.12f * recover;
+					if (shape >= 1) {
+						a = b = c = equalSide;
+					} else if (shape > 0) {
+						a = Mth.lerp(shape, lengthA, equalSide);
+						b = Mth.lerp(shape, lengthB, equalSide);
+						c = Mth.lerp(shape, lengthC, equalSide);
+						float scale = equalSide / (float) Math.cbrt(a * b * c);
+						a *= scale;
+						b *= scale;
+						c *= scale;
+					}
+				}
 			}
-			float a = Mth.lerp(progress, lengthA, side);
-			float b = Mth.lerp(progress, lengthB, side);
-			float c = Mth.lerp(progress, lengthC, side);
+			if (tilt > 0) {
+				if (resting == null) {
+					resting = SlimeMimicCubeRotation.restOnFace(current);
+					restingYaw = SlimeMimicCubeRotation.yaw(resting);
+				}
+				current.slerp(resting, tilt).normalize();
+				if (side > 0 && morph > 0) {
+					// Prediction can differ by a tick. Ease to the nearest equivalent square
+					// footprint before the server replaces this fragment with the living slime.
+					float correction = restingYaw - spawnYaw;
+					correction -= 90 * Math.round(correction / 90);
+					current.rotateLocalY(correction * Mth.DEG_TO_RAD * ease(morph * 2));
+				}
+			}
+			a = Mth.lerp(progress, a, side);
+			b = Mth.lerp(progress, b, side);
+			c = Mth.lerp(progress, c, side);
 			// Keep the normal matrix invertible for paper-thin features and the last shrink frames.
 			result.rotation(current).scale(Math.max(a, 1e-5f), Math.max(b, 1e-5f), Math.max(c, 1e-4f));
-			float hop = 0;
-			if (spin > 0 && bounce >= 0) {
-				float settled = morph * SlimeMimicCubeEntity.MORPH_TICKS;
-				float contact = flight - bounce + settled;
-				float height = 1 - 0.30f * pulse(contact, 2) + 0.11f * pulse(contact - 2, 3)
-					- 0.14f * pulse(settled, 2);
-				// A low ceiling can force the second contact into the first squash.
-				height = Math.max(0.70f, height);
+			if (height != 1) {
 				float width = 1 / (float) Math.sqrt(height);
-				// Compress in world Y before the view transform, keeping gel volume constant.
 				result.scaleLocal(width, height, width);
-				hop = 0.04f * pulse(settled - 2, 3);
 			}
+			if (bounce >= 0)
+				footprintRadius = 0.5f * Math.max(
+					Math.abs(result.m00()) + Math.abs(result.m10()) + Math.abs(result.m20()),
+					Math.abs(result.m02()) + Math.abs(result.m12()) + Math.abs(result.m22()));
 			float support = 0.5f * (Math.abs(result.m01()) + Math.abs(result.m11()) + Math.abs(result.m21()));
 			if (spin == 0 && side > 0)
 				support = Math.max(support, Mth.lerp(progress, center.y, side * 0.5f));
 			return result.setTranslation(center.x * (1 - progress), support + hop, center.z * (1 - progress))
 				.translate(-0.5f, -0.5f, -0.5f).mul(inverseSource);
+		}
+
+		private static float ease(float time) {
+			float t = Mth.clamp(time, 0, 1);
+			return t * t * (3 - 2 * t);
 		}
 
 		private static float pulse(float time, float duration) {

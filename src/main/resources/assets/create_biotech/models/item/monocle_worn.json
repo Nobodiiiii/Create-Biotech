@@ -1,0 +1,76 @@
+{
+  "textures": {
+    "rim": "create_biotech:item/monocle_worn",
+    "particle": "#rim"
+  },
+  "display": {
+    "head": {
+      "scale": [1.6, 1.6, 1.6]
+    }
+  },
+  "elements": [
+    {
+      "name": "upper_rim",
+      "from": [5, 9, 3], "to": [7, 10, 4],
+      "faces": {
+        "north": { "uv": [1, 0, 3, 1], "texture": "#rim" },
+        "south": { "uv": [2, 6, 0, 7], "texture": "#rim" },
+        "west":  { "uv": [1, 6, 2, 7], "texture": "#rim" },
+        "east":  { "uv": [1, 6, 2, 7], "texture": "#rim" },
+        "up":    { "uv": [1, 0, 3, 1], "texture": "#rim" },
+        "down":  { "uv": [0, 7, 2, 8], "texture": "#rim" }
+      }
+    },
+    {
+      "name": "lower_rim",
+      "from": [5, 6, 3], "to": [7, 7, 4],
+      "faces": {
+        "north": { "uv": [1, 3, 3, 4], "texture": "#rim" },
+        "south": { "uv": [2, 7, 0, 8], "texture": "#rim" },
+        "west":  { "uv": [0, 7, 1, 8], "texture": "#rim" },
+        "east":  { "uv": [0, 7, 1, 8], "texture": "#rim" },
+        "up":    { "uv": [0, 6, 2, 7], "texture": "#rim" },
+        "down":  { "uv": [0, 7, 2, 8], "texture": "#rim" }
+      }
+    },
+    {
+      "name": "outer_rim",
+      "from": [4, 7, 3], "to": [5, 9, 4],
+      "faces": {
+        "north": { "uv": [3, 1, 4, 3], "texture": "#rim" },
+        "south": { "uv": [1, 7, 0, 9], "texture": "#rim" },
+        "west":  { "uv": [1, 6, 2, 8], "texture": "#rim" },
+        "east":  { "uv": [1, 6, 2, 8], "texture": "#rim" },
+        "up":    { "uv": [2, 0, 3, 1], "texture": "#rim" },
+        "down":  { "uv": [1, 7, 2, 8], "texture": "#rim" }
+      }
+    },
+    {
+      "name": "inner_rim",
+      "from": [7, 7, 3], "to": [8, 9, 4],
+      "faces": {
+        "north": { "uv": [0, 1, 1, 3], "texture": "#rim" },
+        "south": { "uv": [2, 7, 1, 9], "texture": "#rim" },
+        "west":  { "uv": [0, 6, 1, 8], "texture": "#rim" },
+        "east":  { "uv": [0, 6, 1, 8], "texture": "#rim" },
+        "up":    { "uv": [1, 0, 2, 1], "texture": "#rim" },
+        "down":  { "uv": [0, 7, 1, 8], "texture": "#rim" }
+      }
+    },
+    {
+      "name": "lens",
+      "from": [5, 7, 3], "to": [7, 9, 4],
+      "faces": {
+        "north": { "uv": [1, 1, 3, 3], "texture": "#rim" },
+        "south": { "uv": [3, 1, 1, 3], "texture": "#rim" }
+      }
+    },
+    {
+      "name": "cord",
+      "from": [4, 4, 3.98], "to": [6, 7, 3.98],
+      "faces": {
+        "north": { "uv": [8, 0, 10, 3], "texture": "#rim" }
+      }
+    }
+  ]
+}

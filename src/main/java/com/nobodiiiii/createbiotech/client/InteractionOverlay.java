@@ -1,10 +1,10 @@
-package com.nobodiiiii.createbiotech.content.surgery.client;
+package com.nobodiiiii.createbiotech.client;
 
 import java.util.List;
 
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTableClientHandler.InteractionPrompt;
+import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTableClientHandler;
 import com.simibubi.create.compat.Mods;
 import com.simibubi.create.foundation.gui.RemovedGuiUtils;
 import com.simibubi.create.foundation.mixin.accessor.MouseHandlerAccessor;
@@ -23,13 +23,14 @@ import net.minecraft.client.gui.LayeredDraw;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
-/** Create-style interaction help anchored to the center of the right edge. */
+/** One right-hand Create tooltip shared by the monocle and surgical table. */
 @OnlyIn(Dist.CLIENT)
-public final class SurgicalTableInteractionOverlay implements LayeredDraw.Layer {
-	public static final SurgicalTableInteractionOverlay INSTANCE = new SurgicalTableInteractionOverlay();
+public final class InteractionOverlay implements LayeredDraw.Layer {
+	public static final InteractionOverlay INSTANCE = new InteractionOverlay();
 
 	private static final int RIGHT_PADDING = 18;
 	private static final long FADE_IN_MILLIS = 200L;
@@ -40,7 +41,14 @@ public final class SurgicalTableInteractionOverlay implements LayeredDraw.Layer 
 	private static long lastFrameMillis;
 	private static long missStartedMillis = -1L;
 
-	private SurgicalTableInteractionOverlay() {}
+	private InteractionOverlay() {}
+
+	public record InteractionPrompt(ItemStack icon, List<Component> tooltip) {
+		public InteractionPrompt {
+			icon = icon.copy();
+			tooltip = List.copyOf(tooltip);
+		}
+	}
 
 	@Override
 	public void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
@@ -50,7 +58,9 @@ public final class SurgicalTableInteractionOverlay implements LayeredDraw.Layer 
 			resetTransition();
 			return;
 		}
-		InteractionPrompt currentPrompt = SurgicalTableClientHandler.interactionPrompt();
+		InteractionPrompt currentPrompt = MonocleInspection.prompt(minecraft);
+		if (currentPrompt == null)
+			currentPrompt = SurgicalTableClientHandler.interactionPrompt();
 		if (currentPrompt != null && currentPrompt.tooltip().isEmpty())
 			currentPrompt = null;
 		InteractionPrompt prompt = updateTransition(currentPrompt);
@@ -65,8 +75,11 @@ public final class SurgicalTableInteractionOverlay implements LayeredDraw.Layer 
 		if (tooltip.size() > 1)
 			tooltipHeight += 2 + (tooltip.size() - 1) * 10;
 
-		int screenWidth = graphics.guiWidth();
-		int screenHeight = graphics.guiHeight();
+		// Scale the entire panel only if a long trait list would otherwise leave the screen.
+		float scale = Math.min(1f, Math.min(graphics.guiWidth() / (float) (tooltipTextWidth + RIGHT_PADDING + 22),
+			graphics.guiHeight() / (float) (tooltipHeight + 16)));
+		int screenWidth = Mth.floor(graphics.guiWidth() / scale);
+		int screenHeight = Mth.floor(graphics.guiHeight() / scale);
 		int tooltipX = Math.max(16, screenWidth - RIGHT_PADDING - tooltipTextWidth - 4);
 		int tooltipY = Math.max(4, (screenHeight - tooltipHeight) / 2);
 		int anchorX = tooltipX - 12;
@@ -89,6 +102,7 @@ public final class SurgicalTableInteractionOverlay implements LayeredDraw.Layer 
 
 		PoseStack poseStack = graphics.pose();
 		poseStack.pushPose();
+		poseStack.scale(scale, scale, 1f);
 		poseStack.translate(Math.pow(1.0f - fade, 3.0f) * 8.0f, 0.0f, 0.0f);
 		GuiGameElement.of(prompt.icon())
 			.at(anchorX + 10, anchorY - 16, 450)
