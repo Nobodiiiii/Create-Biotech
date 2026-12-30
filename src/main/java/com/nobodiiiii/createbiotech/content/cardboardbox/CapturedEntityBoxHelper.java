@@ -34,13 +34,12 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
 import com.nobodiiiii.createbiotech.content.universaljoint.UniversalJointRepair;
 import com.nobodiiiii.createbiotech.foundation.item.CBItemData;
+import com.nobodiiiii.createbiotech.foundation.item.SpawnEggPlacement;
 import com.simibubi.create.AllDataComponents;
 import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.foundation.item.ItemHelper;
 
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.component.DataComponents;
@@ -62,7 +61,6 @@ import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.items.ItemStackHandler;
@@ -409,21 +407,15 @@ public class CapturedEntityBoxHelper {
 			entityData.put(NEOFORGE_DATA_TAG, neoForgeData);
 	}
 
-	public static boolean releaseCapturedEntity(UseOnContext context) {
-		ItemStack stack = context.getItemInHand();
-		Level level = context.getLevel();
-		Entity entity = createCapturedEntity(stack, level);
+	@Nullable
+	public static Entity releaseCapturedEntity(SpawnEggPlacement placement) {
+		ItemStack stack = placement.context().getItemInHand();
+		Entity entity = createCapturedEntity(stack, placement.level());
 		if (entity == null)
-			return false;
+			return null;
 
-		BlockPos clickedPos = context.getClickedPos();
-		Direction face = context.getClickedFace();
-		BlockState clickedState = level.getBlockState(clickedPos);
-		BlockPos spawnPos = clickedState.getCollisionShape(level, clickedPos).isEmpty()
-			? clickedPos : clickedPos.relative(face);
-
-		entity.setPos(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5);
-		return releasePrepared(stack, entity, context);
+		placement.positionCaptured(entity);
+		return releasePrepared(stack, entity, placement.context()) ? entity : null;
 	}
 
 	public static boolean releaseCapturedEntity(ItemStack stack, Level level, Vec3 spawnPos, Vec3 motion) {
@@ -468,7 +460,7 @@ public class CapturedEntityBoxHelper {
 			return false;
 
 		clearCapturedEntity(stack);
-		if (context != null && player != null)
+		if (context != null && player != null && CapturedEntityBoxItem.isBox(stack))
 			player.setItemInHand(context.getHand(), createEmptyBox(stack));
 		if (releaseEvent != null)
 			BionicGameplayRuntime.post(releaseEvent.after());

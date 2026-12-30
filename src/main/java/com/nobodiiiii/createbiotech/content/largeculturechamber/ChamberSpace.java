@@ -1,9 +1,13 @@
 package com.nobodiiiii.createbiotech.content.largeculturechamber;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintModelSize;
 
+import net.minecraft.core.Vec3i;
+
 /** Interior dimensions in blocks, measured from the rendered glass, deck and lid. */
-final class ChamberSpace {
+public final class ChamberSpace {
 	// Each pane is seven pixels in from the footprint. The lid starts ten pixels below the top.
 	private static final float PANE_INSET = 7 / 16f;
 	private static final float LID_INSET = 10 / 16f;
@@ -29,6 +33,22 @@ final class ChamberSpace {
 
 	static boolean oversized(GreenprintModelSize size, ChamberDimensions chamber) {
 		return exceeds(size, chamber, BURST_RATIO);
+	}
+
+	/** Smallest buildable exterior that can box this body, in width, height, depth order. */
+	@Nullable
+	public static Vec3i minimumSafeSize(GreenprintModelSize size) {
+		ChamberDimensions min = ChamberDimensions.STANDARD;
+		int width = safeSpan(size.width(), 2 * PANE_INSET, min.width());
+		int height = safeSpan(size.height(), DECK_HEIGHT + LID_INSET, min.height());
+		int depth = safeSpan(size.depth(), 2 * PANE_INSET, min.depth());
+		if (!ChamberDimensions.validFootprint(width, depth) || height > ChamberDimensions.MAX)
+			return null;
+		return new Vec3i(width, height, depth);
+	}
+
+	private static int safeSpan(float extent, float inset, int minimum) {
+		return Math.max(minimum, (int) Math.ceil(extent / (double) BURST_RATIO + inset));
 	}
 
 	/** Use the resting mesh recorded by the quill, independent of this frame's growth pulse. */

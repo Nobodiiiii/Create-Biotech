@@ -1,12 +1,14 @@
 package com.nobodiiiii.createbiotech.content.largeculturechamber;
 
 import java.util.List;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintData;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintModelSize;
+import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicDeathHandler;
 import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation;
@@ -16,8 +18,6 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.component.DataComponentMap;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
@@ -33,6 +33,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import net.neoforged.neoforge.client.model.data.ModelProperty;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
@@ -50,6 +51,8 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	@Nullable
 	private final ChamberInventory inventory;
 	@Nullable
+	private final GreenprintInventory greenprints;
+	@Nullable
 	private final ChamberFeed feed;
 	@Nullable
 	private final ChamberGrowthPulse pulse;
@@ -57,11 +60,16 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	// uses a working copy while both chunks are available and writes back on each item change.
 	@Nullable
 	private LargeCultureChamberBlockEntity itemCore;
+	@Nullable
+	private BlockPos controllerPos;
 	private ItemStack greenprint = ItemStack.EMPTY;
 	// Resolve once on insertion or core attachment. Never store a second copy of the specimen.
 	@Nullable
 	private CompoundTag specimen;
 	private int releaseTicks;
+	@Nullable
+	private ChamberSlimeBatch slimeBatch;
+	private boolean resolvingBody;
 	private boolean ruptured;
 	private boolean syncGreenprint;
 	private ChamberDimensions dimensions = ChamberDimensions.STANDARD;
@@ -74,6 +82,8 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		super(CBBlockEntityTypes.LARGE_CULTURE_CHAMBER.get(), pos, state);
 		boolean anchor = state.getValue(LargeCultureChamberBlock.PART) == LargeCultureChamberBlock.ANCHOR_PART;
 		inventory = anchor ? new ChamberInventory(this) : null;
+		greenprints = state.getValue(LargeCultureChamberBlock.PART) == ChamberAssembly.FRONT
+			? new GreenprintInventory(this) : null;
 		feed = anchor ? new ChamberFeed(this) : null;
 		pulse = anchor ? new ChamberGrowthPulse() : null;
 	}
@@ -92,6 +102,8 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 
 	@Nullable
 	public IItemHandler items(@Nullable Direction side) {
+		if (greenprints != null && !isRemoved())
+			return greenprints;
 		if (side == Direction.DOWN && inventory != null && !isRemoved())
 			return inventory;
 		var connected = connectedController(side);
@@ -119,6 +131,8 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 
 	@Override
 	public void setRemoved() {
+		if (level != null && level.isClientSide && specimen != null && !releasing())
+			LargeCultureChamberRenderer.rememberRemoved(this);
 		super.setRemoved();
 		if (inventory != null)
 			invalidatePorts();
@@ -161,43 +175,49 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	}
 
 	boolean canExchangeGreenprint() {
-		return itemsAvailable() && !releasing() && !(ruptured && feed.mature());
+		return itemsAvailable() && !releasing() && !resolvingBody;
 	}
 
 	void exchangeGreenprint(Player player, InteractionHand hand) {
-		if (!(level instanceof ServerLevel server) || !canExchangeGreenprint())
-			return;
 		ItemStack held = player.getItemInHand(hand);
-		CompoundTag file = held.isEmpty() ? null : GreenprintData.readForChamber(held);
-		GreenprintModelSize size = GreenprintModelSize.read(file);
-		if (!held.isEmpty() && size == null) {
-			player.displayClientMessage(Component.translatable("message.create_biotech.greenprint.invalid_target"), true);
+		ItemStack previous = greenprint;
+		if (!changeGreenprint(held, false, player) || player.isCreative())
 			return;
+		if (!held.isEmpty())
+			held.shrink(1);
+		if (held.isEmpty())
+			player.setItemInHand(hand, previous);
+		else if (!previous.isEmpty() && !player.getInventory().add(previous))
+			player.drop(previous, false);
+	}
+
+	boolean changeGreenprint(ItemStack stack, boolean simulate, @Nullable Player player) {
+		if (!(level instanceof ServerLevel server) || !canExchangeGreenprint())
+			return false;
+		CompoundTag file = stack.isEmpty() ? null : GreenprintData.readForChamber(stack);
+		GreenprintModelSize size = GreenprintModelSize.read(file);
+		if (!stack.isEmpty() && size == null) {
+			if (player != null)
+				player.displayClientMessage(Component.translatable("message.create_biotech.greenprint.invalid_target"), true);
+			return false;
 		}
 		if (size != null && ChamberSpace.tooLarge(size, dimensions)) {
-			player.displayClientMessage(Component.translatable("create_biotech.large_culture_chamber.goggles.too_large")
-				.withStyle(ChatFormatting.RED), true);
-			return;
+			if (player != null)
+				player.displayClientMessage(Component.translatable("create_biotech.large_culture_chamber.goggles.too_large")
+					.withStyle(ChatFormatting.RED), true);
+			return false;
 		}
+		if (simulate)
+			return true;
+		// Request the old model's death geometry before syncing a different Greenprint to the client.
+		if (!endCultivation(server))
+			return false;
 		specimen = file;
-		ItemStack previous = greenprint;
-		greenprint = held.copyWithCount(1);
-		if (!player.isCreative()) {
-			if (!held.isEmpty())
-				held.shrink(1);
-			if (held.isEmpty())
-				player.setItemInHand(hand, previous);
-			else if (!previous.isEmpty() && !player.getInventory().add(previous))
-				player.drop(previous, false);
-		}
-
-		inventory.resetPreview();
-		feed.reset();
-		pulse.reset();
+		greenprint = stack.copyWithCount(1);
 		feed.bind(server, size);
 		syncGreenprint = true;
 		itemsChanged();
-		level.playSound(null, worldPosition, SoundEvents.BOOK_PAGE_TURN, SoundSource.BLOCKS, 0.7f, 1f);
+		return true;
 	}
 
 	void insertBoxes(Player player, ItemStack stack) {
@@ -227,6 +247,15 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 
 	boolean hasPackage() {
 		return inventory != null && inventory.hasPackage();
+	}
+
+	@Nullable
+	ChamberSlimeBatch slimeBatch() {
+		return slimeBatch;
+	}
+
+	public boolean holdsSlime(UUID id) {
+		return !isRemoved() && slimeBatch != null && slimeBatch.index(id) >= 0;
 	}
 
 	boolean readyToRelease() {
@@ -265,19 +294,29 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		return pulse.motionTime(feed.required(), feed.oversized(), ruptured, partialTick);
 	}
 
+	void onFluidAccepted(boolean restarting) {
+		// The Greenprint may have changed while the chamber was waiting for its output to clear.
+		if (restarting)
+			pulse.primeNextCycle();
+		setChanged();
+	}
+
 	void tick() {
 		if (inventory == null || level == null)
 			return;
 		if (level.isClientSide) {
 			animationTicks++;
 			pulse.clientTick();
-			if (releasing())
+			if (slimeBatch != null)
+				slimeBatch.clientTick();
+			// Hold the final covered frame until the server hands the slimes to their outlets.
+			if (releasing() && (slimeBatch == null || releaseTicks > 1))
 				setClientReleaseTicks(releaseTicks - 1);
 			return;
 		}
 		if (!(level instanceof ServerLevel server))
 			return;
-		if (!itemsAvailable() && !findCore(server))
+		if (!itemsAvailable() && !findCore(server) && slimeBatch == null)
 			return;
 		if (releasing()) {
 			releaseTicks--;
@@ -285,8 +324,30 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 			if (releaseTicks == RELEASE_TICKS - DROP_TICKS)
 				level.playSound(null, worldPosition, SoundEvents.SLIME_BLOCK_FALL, SoundSource.BLOCKS, .65f, .8f);
 			if (!releasing()) {
+				feed.finishedPacking(server.getGameTime());
+				if (slimeBatch != null) {
+					slimeBatch.eject(server, this);
+					slimeBatch = null;
+				}
 				level.playSound(null, worldPosition, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, .55f, .85f);
 				sendData();
+			}
+			return;
+		}
+
+		if (slimeBatch != null) {
+			switch (slimeBatch.tick(server, this)) {
+			case WAIT -> {}
+			case MOVING -> setChanged();
+			case CANCEL -> {
+				slimeBatch = null;
+				notifyUpdate();
+			}
+			case GATHER -> notifyUpdate();
+			case OPEN -> {
+				openHatch();
+				notifyUpdate();
+			}
 			}
 			return;
 		}
@@ -321,18 +382,20 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		if (inventory.beginRequestedRelease()) {
 			feed.reset();
 			pulse.reset();
-			releaseTicks = RELEASE_TICKS;
-			level.playSound(null, worldPosition, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, .55f, .8f);
+			openHatch();
 			itemsChanged();
 		}
 	}
 
+	private void openHatch() {
+		releaseTicks = RELEASE_TICKS;
+		level.playSound(null, worldPosition, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, .55f, .8f);
+	}
+
 	private void tickRuptured(ServerLevel server) {
 		if (feed.consumed() == 0) {
-			// Return the surviving floor to the core so the shell can be rebuilt.
-			BlockState base = getBlockState();
-			if (ChamberAssembly.canChangeShell(server, worldPosition, base, dimensions))
-				ChamberAssembly.restore(server, worldPosition, base);
+			if (ChamberAssembly.canChangeShell(server, worldPosition, getBlockState(), dimensions))
+				ChamberAssembly.dismantle(server, this);
 			return;
 		}
 		// The floor owns the finished body until the world accepts it. Never offer it to a funnel.
@@ -344,9 +407,15 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		boolean retry = Math.floorMod(server.getGameTime() + worldPosition.hashCode(), 20) == 0;
 		if (event == ChamberGrowthPulse.Event.ADVANCED || (event == ChamberGrowthPulse.Event.NONE && !retry))
 			return;
+		if (endCultivation(server))
+			notifyUpdate();
+	}
+
+	@Nullable
+	private LivingEntity prepareBody(ServerLevel server) {
 		LivingEntity body = feed.createBody(server);
 		if (body == null)
-			return;
+			return null;
 		Direction facing = getBlockState().getValue(LargeCultureChamberBlock.FACING);
 		float yaw = facing.toYRot();
 		var center = dimensions.bounds(worldPosition, facing).getCenter();
@@ -359,11 +428,69 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 			mob.setNoAi(false);
 			CapturedEntityBoxHelper.unmarkAiDisabledByMod(mob);
 		}
-		if (!server.addFreshEntity(body))
+		return body;
+	}
+
+	// A break can load the hatch chunk immediately before the core is removed, with no tick to bind them.
+	void resolveBodyBeforeRemoval(ServerLevel server) {
+		if (feed.consumed() == 0 || specimen != null)
 			return;
+		BlockState state = getBlockState();
+		BlockPos pos = dimensions.coreFromAnchor(worldPosition, state.getValue(LargeCultureChamberBlock.FACING));
+		// onRemove has already changed the block at pos, but its block entity still holds the old state.
+		if (server.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity front
+			&& ChamberAssembly.belongs(front.getBlockState(), state, ChamberAssembly.FRONT))
+			readCore(server, front);
+	}
+
+	/** Dismantling, changing the Greenprint and finishing a burst all settle the same unboxed body. */
+	boolean endCultivation(ServerLevel server) {
+		// Spawning an entity can synchronously trigger another inventory or block callback.
+		if (resolvingBody)
+			return false;
+		if (feed.consumed() > 0 && feed.required() > 0 && !hasPackage() && !releasing()) {
+			resolvingBody = true;
+			try {
+				LivingEntity body = prepareBody(server);
+				if (body == null)
+					return false;
+				if (feed.mature()) {
+					if (!server.addFreshEntity(body))
+						return false;
+				} else {
+					shatterGrowingBody(server, body);
+				}
+			} finally {
+				resolvingBody = false;
+			}
+		}
+		inventory.resetPreview();
 		feed.reset();
 		pulse.reset();
-		notifyUpdate();
+		return true;
+	}
+
+	private void shatterGrowingBody(ServerLevel server, LivingEntity body) {
+		float progress = growth(0);
+		float motion = growthMotionTime(0);
+		// A pipe can deliver the first fluid before the first visible growth pulse.
+		if (progress <= 0)
+			progress = (float) feed.consumed() / feed.required();
+		GreenprintModelSize size = GreenprintModelSize.read(specimen);
+		if (size == null)
+			return;
+		Direction facing = getBlockState().getValue(LargeCultureChamberBlock.FACING);
+		boolean alongZ = facing.getAxis() == Direction.Axis.Z;
+		double width = Math.min(size.width() * progress, 2 * ChamberSpace.wall(dimensions.width(), 0));
+		double depth = Math.min(size.depth() * progress, 2 * ChamberSpace.wall(dimensions.depth(), 0));
+		double height = Math.min(size.height() * progress, ChamberSpace.maxHeight(dimensions));
+		AABB fallback = AABB.ofSize(body.position().add(0, height / 2, 0),
+			alongZ ? width : depth, height, alongZ ? depth : width);
+		// A demolished chamber must never claim fragments, even if another is rebuilt at the same anchor.
+		if (!isRemoved() && !ruptured && server.getBlockEntity(worldPosition) == this
+			&& !ChamberSlimeOutlet.find(server, this).isEmpty())
+			slimeBatch = new ChamberSlimeBatch(worldPosition);
+		SlimeMimicDeathHandler.chamberDeath(server, body, worldPosition, fallback, progress, motion, slimeBatch);
 	}
 
 	float animationTime(float partialTick) {
@@ -371,7 +498,7 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	}
 
 	float growth(float partialTick) {
-		return releasing() ? 1 : pulse.growth(feed.required(), partialTick);
+		return releasing() && slimeBatch == null ? 1 : pulse.growth(feed.required(), partialTick);
 	}
 
 	float releaseTime(float partialTick) {
@@ -384,13 +511,8 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	}
 
 	void itemsChanged() {
-		if (itemCore != null) {
-			DataComponentMap.Builder builder = DataComponentMap.builder().addAll(itemCore.components());
-			ItemContainerContents contents = inventory.coreContents();
-			builder.set(DataComponents.CONTAINER, contents.equals(ItemContainerContents.EMPTY) ? null : contents);
-			itemCore.setComponents(builder.build());
-			itemCore.setChanged();
-		}
+		if (itemCore != null)
+			ChamberInventory.store(itemCore, inventory.coreContents());
 		notifyUpdate();
 	}
 
@@ -407,14 +529,27 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 
 	void attachCore(ServerLevel server, LargeCultureChamberBlockEntity front) {
 		itemCore = front;
-		ItemContainerContents contents = front.components().getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY);
-		greenprint = inventory.restoreContents(contents);
-		if (!hasPackage())
+		front.controllerPos = worldPosition;
+		readCore(server, front);
+		syncGreenprint = true;
+		notifyUpdate();
+	}
+
+	private void readCore(ServerLevel server, LargeCultureChamberBlockEntity front) {
+		greenprint = inventory.restoreContents(ChamberInventory.contents(front));
+		if (!hasPackage() && slimeBatch == null)
 			releaseTicks = 0;
 		specimen = greenprint.isEmpty() ? null : GreenprintData.readForChamber(greenprint);
 		feed.bind(server, GreenprintModelSize.read(specimen));
-		syncGreenprint = true;
-		notifyUpdate();
+	}
+
+	// A funnel can probe every tick. Follow the live attachment without walking the floor or loading chunks.
+	@Nullable
+	LargeCultureChamberBlockEntity attachedController() {
+		if (controllerPos == null || level == null || !level.isLoaded(controllerPos))
+			return null;
+		return level.getBlockEntity(controllerPos) instanceof LargeCultureChamberBlockEntity controller
+			&& controller.itemCore == this ? controller : null;
 	}
 
 	@Override
@@ -436,6 +571,7 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		greenprint = inventory.restoreContents(ItemContainerContents.EMPTY);
 		specimen = null;
 		feed.load(tag);
+		slimeBatch = ChamberSlimeBatch.read(worldPosition, tag);
 		pulse.read(tag, feed.consumed(), false);
 		ruptured = tag.getBoolean("Ruptured");
 		releaseTicks = Mth.clamp(tag.getInt("ReleaseTicks"), 0, RELEASE_TICKS);
@@ -446,6 +582,8 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 	private void writeGrowth(CompoundTag tag) {
 		feed.save(tag);
 		pulse.write(tag);
+		if (slimeBatch != null)
+			slimeBatch.write(tag);
 		tag.putBoolean("Ruptured", ruptured);
 		tag.putInt("ReleaseTicks", releaseTicks);
 	}
@@ -492,6 +630,7 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 			specimen = tag.contains("Specimen") ? tag.getCompound("Specimen") : null;
 		}
 		feed.readClient(tag);
+		slimeBatch = ChamberSlimeBatch.read(worldPosition, tag);
 		boolean wasRuptured = ruptured;
 		ruptured = tag.getBoolean("Ruptured");
 		pulse.read(tag, feed.consumed(), !tag.contains("Greenprint") && wasRuptured == ruptured);
@@ -507,7 +646,9 @@ public final class LargeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		String key = "create_biotech.large_culture_chamber.goggles.";
 		tooltip.add(getBlockState().getBlock().getName().withStyle(ChatFormatting.GRAY));
 		tooltip.add(Component.translatable(key + "boxes", clientBoxes).withStyle(ChatFormatting.GOLD));
-		if (clientPackage) {
+		if (slimeBatch != null) {
+			tooltip.add(Component.translatable(key + "slimes", slimeBatch.count()).withStyle(ChatFormatting.GREEN));
+		} else if (clientPackage) {
 			tooltip.add(Component.translatable(key + (releasing() ? "packing" : "packed")).withStyle(ChatFormatting.GREEN));
 		} else if (ruptured) {
 			tooltip.add(Component.translatable(key + (feed.consumed() > 0 ? "emerging" : "repair")).withStyle(ChatFormatting.RED));

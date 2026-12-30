@@ -4,9 +4,11 @@ import java.util.List;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.content.largeculturechamber.LargeCultureChamberBlockEntity;
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -63,6 +65,9 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 	private float initialDepth = 0.5f;
 	private double volume;
 	private int slimeSize;
+	@Nullable private BlockPos chamberAnchor;
+	// Held off-world until the entire batch is ready. Size, heading and ownership are saved on this fragment.
+	@Nullable private Slime finishedSlime;
 	private int morphTicks = -1;
 	private int fallTicks;
 	// Only death fragments have spin. Surgical drops and older saves keep their direct fall.
@@ -132,8 +137,11 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		// Rotation can stand a long part on end. A 30% squash expands its footprint by 20%.
 		if (spinSpeed > 0) {
 			double reach = radius * 1.2;
-			return new AABB(getX() - reach, getY(), getZ() - reach,
+			AABB bounds = new AABB(getX() - reach, getY(), getZ() - reach,
 				getX() + reach, getY() + radius * 2.4 + 0.05, getZ() + reach);
+			if (chamberAnchor != null && fullyMorphed())
+				return bounds.minmax(new AABB(chamberAnchor).expandTowards(0, 2, 0));
+			return bounds;
 		}
 		double initialCenterY = getY() + initialHeight * 0.5d;
 		return new AABB(getX() - radius, Math.min(getY(), initialCenterY - radius), getZ() - radius,
@@ -235,31 +243,66 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		return Math.max(0, fallTicks + Math.max(0, morphTicks) - 1 + partialTick);
 	}
 
+	public void setChamberAnchor(BlockPos anchor) {
+		chamberAnchor = anchor.immutable();
+	}
+
+	@Nullable
+	public BlockPos chamberAnchor() {
+		return chamberAnchor;
+	}
+
+	public boolean fullyMorphed() {
+		return morphTicks >= MORPH_TICKS;
+	}
+
 	private void finishMorph() {
 		if (slimeSize > 0) {
-			Slime slime = EntityType.SLIME.create(level());
+			Slime slime = finishedSlime();
+			// Keep this exact, fully transformed slime at its landing spot until the batch is ready.
+			// Losing the chamber or its outlets returns it to normal in-place spawning.
+			if (slime != null && chamberAnchor != null && level().isLoaded(chamberAnchor)
+				&& level().getBlockEntity(chamberAnchor) instanceof LargeCultureChamberBlockEntity chamber
+				&& chamber.holdsSlime(getUUID())) {
+				morphTicks = MORPH_TICKS;
+				return;
+			}
 			if (slime != null) {
-				slime.setSize(slimeSize, true);
-				com.nobodiiiii.createbiotech.content.slimemimic.SlimeCompanionHandler.tame(slime, slimeOwner, slimeLivestock);
-				float yaw = getYRot();
-				slime.moveTo(getX(), getY(), getZ(), yaw, 0.0f);
-				slime.setYHeadRot(yaw);
-				slime.setYBodyRot(yaw);
-				slime.yHeadRotO = slime.yBodyRotO = yaw;
-				if (slime.getMoveControl() instanceof Slime.SlimeMoveControl control)
-					control.setDirection(yaw, false);
-				// Vanilla decrements before checking for zero. Keep the first idle jump's
-				// heading, then let the next direction choice and all attack goals run normally.
-				for (var wrapped : slime.goalSelector.getAvailableGoals())
-					if (wrapped.getGoal() instanceof Slime.SlimeRandomDirectionGoal idle) {
-						idle.chosenDegrees = yaw;
-						idle.nextRandomizeTime = 2;
-					}
-				slime.setDeltaMovement(Vec3.ZERO);
+				slime.moveTo(getX(), getY(), getZ(), getYRot(), 0);
 				level().addFreshEntity(slime);
 			}
 		}
 		discard();
+	}
+
+	@Nullable
+	public Slime finishedSlime() {
+		if (slimeSize <= 0 || !fullyMorphed() || level().isClientSide)
+			return null;
+		if (finishedSlime != null)
+			return finishedSlime;
+		Slime slime = EntityType.SLIME.create(level());
+		if (slime == null)
+			return null;
+		slime.setSize(slimeSize, true);
+		com.nobodiiiii.createbiotech.content.slimemimic.SlimeCompanionHandler.tame(slime, slimeOwner, slimeLivestock);
+		float yaw = getYRot();
+		slime.setYRot(yaw);
+		slime.setYHeadRot(yaw);
+		slime.setYBodyRot(yaw);
+		slime.yHeadRotO = slime.yBodyRotO = yaw;
+		if (slime.getMoveControl() instanceof Slime.SlimeMoveControl control)
+			control.setDirection(yaw, false);
+		// Vanilla decrements before checking for zero. Keep the first idle jump's
+		// heading, then let the next direction choice and all attack goals run normally.
+		for (var wrapped : slime.goalSelector.getAvailableGoals())
+			if (wrapped.getGoal() instanceof Slime.SlimeRandomDirectionGoal idle) {
+				idle.chosenDegrees = yaw;
+				idle.nextRandomizeTime = 2;
+			}
+		slime.setDeltaMovement(Vec3.ZERO);
+		finishedSlime = slime;
+		return slime;
 	}
 
 	public float morphProgress(float partialTick) {
@@ -350,6 +393,8 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		tag.putFloat(DEPTH_TAG, initialDepth);
 		tag.putDouble(VOLUME_TAG, volume);
 		tag.putInt(SLIME_SIZE_TAG, slimeSize);
+		if (chamberAnchor != null)
+			tag.putLong("ChamberAnchor", chamberAnchor.asLong());
 		tag.putInt(MORPH_TAG, morphTicks);
 		tag.putInt(FALL_TAG, fallTicks);
 		if (spinSpeed > 0) {
@@ -361,6 +406,7 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 	}
 
 	private void loadFragmentData(CompoundTag tag) {
+		finishedSlime = null;
 		profile = tag.contains(PROFILE_TAG, Tag.TAG_COMPOUND)
 			? MimicProfile.load(tag.getCompound(PROFILE_TAG)) : null;
 		slimeOwner = tag.hasUUID("SlimeOwner") ? tag.getUUID("SlimeOwner") : null;
@@ -371,6 +417,7 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		initialDepth = sanitizeDimension(tag.getFloat(DEPTH_TAG));
 		volume = Math.max(0.0d, tag.getDouble(VOLUME_TAG));
 		slimeSize = Mth.clamp(tag.getInt(SLIME_SIZE_TAG), 0, 127);
+		chamberAnchor = tag.contains("ChamberAnchor", Tag.TAG_LONG) ? BlockPos.of(tag.getLong("ChamberAnchor")) : null;
 		morphTicks = Math.max(-1, tag.getInt(MORPH_TAG));
 		if (morphTicks >= 0)
 			entityData.set(MORPHING, true);

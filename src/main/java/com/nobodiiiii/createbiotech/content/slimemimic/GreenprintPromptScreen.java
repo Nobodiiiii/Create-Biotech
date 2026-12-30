@@ -111,7 +111,8 @@ public final class GreenprintPromptScreen extends AbstractSimiScreen {
 		Component heading = waitTicks > 0 ? Component.translatable(UI + "measuring") : title;
 		graphics.drawString(font, heading, guiLeft + (windowWidth - 8 - font.width(heading)) / 2,
 			guiTop + 4, 0x505050, false);
-		GuiGameElement.of(paper).at(guiLeft + 22, guiTop + 24, 0).render(graphics);
+		// The blank greenprint's paper sits one pixel higher in its sprite than Create's schematic.
+		GuiGameElement.of(paper).at(guiLeft + 22, guiTop + 25, 0).render(graphics);
 		GuiGameElement.of(quill).<GuiGameElement.GuiRenderBuilder>at(guiLeft + windowWidth + 6,
 			guiTop + windowHeight - 38, -200).scale(3).render(graphics);
 	}

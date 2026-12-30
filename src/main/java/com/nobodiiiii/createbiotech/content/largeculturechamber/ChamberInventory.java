@@ -7,8 +7,11 @@ import com.nobodiiiii.createbiotech.foundation.item.DeferredExtractionPreviewPro
 import com.nobodiiiii.createbiotech.registry.CBItems;
 
 import net.minecraft.core.NonNullList;
+import net.minecraft.core.component.DataComponentMap;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.ItemStackHandler;
 
@@ -126,9 +129,25 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 		return ItemContainerContents.fromItems(List.of(owner.greenprint(), boxes.getStackInSlot(INPUT), output));
 	}
 
-	ItemStack restoreContents(ItemContainerContents contents) {
+	static ItemContainerContents contents(BlockEntity core) {
+		return core.components().getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY);
+	}
+
+	static void store(BlockEntity core, ItemContainerContents contents) {
+		DataComponentMap.Builder builder = DataComponentMap.builder().addAll(core.components());
+		builder.set(DataComponents.CONTAINER, contents.equals(ItemContainerContents.EMPTY) ? null : contents);
+		core.setComponents(builder.build());
+		core.setChanged();
+	}
+
+	static NonNullList<ItemStack> unpack(ItemContainerContents contents) {
 		NonNullList<ItemStack> slots = NonNullList.withSize(3, ItemStack.EMPTY);
 		contents.copyInto(slots);
+		return slots;
+	}
+
+	ItemStack restoreContents(ItemContainerContents contents) {
+		NonNullList<ItemStack> slots = unpack(contents);
 		resetPreview();
 		boxes.setStackInSlot(INPUT, slots.get(1));
 		output = slots.get(2);

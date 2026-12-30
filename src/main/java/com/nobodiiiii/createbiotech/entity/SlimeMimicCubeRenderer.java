@@ -9,13 +9,19 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.ChamberSlimeRenderer;
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalCapturedRenderPlan;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalSourceModelRenderer;
 
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -26,9 +32,12 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 	private static final ResourceLocation SLIME_TEXTURE =
 		ResourceLocation.withDefaultNamespace("textures/entity/slime/slime.png");
 	private static final Map<SlimeMimicCubeEntity, CachedCube> CUBES = new WeakHashMap<>();
+	private static final float FACE_START = SlimeMimicCubeEntity.MORPH_TICKS - 10;
+	private final SlimeFace face;
 
 	public SlimeMimicCubeRenderer(EntityRendererProvider.Context context) {
 		super(context);
+		face = new SlimeFace(context.bakeLayer(ModelLayers.SLIME));
 		shadowRadius = 0.25f;
 	}
 
@@ -38,6 +47,9 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 		MimicProfile profile = entity.profile();
 		float morph = entity.morphProgress(partialTick);
 		if (profile == null || entity.slimeSize() == 0 && morph >= 1.0f)
+			return;
+		if (morph >= 1 && entity.chamberAnchor() != null
+			&& ChamberSlimeRenderer.render(entity, partialTick, poseStack, buffer, packedLight))
 			return;
 		CachedCube cached = CUBES.get(entity);
 		SlimeMimicCubeEntity.CubeFrame initialFrame = entity.initialFrame();
@@ -53,12 +65,46 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 			CUBES.put(entity, cached);
 		}
 
+		Matrix4f transform = cached.pose.transform(entity.animationTime(partialTick), entity.bounceTick(),
+			entity.landingTick(), morph, entity.slimeSize() * 0.5f, entity.getYRot());
+		// Submit the opaque features with the core, before the translucent gel shell.
+		if (cached.pose.faceTime > 0 && cached.pose.facePose != null) {
+			poseStack.pushPose();
+			poseStack.mulPose(cached.pose.facePose);
+			face.render(poseStack, buffer.getBuffer(RenderType.entityCutoutNoCull(SLIME_TEXTURE)),
+				packedLight, cached.pose.faceTime, cached.pose.leftFirst);
+			poseStack.popPose();
+		}
 		poseStack.pushPose();
-		poseStack.mulPose(cached.pose.transform(entity.animationTime(partialTick), entity.bounceTick(),
-			entity.landingTick(), morph, entity.slimeSize() * 0.5f, entity.getYRot()));
+		poseStack.mulPose(transform);
 		cached.fragment.render(poseStack, buffer, packedLight);
 		poseStack.popPose();
 		super.render(entity, yaw, partialTick, poseStack, buffer, packedLight);
+	}
+
+	private record SlimeFace(ModelPart root) {
+		private void render(PoseStack stack, VertexConsumer vertices, int light, float time, boolean leftFirst) {
+			reveal(stack, vertices, light, "left_eye", 2.25f, 19, time - (leftFirst ? 0 : 1.25f));
+			reveal(stack, vertices, light, "right_eye", -2.25f, 19, time - (leftFirst ? 1.25f : 0));
+			reveal(stack, vertices, light, "mouth", 0.5f, 21.5f, time - 2.5f);
+		}
+
+		private void reveal(PoseStack stack, VertexConsumer vertices, int light, String name,
+			float x, float y, float time) {
+			if (time <= 0 || !root.hasChild(name)) return;
+			float amount = FragmentPose.ease(time / 6);
+			if (amount < 0.001f) return;
+			// Grow from the inner cube's front surface in SlimeModel pixels. A small depth
+			// offset keeps the first visible pixels clear of the core without alpha sorting.
+			if (amount < 1) {
+				stack.pushPose();
+				stack.translate(x / 16, y / 16, -3f / 16);
+				stack.scale(amount, amount, Math.max(0.06f, amount));
+				stack.translate(-x / 16, -y / 16, 3f / 16);
+			}
+			root.getChild(name).render(stack, vertices, light, OverlayTexture.NO_OVERLAY);
+			if (amount < 1) stack.popPose();
+		}
 	}
 
 	private static Matrix4f sourceFrame(List<Vec3> corners) {
@@ -111,6 +157,8 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 
 	@Override
 	protected float getShadowRadius(SlimeMimicCubeEntity entity) {
+		if (entity.chamberAnchor() != null && entity.fullyMorphed())
+			return 0;
 		// The dispatcher draws this ground decal after the model. Follow the same squeeze
 		// and recovery instead of retaining the original limb's footprint until it stops.
 		if (entity.bounceTick() >= 0) {
@@ -140,6 +188,10 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 		private final float spin, lengthA, lengthB, lengthC, equalSide;
 		private Quaternionf resting;
 		private float restingYaw;
+		private Matrix4f faceLocal, facePose;
+		private final boolean leftFirst;
+		private final float faceStart;
+		private float faceYaw, faceTime;
 		private float footprintRadius;
 
 		private FragmentPose(SlimeMimicCubeEntity.CubeFrame frame, Matrix4f inverseSource, int seed, float spin) {
@@ -147,6 +199,9 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 			initial = frame(frame.origin(), frame.a(), frame.b(), frame.c()).mul(inverseSource);
 			center = frame.origin().add(frame.a().add(frame.b()).add(frame.c()).scale(0.5)).toVector3f();
 			this.spin = spin;
+			// Stagger nearby faces deterministically across frames and shadow passes.
+			leftFirst = (seed & 1) == 0;
+			faceStart = FACE_START + ((seed >>> 1) & 3) * 0.25f;
 			rotation = new SlimeMimicCubeRotation(frame, seed, spin);
 			lengthA = (float) frame.a().length();
 			lengthB = (float) frame.b().length();
@@ -155,6 +210,7 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 		}
 
 		private Matrix4f transform(float time, int bounce, int landing, float morph, float side, float spawnYaw) {
+			faceTime = side > 0 ? morph * SlimeMimicCubeEntity.MORPH_TICKS - faceStart : 0;
 			if (morph == 0 && (spin == 0 || time == 0))
 				return initial;
 			float flight = landing < 0 ? time : Math.min(time, landing);
@@ -210,6 +266,8 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 					float correction = restingYaw - spawnYaw;
 					correction -= 90 * Math.round(correction / 90);
 					current.rotateLocalY(correction * Mth.DEG_TO_RAD * ease(morph * 2));
+					if (faceTime > 0 && (faceLocal == null || faceYaw != spawnYaw))
+						prepareFace(spawnYaw, correction, side);
 				}
 			}
 			a = Mth.lerp(progress, a, side);
@@ -228,8 +286,20 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 			float support = 0.5f * (Math.abs(result.m01()) + Math.abs(result.m11()) + Math.abs(result.m21()));
 			if (spin == 0 && side > 0)
 				support = Math.max(support, Mth.lerp(progress, center.y, side * 0.5f));
-			return result.setTranslation(center.x * (1 - progress), support + hop, center.z * (1 - progress))
-				.translate(-0.5f, -0.5f, -0.5f).mul(inverseSource);
+			result.setTranslation(center.x * (1 - progress), support + hop, center.z * (1 - progress));
+			if (faceTime > 0 && facePose != null)
+				facePose.set(result).mul(faceLocal);
+			return result.translate(-0.5f, -0.5f, -0.5f).mul(inverseSource);
+		}
+
+		private void prepareFace(float spawnYaw, float correction, float side) {
+			// Any of six faces may be down. Undo the final cube orientation once, then
+			// apply SlimeRenderer's yaw, scale and vertical offset in the unit cube.
+			faceYaw = spawnYaw;
+			faceLocal = new Matrix4f().rotation(resting).rotateLocalY(correction * Mth.DEG_TO_RAD)
+				.invert().rotateY((180 - spawnYaw) * Mth.DEG_TO_RAD).translate(0, -0.5f, 0)
+				.scale(-2, -2, 2).scale(0.999f).translate(0, 0.001f / (2 * side) - 1.501f, 0);
+			facePose = new Matrix4f();
 		}
 
 		private static float ease(float time) {

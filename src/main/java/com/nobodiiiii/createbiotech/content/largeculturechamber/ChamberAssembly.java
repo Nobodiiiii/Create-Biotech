@@ -326,9 +326,40 @@ final class ChamberAssembly {
 		level.setBlock(pos, material, Block.UPDATE_ALL);
 	}
 
-	static void restoreShell(Level level, BlockPos anchor, BlockState reference, @Nullable LargeCultureChamberBlockEntity controller) {
+	// Check the entire floor before replacing the anchor. Its onRemove hands intact tiles
+	// directly to the core, even when the remaining walls and roof still need restoring.
+	static void dismantle(Level level, LargeCultureChamberBlockEntity controller) {
+		BlockPos anchor = controller.getBlockPos();
+		BlockState base = controller.getBlockState();
+		if (level.getBlockState(anchor) != base)
+			return;
+		ChamberDimensions size = controller.dimensions();
+		Direction facing = base.getValue(FACING);
+		for (int i = 0; i < size.layer(); i++) {
+			BlockPos pos = size.position(anchor, facing, i);
+			int part = size.part(i);
+			if (!belongs(level.getBlockState(pos), base, part)
+				|| part == FRONT && !(level.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity)) {
+				restore(level, anchor, base);
+				return;
+			}
+		}
+		level.setBlock(anchor, closedFloorPart(base), Block.UPDATE_ALL);
+	}
+
+	static BlockState closedFloorPart(BlockState state) {
+		int part = state.getValue(PART);
+		if (part == FRONT)
+			return original(state).setValue(CultureChamberCoreBlock.JOINED, true);
+		int tile = part >= ChamberDimensions.FLOOR_FILL ? part - ChamberDimensions.FLOOR_FILL : part;
+		return original(state).setValue(FACING, state.getValue(FACING)).setValue(BiotechCasingBlock.BASE, tile);
+	}
+
+	static void restoreShell(Level level, BlockPos anchor, BlockState reference, BlockState replacement,
+		@Nullable LargeCultureChamberBlockEntity controller) {
 		ChamberDimensions size = controller == null ? ChamberDimensions.STANDARD : controller.dimensions();
 		List<BlockPos> changed = new ArrayList<>();
+		boolean keepFloor = controller != null && replacement == closedFloorPart(reference);
 		int count = controller != null && controller.ruptured() ? size.layer() : size.volume();
 		for (int i = 0; i < count; i++) {
 			int part = size.part(i);
@@ -341,10 +372,13 @@ final class ChamberAssembly {
 			DataComponentMap contents = DataComponentMap.EMPTY;
 			if (part == FRONT && level.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity front)
 				contents = front.components();
-			if (!level.setBlock(pos, original(state), SWAP_FLAGS))
+			BlockState restored = keepFloor && ChamberDimensions.floor(part) ? closedFloorPart(state) : original(state);
+			if (!level.setBlock(pos, restored, SWAP_FLAGS))
 				continue;
 			if (part == FRONT && level.getBlockEntity(pos) instanceof CultureChamberCoreBlockEntity core) {
 				core.setComponents(contents);
+				if (keepFloor)
+					core.adoptFloor(size);
 				core.setChanged();
 			}
 			if (!ChamberDimensions.hollow(part))

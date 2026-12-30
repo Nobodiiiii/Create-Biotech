@@ -1,20 +1,18 @@
 package com.nobodiiiii.createbiotech.foundation.item;
 
-import java.util.Objects;
 import java.util.function.Consumer;
 
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.server.level.ServerLevel;
+import org.jetbrains.annotations.Nullable;
+
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.gameevent.GameEvent;
 
 /**
  * An entity-rendered item that can place its represented mob like a spawn egg.
@@ -37,29 +35,23 @@ public class SpawnableRenderedLivingEntityItem<T extends Mob> extends RenderedLi
 
 	@Override
 	public InteractionResult useOn(UseOnContext context) {
-		Level level = context.getLevel();
-		if (!(level instanceof ServerLevel serverLevel))
-			return InteractionResult.SUCCESS;
+		return SpawnEggPlacement.onBlock(context, this::spawn);
+	}
 
+	@Override
+	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+		return SpawnEggPlacement.inFluid(player, hand, this::spawn);
+	}
+
+	@Nullable
+	private T spawn(SpawnEggPlacement placement) {
+		UseOnContext context = placement.context();
 		ItemStack stack = context.getItemInHand();
-		BlockPos clickedPos = context.getClickedPos();
-		Direction clickedFace = context.getClickedFace();
-		BlockState clickedState = level.getBlockState(clickedPos);
-		BlockPos spawnPos = clickedState.getCollisionShape(level, clickedPos).isEmpty()
-			? clickedPos
-			: clickedPos.relative(clickedFace);
-
-		Consumer<T> stackConfigurer = EntityType.appendDefaultStackConfig(entity -> {
-		}, serverLevel, stack, context.getPlayer());
-		T spawned = getRenderedEntityType().spawn(serverLevel, stackConfigurer.andThen(this::configureSpawnedEntity),
-			spawnPos, MobSpawnType.SPAWN_EGG, true,
-			!Objects.equals(clickedPos, spawnPos) && clickedFace == Direction.UP);
-		if (spawned != null) {
-			stack.shrink(1);
-			level.gameEvent(context.getPlayer(), GameEvent.ENTITY_PLACE, clickedPos);
-		}
-
-		return InteractionResult.CONSUME;
+		Consumer<T> config = EntityType.createDefaultStackConfig(placement.level(), stack, context.getPlayer());
+		T spawned = placement.spawn(getRenderedEntityType(), config.andThen(this::configureSpawnedEntity));
+		if (spawned != null)
+			stack.consume(1, context.getPlayer());
+		return spawned;
 	}
 
 	protected void configureSpawnedEntity(T entity) {

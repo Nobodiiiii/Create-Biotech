@@ -18,14 +18,20 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.neoforged.neoforge.items.IItemHandler;
 
 /** Watches the surrounding blocks until the core can form a large culture chamber. */
 public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity {
+	private final GreenprintInventory greenprints = new GreenprintInventory(this);
 	@Nullable
 	private ChamberFloor floor;
 
 	public CultureChamberCoreBlockEntity(BlockPos pos, BlockState state) {
 		super(CBBlockEntityTypes.CULTURE_CHAMBER_CORE.get(), pos, state);
+	}
+
+	public IItemHandler greenprints() {
+		return greenprints;
 	}
 
 	@Override
@@ -62,6 +68,11 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		if (state.getValue(JOINED) != joined)
 			level.setBlock(worldPosition, state.setValue(JOINED, joined), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
 		return false;
+	}
+
+	void adoptFloor(ChamberDimensions size) {
+		// The next structure check must recognize these shaped casings as this core's own tiles.
+		floor = new ChamberFloor(worldPosition, getBlockState().getValue(FACING), size);
 	}
 
 	void releaseFloor(ServerLevel level) {

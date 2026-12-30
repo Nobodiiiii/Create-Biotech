@@ -107,8 +107,7 @@ public class CapturedSmallSlimeItem extends BlockCenteredSpawnableRenderedLiving
 		BlockPos sourcePos = BlockPos.containing(position);
 		List<Slime> slimes = new ArrayList<>(stack.getCount());
 		for (int i = 0; i < stack.getCount(); i++) {
-			Slime slime = BasinEntityProcessing.createSmallSlime(level,
-				position.add(getDropSpread(i, stack.getCount())), motion);
+			Slime slime = BasinEntityProcessing.createSmallSlime(level, position, motion);
 			if (slime == null)
 				return false;
 			slimes.add(slime);
@@ -117,14 +116,10 @@ public class CapturedSmallSlimeItem extends BlockCenteredSpawnableRenderedLiving
 		List<Slime> added = new ArrayList<>(slimes.size());
 		for (int i = 0; i < slimes.size(); i++) {
 			Slime slime = slimes.get(i);
-			ContainedEntityHandoffPacket.announce(serverLevel, slime, sourcePos, sourcePos,
-				sourcePos.asLong() * 31L + i,
-				BasinEntityProcessing.getContainedSlimeAnimationPhase(level, sourcePos, i, 0));
-			if (level.addFreshEntity(slime)) {
+			if (materializeSlime(serverLevel, position, slime, i, slimes.size())) {
 				added.add(slime);
 				continue;
 			}
-			ContainedEntityHandoffPacket.cancel(serverLevel, slime, sourcePos);
 			for (Slime rollback : added) {
 				ContainedEntityHandoffPacket.cancel(serverLevel, rollback, sourcePos);
 				rollback.discard();
@@ -132,6 +127,20 @@ public class CapturedSmallSlimeItem extends BlockCenteredSpawnableRenderedLiving
 			return false;
 		}
 		return true;
+	}
+
+	/** Shared by transported basin stacks and the chamber's already sized, possibly tamed slimes. */
+	public static boolean materializeSlime(ServerLevel level, Vec3 position, Slime slime, int index, int count) {
+		BlockPos source = BlockPos.containing(position);
+		Vec3 target = position.add(getDropSpread(index, count));
+		slime.moveTo(target.x, target.y, target.z, slime.getYRot(), 0);
+		slime.setPersistenceRequired();
+		ContainedEntityHandoffPacket.announce(level, slime, source, source, source.asLong() * 31L + index,
+			BasinEntityProcessing.getContainedSlimeAnimationPhase(level, source, index, 0));
+		if (level.addFreshEntity(slime))
+			return true;
+		ContainedEntityHandoffPacket.cancel(level, slime, source);
+		return false;
 	}
 
 	@Override

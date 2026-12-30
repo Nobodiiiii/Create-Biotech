@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.function.Supplier;
 
 import com.nobodiiiii.createbiotech.content.universaljoint.UniversalJointRepair;
+import com.nobodiiiii.createbiotech.foundation.item.SpawnEggPlacement;
 import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.box.PackageStyles;
 import com.simibubi.create.content.logistics.box.PackageStyles.PackageStyle;
@@ -74,14 +75,15 @@ public abstract class CapturedEntityBoxItem extends PackageItem {
 		if (!hasCapturedEntity(stack))
 			return InteractionResult.PASS;
 
-		if (!level.isClientSide())
-			CapturedEntityBoxHelper.releaseCapturedEntity(context);
-		return InteractionResult.sidedSuccess(level.isClientSide());
+		return SpawnEggPlacement.onBlock(context, CapturedEntityBoxHelper::releaseCapturedEntity);
 	}
 
 	@Override
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
-		return InteractionResultHolder.pass(player.getItemInHand(hand));
+		ItemStack stack = player.getItemInHand(hand);
+		if (!player.isShiftKeyDown() || !hasCapturedEntity(stack))
+			return InteractionResultHolder.pass(stack);
+		return SpawnEggPlacement.inFluid(player, hand, CapturedEntityBoxHelper::releaseCapturedEntity);
 	}
 
 	@Override

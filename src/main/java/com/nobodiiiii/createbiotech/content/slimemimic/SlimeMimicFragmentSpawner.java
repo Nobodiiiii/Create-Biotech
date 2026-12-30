@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.content.largeculturechamber.ChamberSlimeBatch;
 import com.nobodiiiii.createbiotech.entity.SlimeMimicCubeEntity;
 
 import net.minecraft.server.level.ServerLevel;
@@ -29,11 +30,12 @@ public final class SlimeMimicFragmentSpawner {
 
 	public static boolean spawn(ServerLevel level, MimicProfile profile, int cube, List<Vec3> corners,
 		@Nullable java.util.UUID owner, boolean livestock) {
-		return spawn(level, profile, cube, corners, owner, livestock, null);
+		return spawn(level, profile, cube, corners, owner, livestock, null, null);
 	}
 
 	static boolean spawn(ServerLevel level, MimicProfile profile, int cube, List<Vec3> corners,
-		@Nullable java.util.UUID owner, boolean livestock, @Nullable SlimeMimicDeathImpulse impulse) {
+		@Nullable java.util.UUID owner, boolean livestock, @Nullable SlimeMimicDeathImpulse impulse,
+		@Nullable ChamberSlimeBatch batch) {
 		if (level == null || profile == null || profile.isProsthetic() || cube < 0)
 			return false;
 		Measure measure = measure(corners);
@@ -47,7 +49,13 @@ public final class SlimeMimicFragmentSpawner {
 		fragment.setSlimeOwner(owner, livestock);
 		if (impulse != null)
 			impulse.launch(fragment, measure.center);
-		return level.addFreshEntity(fragment);
+		if (batch != null && fragment.slimeSize() > 0)
+			fragment.setChamberAnchor(batch.anchor());
+		if (!level.addFreshEntity(fragment))
+			return false;
+		if (batch != null && fragment.chamberAnchor() != null)
+			batch.track(fragment.getUUID());
+		return true;
 	}
 
 	public static int slimeSize(double volume) {

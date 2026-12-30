@@ -28,6 +28,7 @@ import com.simibubi.create.foundation.gui.widget.SelectionScrollInput;
 import net.createmod.catnip.gui.element.GuiGameElement;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -41,6 +42,7 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 	private static final int TABLE_HEIGHT = SCHEMATIC_TABLE.getHeight();
 	// The rightmost eight pixels belong to the output arrow, outside the rectangular panel.
 	private static final int TABLE_WIDTH = SCHEMATIC_TABLE.getWidth() - 8;
+	private static final int ICON_SCALE = 3;
 	private static final int BUTTON_SIZE = 18;
 	private static final int BUTTON_GAP = 7;
 	private static final int FOLDER_X = 20;
@@ -56,7 +58,7 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 	private List<Rect2i> extraAreas = List.of();
 	private Rect2i fileArea;
 	private Rect2i slotArea;
-	private Rect2i tableArea;
+	@Nullable private Rect2i tableArea;
 	private GreenprintButton folder;
 	private GreenprintButton confirm;
 	private GreenprintButton refresh;
@@ -208,15 +210,13 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 
 	private void updateExtraAreas() {
 		var areas = new ArrayList<Rect2i>(4);
-		if (donors.visible) {
+		if (donors.visible)
 			areas.add(new Rect2i(donors.getX(), donors.getY(), donors.getWidth(), donors.getHeight()));
-			int y = Math.max(topPos + TABLE_HEIGHT - 40, donors.getBottom() + GAP);
-			int size = Math.clamp(topPos + imageHeight - y, 0, Math.min(48, donors.getWidth()));
-			tableArea = new Rect2i(donors.getX() + (donors.getWidth() - size) / 2, y, size, size);
-		} else {
-			tableArea = new Rect2i(leftPos + imageWidth, topPos + TABLE_HEIGHT - 40, 48, 48);
-		}
-		if (tableArea.getWidth() > 0)
+		int x = leftPos + imageWidth, y = topPos + TABLE_HEIGHT - 40;
+		int size = 16 * ICON_SCALE;
+		tableArea = donors.visible && donors.getRectangle().overlaps(new ScreenRectangle(x, y, size, size))
+			? null : new Rect2i(x, y, size, size);
+		if (tableArea != null)
 			areas.add(tableArea);
 		if (filePreview != null)
 			areas.add(fileArea);
@@ -292,9 +292,9 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 			graphics.blitSprite(SHEET, 256, 256, SCHEMATIC_TABLE_PROGRESS.getStartX(),
 				SCHEMATIC_TABLE_PROGRESS.getStartY(), leftPos + 70, topPos + 59, width, SCHEMATIC_TABLE_PROGRESS.getHeight());
 		}
-		if (tableArea.getWidth() > 0)
+		if (tableArea != null)
 			GuiGameElement.of(table).<GuiGameElement.GuiRenderBuilder>at(tableArea.getX(), tableArea.getY(), -200)
-				.scale(tableArea.getWidth() / 16f).render(graphics);
+				.scale(ICON_SCALE).render(graphics);
 		drawPreview(graphics, filePreview, fileArea, "file_preview");
 		drawPreview(graphics, slotPreview, slotArea, "item_preview");
 	}

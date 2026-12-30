@@ -18,6 +18,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.logging.LogUtils;
 import com.nobodiiiii.createbiotech.compat.iris.IrisRenderGroups;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintModelSize;
+import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicCubeGeometry;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalBodyBounds;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalSourceModelRenderer;
 import com.nobodiiiii.createbiotech.entity.DevourerEntity;
@@ -29,13 +30,12 @@ import com.nobodiiiii.createbiotech.foundation.render.EntityRenderHelper;
 import com.nobodiiiii.createbiotech.foundation.render.SlimeShellRenderType;
 
 import dev.engine_room.flywheel.lib.util.ShadersModHelper;
-import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
-import it.unimi.dsi.fastutil.doubles.DoubleList;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Baked captured entity geometry, either clipped to a box face or in full 3D.
@@ -78,14 +78,14 @@ public final class BakedCapturedEntityIcon {
 	private final List<BodyPart> parts;
 
 	private BakedCapturedEntityIcon(RenderType[] renderTypes, int[] groupVertexEnds, float[] geometry,
-		int[] attributes, int[] quadParts, DoubleList growthVolumes, BitSet accessories) {
+		int[] attributes, int[] quadParts, List<CapturedPart> captured) {
 		this.renderTypes = renderTypes;
 		this.groupVertexEnds = groupVertexEnds;
 		this.geometry = geometry;
 		this.attributes = attributes;
 		this.quadParts = quadParts;
 		this.bodyBounds = quadParts.length == 0 ? null : centerBody(geometry);
-		this.parts = bodyBounds == null ? List.of() : measureParts(growthVolumes, accessories);
+		this.parts = bodyBounds == null ? List.of() : measureParts(captured);
 	}
 
 	boolean isEmpty() {
@@ -108,8 +108,8 @@ public final class BakedCapturedEntityIcon {
 	}
 
 	/** Measure each part in the same pose as the vertices that will be replayed. */
-	private List<BodyPart> measureParts(DoubleList growthVolumes, BitSet accessories) {
-		int count = growthVolumes.size();
+	private List<BodyPart> measureParts(List<CapturedPart> captured) {
+		int count = captured.size();
 		EntityGeometry.Bounds[] bounds = new EntityGeometry.Bounds[count];
 		for (int v = 0, i = 0; i < geometry.length; v++, i += FLOATS_PER_VERTEX) {
 			int part = quadParts[v / 4];
@@ -138,14 +138,21 @@ public final class BakedCapturedEntityIcon {
 			remap[i] = result.size();
 			AABB box = new AABB(b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ());
 			double volume = shells.get(i) ? volumes[i] : box.getXsize() * box.getYsize() * box.getZsize();
-			result.add(new BodyPart(box, accessories.get(i), accessories.get(i) ? 0 : volume, growthVolumes.getDouble(i)));
+			CapturedPart part = captured.get(i);
+			// Keep the native corner order and apply the same origin shift as centerBody.
+			SlimeMimicCubeGeometry cube = part.cube < 0 ? null : new SlimeMimicCubeGeometry(part.source, part.cube,
+				part.corners.stream().map(p -> p.subtract(bodyBounds.centerX(), bodyBounds.minY(), bodyBounds.centerZ())).toList());
+			result.add(new BodyPart(box, part.accessory, part.accessory ? 0 : volume, part.growthVolume, cube));
 		}
 		for (int i = 0; i < quadParts.length; i++)
 			quadParts[i] = remap[quadParts[i]];
 		return List.copyOf(result);
 	}
 
-	public record BodyPart(AABB bounds, boolean accessory, double volume, double growthVolume) {}
+	private record CapturedPart(boolean accessory, double growthVolume, int source, int cube, List<Vec3> corners) {}
+
+	public record BodyPart(AABB bounds, boolean accessory, double volume, double growthVolume,
+		@Nullable SlimeMimicCubeGeometry cube) {}
 
 	/** Only the quill needs effective dimensions. Growth and wall pressure retain the full mesh. */
 	public GreenprintModelSize cultivationSize() {
@@ -340,8 +347,8 @@ public final class BakedCapturedEntityIcon {
 		private static final int INITIAL_VERTEX_CAPACITY = 256;
 
 		private final Map<RenderType, VertexStore> stores = new LinkedHashMap<>();
-		private final BitSet accessories = new BitSet();
-		private final DoubleList growthVolumes = new DoubleArrayList();
+		private final List<CapturedPart> captured = new ArrayList<>();
+		private int source;
 		private int totalVertices;
 		private boolean truncated;
 
@@ -349,18 +356,22 @@ public final class BakedCapturedEntityIcon {
 		}
 
 		@Override
-		public MultiBufferSource nextComponent(double volume) {
-			int part = growthVolumes.size();
-			growthVolumes.add(volume);
+		public void beginSource(int source) {
+			this.source = source;
+		}
+
+		@Override
+		public MultiBufferSource nextComponent(double volume, int cube, List<Vec3> corners) {
+			int part = captured.size();
+			captured.add(new CapturedPart(false, volume, source, cube, corners));
 			return type -> partTarget(type, part);
 		}
 
 		@Override
 		public VertexConsumer getBuffer(RenderType type) {
 			// Standalone equipment and renderers without surgical geometry have no component id.
-			int part = growthVolumes.size();
-			accessories.set(part);
-			growthVolumes.add(0);
+			int part = captured.size();
+			captured.add(new CapturedPart(true, 0, source, -1, List.of()));
 			return partTarget(type, part);
 		}
 
@@ -428,7 +439,7 @@ public final class BakedCapturedEntityIcon {
 			if (truncated)
 				LOGGER.warn("Captured entity icon for {} exceeded {} vertices and was truncated", iconId, MAX_VERTICES);
 			return new BakedCapturedEntityIcon(renderTypes, groupVertexEnds, geometry, attributes,
-				parts, growthVolumes, accessories);
+				parts, captured);
 		}
 
 		/**

@@ -96,15 +96,8 @@ public class GreenprintTableMenu extends AbstractContainerMenu {
 		if (stack == lastSent)
 			return;
 		lastSent = stack;
-		if (stack.isEmpty())
-			return;
-		try {
-			byte[] data = GreenprintFiles.readUploaded(stack);
-			CBPackets.sendToPlayer(new SlotPreview(containerId, stack.get(AllDataComponents.SCHEMATIC_OWNER),
-				stack.get(AllDataComponents.SCHEMATIC_FILE), data), player);
-		} catch (IOException | RuntimeException ignored) {
-			CBPackets.sendToPlayer(new SlotPreview(containerId, "", "", new byte[0]), player);
-		}
+		if (!stack.isEmpty())
+			SlotPreview.send(player, containerId, stack);
 	}
 
 	@Nullable
@@ -117,6 +110,23 @@ public class GreenprintTableMenu extends AbstractContainerMenu {
 	}
 
 	public record SlotPreview(int containerId, String owner, String file, byte[] data) {
+		// Tooltip requests can also target the player's inventory. Never replace the table's preview with one.
+		static final int TOOLTIP = -1;
+
+		static void send(ServerPlayer player, int containerId, ItemStack stack) {
+			String owner = stack.get(AllDataComponents.SCHEMATIC_OWNER);
+			String file = stack.get(AllDataComponents.SCHEMATIC_FILE);
+			if (owner.length() > GreenprintFiles.MAX_NAME || file.length() > GreenprintFiles.MAX_NAME)
+				return;
+			byte[] data;
+			try {
+				data = GreenprintFiles.readUploaded(stack);
+			} catch (IOException | RuntimeException ignored) {
+				data = new byte[0];
+			}
+			CBPackets.sendToPlayer(new SlotPreview(containerId, owner, file, data), player);
+		}
+
 		public SlotPreview(FriendlyByteBuf buffer) {
 			this(buffer.readVarInt(), buffer.readUtf(GreenprintFiles.MAX_NAME), buffer.readUtf(GreenprintFiles.MAX_NAME),
 				buffer.readByteArray(GreenprintFiles.MAX_TRANSFER));

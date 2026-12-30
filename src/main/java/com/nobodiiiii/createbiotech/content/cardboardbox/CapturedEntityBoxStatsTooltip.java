@@ -52,7 +52,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
-/** Shared stats and trait readout for cardboard boxes and the monocle. */
+/** Shared stats and trait readout for cardboard boxes, Greenprints and the monocle. */
 @OnlyIn(Dist.CLIENT)
 public final class CapturedEntityBoxStatsTooltip implements TooltipModifier {
 	private static ItemStack cachedStack = ItemStack.EMPTY;
@@ -80,11 +80,18 @@ public final class CapturedEntityBoxStatsTooltip implements TooltipModifier {
 		if (!CapturedEntityBoxHelper.hasCapturedEntity(stack))
 			return;
 
+		appendHint(tooltip, expanded);
+		if (expanded)
+			appendExpanded(stack, level, tooltip);
+	}
+
+	public static void appendHint(List<Component> tooltip, boolean expanded) {
 		tooltip.add(Component.translatable("create_biotech.tooltip.hold_for_base_stats",
 			Component.literal("Alt").withStyle(expanded ? ChatFormatting.WHITE : ChatFormatting.GRAY))
 			.withStyle(ChatFormatting.DARK_GRAY));
-		if (!expanded)
-			return;
+	}
+
+	public static void appendExpanded(ItemStack stack, Level level, List<Component> tooltip) {
 		appendDetails(tooltip, details(stack, level));
 	}
 

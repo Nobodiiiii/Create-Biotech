@@ -39,10 +39,14 @@ public final class BiotechCasingBlock extends CasingBlock {
 	@Override
 	protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moving) {
 		super.onPlace(state, level, pos, old, moving);
-		// A pasted or piston-moved tile must be claimed by a core at its new position.
-		// Normal floor updates change only the properties of a casing already in place.
-		if (!level.isClientSide && !old.is(this) && !plain(state))
-			level.setBlock(pos, defaultBlockState(), Block.UPDATE_ALL);
+		if (level.isClientSide || old.is(this) || plain(state))
+			return;
+		// An intact floor passes directly to the core. Pasted or moved tiles still need a new claim.
+		if (!moving && old.getBlock() instanceof LargeCultureChamberBlock
+			&& ChamberDimensions.floor(old.getValue(LargeCultureChamberBlock.PART))
+			&& state == ChamberAssembly.closedFloorPart(old))
+			return;
+		level.setBlock(pos, defaultBlockState(), Block.UPDATE_ALL);
 	}
 
 	@Override

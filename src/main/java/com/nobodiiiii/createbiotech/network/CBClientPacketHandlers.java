@@ -1,8 +1,11 @@
 package com.nobodiiiii.createbiotech.network;
 
+import com.nobodiiiii.createbiotech.content.largeculturechamber.ChamberDeathPacket;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.LargeCultureChamberRenderer;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintOpenPacket;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintPromptScreen;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintTableMenu;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintTooltip;
 import com.nobodiiiii.createbiotech.content.surgery.stats.BionicStatsPacket;
 
 import com.nobodiiiii.createbiotech.client.BionicTraitDonorIndex;
@@ -52,6 +55,7 @@ final class CBClientPacketHandlers {
 			GreenprintPromptScreen.open(greenprint);
 		} else if (packet instanceof GreenprintTableMenu.SlotPreview preview) {
 			preview.handle(player);
+			GreenprintTooltip.accept(preview);
 		} else if (packet instanceof PowerBeltEntityAnimationPacket powerBeltAnimation) {
 			powerBeltAnimation.handle(player);
 		} else if (packet instanceof BioPackagerContraptionAnimationPacket bioPackagerAnimation) {
@@ -86,6 +90,8 @@ final class CBClientPacketHandlers {
 			bionicAttack.handle(player);
 		} else if (packet instanceof SurgicalTableReleaseGeometryPacket.ClientBoundRequest releaseGeometry) {
 			releaseGeometry.handle(player);
+		} else if (packet instanceof ChamberDeathPacket death) {
+			LargeCultureChamberRenderer.reportDeath(player.clientLevel, death);
 		} else if (packet instanceof BioPackagerReleaseAnimationPacket bioPackagerRelease) {
 			BioPackagerReleaseAnimationHandler.start(bioPackagerRelease.entityId(), player.clientLevel);
 		} else if (packet instanceof GaugeCraftPreviewPacket gaugeCraftPreview) {

@@ -25,6 +25,11 @@ final class ChamberGrowthPulse {
 		age = 0;
 	}
 
+	// The pause after the hatch closes replaces the wait for the first beat of the next cycle.
+	void primeNextCycle() {
+		age = INTERVAL - 1;
+	}
+
 	boolean ready(long required) {
 		return required > 0 && to >= required && age >= READY_AT;
 	}

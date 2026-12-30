@@ -1,18 +1,25 @@
 package com.nobodiiiii.createbiotech.content.largeculturechamber;
 
+import java.util.List;
+
 import javax.annotation.Nullable;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
+import com.simibubi.create.CreateClient;
 import com.simibubi.create.foundation.blockEntity.behaviour.ValueBox;
 import com.simibubi.create.foundation.blockEntity.behaviour.ValueBoxTransform;
+import com.simibubi.create.foundation.gui.AllIcons;
 
 import net.createmod.catnip.outliner.Outliner;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.LevelAccessor;
@@ -22,6 +29,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -29,22 +37,24 @@ import net.neoforged.neoforge.client.event.InputEvent;
 
 @EventBusSubscriber(modid = CreateBiotech.MOD_ID, value = Dist.CLIENT)
 public final class GreenprintSlot extends ValueBoxTransform {
+	private static final String TIP = "create_biotech.large_culture_chamber.greenprint_slot.";
 	private static final AABB BOUNDS = new AABB(Vec3.ZERO, Vec3.ZERO).inflate(GreenprintHolder.HALF_SIZE);
-	private static final GreenprintSlot EMPTY = new GreenprintSlot(4, GreenprintHolder.BACKING);
-	private static final GreenprintSlot OCCUPIED = new GreenprintSlot(6, GreenprintHolder.PAPER);
+	// Cancel ValueBox's 2.01 scale at half size for pixel-aligned dots. Keep the filled outline at eight pixels.
+	private static final GreenprintSlot EMPTY = new GreenprintSlot(2f / 2.01f, GreenprintHolder.BACKING);
+	private static final GreenprintSlot OCCUPIED = new GreenprintSlot(8f / 6, GreenprintHolder.PAPER);
+	private static final AllIcons DOTS = new InsetDots();
 	@Nullable
 	private static BlockPos highlighted;
 
 	private final Vec3 center;
 	private final float outlineScale;
 
-	private GreenprintSlot(int iconWidth, Vec3 center) {
+	private GreenprintSlot(float outlineScale, Vec3 center) {
 		this.center = center;
-		// Fit both of Create's filter outlines to the same eight-pixel sheet.
-		outlineScale = 8f / iconWidth;
+		this.outlineScale = outlineScale;
 	}
 
-	@SubscribeEvent
+	@SubscribeEvent(priority = EventPriority.HIGH)
 	public static void tick(ClientTickEvent.Post event) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.screen == null && !mc.options.hideGui && mc.hitResult instanceof BlockHitResult hit) {
@@ -53,8 +63,18 @@ public final class GreenprintSlot extends ValueBoxTransform {
 				highlighted = hit.getBlockPos();
 				ItemStack stack = controller.greenprint();
 				GreenprintSlot slot = stack.isEmpty() ? EMPTY : OCCUPIED;
-				ValueBox box = new ValueBox.ItemValueBox(CommonComponents.EMPTY, BOUNDS, highlighted, stack, null);
+				var label = Component.translatable(TIP + "label");
+				ValueBox box = new ValueBox.ItemValueBox(label, BOUNDS, highlighted, stack, null) {
+					@Override
+					public AllIcons getOutline() {
+						return slot == EMPTY ? DOTS : super.getOutline();
+					}
+				};
 				Outliner.getInstance().showOutline(GreenprintSlot.class, box.transform(slot));
+				Component use = Component.keybind("key.use");
+				CreateClient.VALUE_SETTINGS_HANDLER.showHoverTip(stack.isEmpty()
+					? List.of(label, Component.translatable(TIP + "insert", use))
+					: List.of(label, Component.translatable(TIP + "remove", use), Component.translatable(TIP + "replace", use)));
 				return;
 			}
 		}
@@ -104,5 +124,33 @@ public final class GreenprintSlot extends ValueBoxTransform {
 		pose.mulPose(Axis.XP.rotationDegrees(GreenprintHolder.TILT));
 		// Reduce ValueBox's half-pixel lift to a small bias against z-fighting.
 		pose.scale(outlineScale, outlineScale, 1 / 16f);
+	}
+
+	/** Sample Create's VALUE_BOX_HOVER_4PX dots individually so only their spacing changes. */
+	private static final class InsetDots extends AllIcons {
+		private static final int COLUMN = 3, ROW = 8;
+
+		private InsetDots() {
+			super(COLUMN, ROW);
+		}
+
+		@Override
+		public void render(PoseStack pose, MultiBufferSource buffer, int color) {
+			var vertices = buffer.getBuffer(RenderType.text(ICON_ATLAS));
+			var matrix = pose.last().pose();
+			int argb = 0xff000000 | color;
+			for (int i = 0; i < 4; i++) {
+				int col = i & 1, row = i >> 1;
+				// Atlas pixels 6 and 9 land on pixels 1 and 6 of the 8x8 backing.
+				float u = (COLUMN * 16 + 6.5f + col * 3) / ICON_ATLAS_SIZE;
+				float v = (ROW * 16 + 6.5f + row * 3) / ICON_ATLAS_SIZE;
+				float x = (5 + col * 5) / 16f, y = (5 + row * 5) / 16f;
+				float right = x + 1 / 16f, bottom = y + 1 / 16f;
+				vertices.addVertex(matrix, x, y, 0).setColor(argb).setUv(u, v).setLight(LightTexture.FULL_BRIGHT);
+				vertices.addVertex(matrix, x, bottom, 0).setColor(argb).setUv(u, v).setLight(LightTexture.FULL_BRIGHT);
+				vertices.addVertex(matrix, right, bottom, 0).setColor(argb).setUv(u, v).setLight(LightTexture.FULL_BRIGHT);
+				vertices.addVertex(matrix, right, y, 0).setColor(argb).setUv(u, v).setLight(LightTexture.FULL_BRIGHT);
+			}
+		}
 	}
 }

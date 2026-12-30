@@ -7,6 +7,7 @@ import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicHandler;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.foundation.item.CBItemData;
+import com.nobodiiiii.createbiotech.foundation.item.SpawnEggPlacement;
 import com.nobodiiiii.createbiotech.registry.CBConfigs;
 
 import net.minecraft.core.BlockPos;
@@ -103,12 +104,8 @@ public final class CaptureNetItem extends TieredItem {
 		if (player.level().isClientSide() || player.isSpectator() || !player.mayBuild()
 			|| player.getCooldowns().isOnCooldown(this) || isEscapeCoolingDown(stack, player.level()))
 			return;
-		if (player.isShiftKeyDown()) {
-			if (isOccupied(stack))
-				releaseByPlayer(stack, player, player.position().add(player.getLookAngle().scale(1.5)));
+		if (player.isShiftKeyDown() || isOccupied(stack))
 			return;
-		}
-		if (isOccupied(stack)) return;
 		if (!(CapturedEntityBoxHelper.resolveLivingTarget(target) instanceof Mob mob)) {
 			messageCannotCapture(player);
 			return;
@@ -189,36 +186,39 @@ public final class CaptureNetItem extends TieredItem {
 			return InteractionResult.FAIL;
 		if (!player.isShiftKeyDown())
 			return InteractionResult.sidedSuccess(context.getLevel().isClientSide());
-		if (!context.getLevel().isClientSide()) {
-			Vec3 origin = Vec3.atBottomCenterOf(context.getClickedPos().relative(context.getClickedFace()));
-			releaseByPlayer(context.getItemInHand(), player, origin);
-		}
-		return InteractionResult.sidedSuccess(context.getLevel().isClientSide());
+		return SpawnEggPlacement.onBlock(context, this::releaseByPlayer);
 	}
 
 	@Override
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
 		ItemStack stack = player.getItemInHand(hand);
+		if (isOccupied(stack)) {
+			if (player.isShiftKeyDown())
+				return SpawnEggPlacement.inFluid(player, hand, this::releaseByPlayer);
+			return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
+		}
 		if (!level.isClientSide() && !player.isSpectator() && player.mayBuild()
 			&& !player.getCooldowns().isOnCooldown(this) && !isEscapeCoolingDown(stack, level)) {
-			if (isOccupied(stack)) {
-				if (player.isShiftKeyDown())
-					releaseByPlayer(stack, player, player.position().add(player.getLookAngle().scale(1.5)));
-			} else {
-				animate(stack, player, hand);
-				level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP,
-					SoundSource.PLAYERS, 0.5f, 1.3f);
-			}
+			animate(stack, player, hand);
+			level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP,
+				SoundSource.PLAYERS, 0.5f, 1.3f);
 		}
 		return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
 	}
 
-	private void releaseByPlayer(ItemStack stack, Player player, Vec3 origin) {
-		if (!(player.level() instanceof ServerLevel level) || player.isSpectator() || !player.mayBuild()
-			|| player.getCooldowns().isOnCooldown(this) || isEscapeCoolingDown(stack, level))
-			return;
-		if (release(stack, level, origin, player))
-			player.getCooldowns().addCooldown(stack.getItem(), RELEASE_COOLDOWN_TICKS);
+	@Nullable
+	private Entity releaseByPlayer(SpawnEggPlacement placement) {
+		Player player = placement.context().getPlayer();
+		ItemStack stack = placement.context().getItemInHand();
+		if (player == null || player.isSpectator() || !player.mayBuild()
+			|| player.getCooldowns().isOnCooldown(this) || isEscapeCoolingDown(stack, placement.level()))
+			return null;
+		Entity released = CapturedEntityBoxHelper.releaseCapturedEntity(placement);
+		if (released != null) {
+			finishRelease(stack, placement.level(), placement.pos());
+			player.getCooldowns().addCooldown(this, RELEASE_COOLDOWN_TICKS);
+		}
+		return released;
 	}
 
 	/** Deadline survives slot changes, dropping, storage, logout and server restarts. No per-tick NBT writes. */
@@ -260,8 +260,13 @@ public final class CaptureNetItem extends TieredItem {
 	}
 
 	private boolean tryEscape(ItemStack stack, ServerLevel level, Entity holder) {
-		if (!isEscapeDue(stack, level) || !release(stack, level, holder.position(), null))
+		if (!isEscapeDue(stack, level))
 			return false;
+		Vec3 origin = holder.position();
+		if (!CapturedEntityBoxHelper.releaseCapturedEntity(stack, level, origin, Vec3.ZERO,
+			entity -> findEscapePosition(entity, level, origin)))
+			return false;
+		finishRelease(stack, level, holder.blockPosition());
 		var config = CBConfigs.SERVER.captureNet;
 		int cooldown = config.escapeCooldownSeconds.get() * 20;
 		CBItemData.edit(stack, tag -> tag.putLong(ESCAPE_COOLDOWN_UNTIL, clock(level) + cooldown));
@@ -311,7 +316,7 @@ public final class CaptureNetItem extends TieredItem {
 			if (captured.isEmpty()) return;
 			// A broken net releases its occupant even if every nearby safe position is blocked.
 			boolean released = CapturedEntityBoxHelper.releaseCapturedEntity(captured, level, origin, Vec3.ZERO, entity -> {
-				if (!findReleasePosition(entity, level, origin, null)) entity.setPos(origin);
+				if (!findEscapePosition(entity, level, origin)) entity.setPos(origin);
 				return true;
 			});
 			if (!released) {
@@ -322,15 +327,10 @@ public final class CaptureNetItem extends TieredItem {
 		});
 	}
 
-	private static boolean release(ItemStack stack, ServerLevel level, Vec3 origin, Player player) {
-		// Only clear the stored creature after a valid, unobstructed spawn was actually accepted.
-		boolean released = CapturedEntityBoxHelper.releaseCapturedEntity(stack, level, origin, Vec3.ZERO,
-			entity -> findReleasePosition(entity, level, origin, player));
-		if (!released) return false;
+	private static void finishRelease(ItemStack stack, ServerLevel level, BlockPos pos) {
 		clearCaptureTiming(stack);
-		level.playSound(null, BlockPos.containing(origin), SoundEvents.LEASH_KNOT_BREAK,
+		level.playSound(null, pos, SoundEvents.LEASH_KNOT_BREAK,
 			SoundSource.PLAYERS, 0.8f, 1.1f);
-		return true;
 	}
 
 	private static void clearCaptureTiming(ItemStack stack) {
@@ -342,8 +342,8 @@ public final class CaptureNetItem extends TieredItem {
 		});
 	}
 
-	/** Move a detached creature to the first permitted, unobstructed position near the requested point. */
-	public static boolean findReleasePosition(Entity entity, ServerLevel level, Vec3 origin, @Nullable Player player) {
+	/** Only escapes and broken nets search for a nearby opening. */
+	private static boolean findEscapePosition(Entity entity, ServerLevel level, Vec3 origin) {
 		for (int radius = 0; radius <= 3; radius++) {
 			for (int height : RELEASE_HEIGHTS) {
 				for (int direction = 0; direction < (radius == 0 ? 1 : 8); direction++) {
@@ -355,7 +355,6 @@ public final class CaptureNetItem extends TieredItem {
 						&& level.getWorldBorder().isWithinBounds(entity.getBoundingBox())
 						&& entity.getBoundingBox().minY >= level.getMinBuildHeight()
 						&& entity.getBoundingBox().maxY < level.getMaxBuildHeight()
-						&& (player == null || level.mayInteract(player, pos))
 						&& level.noCollision(entity, entity.getBoundingBox()))
 						return true;
 				}

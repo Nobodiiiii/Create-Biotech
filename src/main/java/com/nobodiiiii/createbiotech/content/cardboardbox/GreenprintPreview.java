@@ -81,11 +81,15 @@ public final class GreenprintPreview {
 
 	@Nullable
 	private static CapturedEntityBoxHelper.CapturedEntityRenderData renderData(CompoundTag entity) {
+		return CapturedEntityBoxHelper.getCapturedEntityRenderData(previewBox(entity));
+	}
+
+	/** Wrap a detached Greenprint snapshot for the same client-side readers as a filled box. */
+	public static ItemStack previewBox(CompoundTag entity) {
 		EntityType<?> type = EntityType.byString(entity.getString("id")).orElse(null);
 		if (type == null || type == EntityType.PLAYER)
-			return null;
-		ItemStack box = CapturedEntityBoxHelper.createFilledBox(CBItems.LARGE_CARDBOARD_BOX.get(), type, entity);
-		return CapturedEntityBoxHelper.getCapturedEntityRenderData(box);
+			return ItemStack.EMPTY;
+		return CapturedEntityBoxHelper.createFilledBox(CBItems.LARGE_CARDBOARD_BOX.get(), type, entity);
 	}
 
 	@Nullable

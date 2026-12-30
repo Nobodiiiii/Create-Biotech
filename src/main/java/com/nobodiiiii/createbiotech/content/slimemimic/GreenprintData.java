@@ -10,12 +10,14 @@ import com.mojang.authlib.GameProfile;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.entity.PlayerMimicEntity;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
+import com.nobodiiiii.createbiotech.foundation.item.SpawnEggPlacement;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -89,38 +91,38 @@ public final class GreenprintData {
 	}
 
 	static CompoundTag fromUpload(Upload upload, ServerLevel level) throws IOException {
-		CompoundTag validated = capture(createBody(upload.specimen(), level));
+		Specimen specimen = upload.specimen();
+		CompoundTag validated = capture(applySpecimen(specimen, specimen.type().create(level)));
 		upload.size().writeTo(validated);
 		return validated;
 	}
 
-	/** Creative placement keeps the recorded form and does not need chamber measurements. */
-	static Mob createForRelease(CompoundTag file, ServerLevel level) throws IOException {
-		return createBody(readSpecimen(file.getCompound(ENTITY_DATA)), level);
+	/** Apply the recorded form after spawn-egg initialization, before the mob enters the world. */
+	@Nullable
+	static Entity spawn(CompoundTag file, SpawnEggPlacement placement) throws IOException {
+		Specimen specimen = readSpecimen(file.getCompound(ENTITY_DATA));
+		return placement.spawn(specimen.type(), entity -> {
+			Mob body = applySpecimen(specimen, entity);
+			body.setHealth(body.getMaxHealth());
+		});
 	}
 
 	/** Rebuild a fresh body from biological fields or a validated assembly. Never load arbitrary mob NBT. */
-	private static Mob createBody(Specimen specimen, ServerLevel level) throws IOException {
+	private static Mob applySpecimen(Specimen specimen, @Nullable Entity entity) {
+		if (!(entity instanceof Mob body))
+			throw new IllegalArgumentException("Not a mob");
 		CompoundTag source = specimen.source();
-		EntityType<?> type = specimen.type();
-		Mob body;
-		if (specimen.assembly() != null) {
-			SlimeBionicEntity bionic = CBEntityTypes.SLIME_BIONIC.get().create(level);
-			if (bionic == null)
-				throw new IOException("Unknown bionic entity");
+		if (body instanceof SlimeBionicEntity bionic) {
+			if (specimen.assembly() == null)
+				throw new IllegalArgumentException("Missing bionic assembly");
 			bionic.setAssembly(specimen.assembly().unlinkedProsthetics());
-			body = bionic;
-		} else if (type == CBEntityTypes.PLAYER_MIMIC.get()) {
+		} else if (body instanceof PlayerMimicEntity mimic) {
 			GameProfile profile = PlayerMimicEntity.decodePlayerProfile(source.getCompound("ImitatedPlayer"));
-			PlayerMimicEntity mimic = CBEntityTypes.PLAYER_MIMIC.get().create(level);
-			if (profile == null || mimic == null)
-				throw new IOException("Invalid player profile");
+			if (profile == null)
+				throw new IllegalArgumentException("Invalid player profile");
 			mimic.setImitatedPlayer(profile);
-			body = mimic;
 		} else {
-			if (!(MimicProfile.fromGreenprint(type, source).createBiologicalEntity(level) instanceof Mob mob))
-				throw new IOException("Not a mob");
-			body = mob;
+			MimicProfile.fromGreenprint(specimen.type(), source).apply(body);
 		}
 		SlimeMimicHandler.setSlimeMimic(body, source.getBoolean(SlimeMimicHandler.SLIME_MIMIC_TAG));
 		return body;

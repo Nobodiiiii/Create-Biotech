@@ -383,7 +383,7 @@ public class LargeCultureChamberBlock extends HorizontalDirectionalBlock
 		for (int i = 0; i < expected; i++) {
 			BlockPos cell = size.position(anchor, facing, i);
 			if (!ChamberAssembly.belongs(level.getBlockState(cell), state, size.part(i))) {
-				ChamberAssembly.restore(level, anchor, be.getBlockState());
+				ChamberAssembly.dismantle(level, be);
 				return;
 			}
 		}
@@ -399,10 +399,16 @@ public class LargeCultureChamberBlock extends HorizontalDirectionalBlock
 
 		int part = state.getValue(PART);
 		LargeCultureChamberBlockEntity be = controller(level, pos, state, true);
+		if (be != null && (part == ANCHOR_PART || part == ChamberAssembly.FRONT) && level instanceof ServerLevel server)
+			be.resolveBodyBeforeRemoval(server);
 		super.onRemove(state, level, pos, newState, isMoving);
-		if (part == ANCHOR_PART)
-			ChamberAssembly.restoreShell(level, pos, state, be);
-		else if (be != null && (ChamberDimensions.floor(part) || !be.ruptured()))
+		if (part == ANCHOR_PART) {
+			ChamberAssembly.restoreShell(level, pos, state, newState, be);
+			if (be != null && level instanceof ServerLevel server)
+				be.endCultivation(server);
+		} else if (be != null && ChamberDimensions.floor(part))
 			ChamberAssembly.restore(level, be.getBlockPos(), be.getBlockState());
+		else if (be != null && !be.ruptured())
+			ChamberAssembly.dismantle(level, be);
 	}
 }

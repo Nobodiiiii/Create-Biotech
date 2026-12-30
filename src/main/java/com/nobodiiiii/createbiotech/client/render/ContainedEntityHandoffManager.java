@@ -59,7 +59,7 @@ public final class ContainedEntityHandoffManager {
 		// Never added to the level, and this manager applies its own pose: keep decorating mixins off it.
 		RenderProxyEntities.mark(ghost);
 		if (ghost instanceof Slime slime) {
-			slime.setSize(1, false);
+			slime.setSize(packet.slimeSize(), false);
 			applySlimePhase(slime, packet.animationPhase());
 		} else if (ghost instanceof Creeper creeper && packet.charged()) {
 			CompoundTag data = new CompoundTag();
@@ -152,8 +152,8 @@ public final class ContainedEntityHandoffManager {
 					handoff.packet.charged());
 			} else if (ghost instanceof MagmaCube) {
 				MachineCreatureRenderer.renderMagmaCube(poseStack, buffer, packedLight, yaw, 1, Mth.sin(phase) * .22f);
-			} else if (ghost instanceof Slime) {
-				MachineCreatureRenderer.renderSlime(poseStack, buffer, packedLight, yaw, 1, Mth.sin(phase) * .22f);
+			} else if (ghost instanceof Slime slime) {
+				MachineCreatureRenderer.renderSlime(poseStack, buffer, packedLight, yaw, slime.getSize(), Mth.sin(phase) * .22f);
 			} else {
 				EntityRenderHelper.render(EntityRenderHelper.settings(ghost)
 					.packedLight(packedLight)

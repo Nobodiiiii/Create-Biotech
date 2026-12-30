@@ -8,15 +8,22 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.nobodiiiii.createbiotech.CreateBiotech;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.ChamberDeathPacket;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.ChamberSlimeBatch;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.entity.DevourerEntity;
 import com.nobodiiiii.createbiotech.entity.DevourGrowth;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
+import com.nobodiiiii.createbiotech.network.CBPackets;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -33,7 +40,8 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
 public final class SlimeMimicDeathHandler {
 	private static final int GEOMETRY_WAIT_TICKS = 8;
 	private static final double MAX_REPORT_DISTANCE_SQR = 128.0d * 128.0d;
-	private static final Map<UUID, PendingDeath> PENDING = new HashMap<>();
+	// Even a detached chamber body has a unique entity ID for its one geometry report.
+	private static final Map<Integer, PendingDeath> PENDING = new HashMap<>();
 
 	private SlimeMimicDeathHandler() {}
 
@@ -47,17 +55,44 @@ public final class SlimeMimicDeathHandler {
 			SlimeMimicCarriedDrops.snapshot(entity);
 		if (!spawnsFragments)
 			return;
-		PendingDeath earlier = PENDING.get(entity.getUUID());
-		if (earlier != null && earlier.deathEvent.getEntity() == entity && !earlier.deathEvent.isCanceled())
+		PendingDeath earlier = PENDING.get(entity.getId());
+		if (earlier != null && !earlier.canceled())
 			return;
 
 		List<MimicProfile> profiles = profiles(entity);
 		if (profiles.isEmpty())
 			return;
-		PENDING.put(entity.getUUID(), new PendingDeath(event, level,
+		PENDING.put(entity.getId(), new PendingDeath(event, level,
 			entity instanceof SlimeBionicEntity bionic ? bionic.getBoundingBoxForCulling() : entity.getBoundingBox(), profiles,
 			fallbackGeometry(entity), SlimeMimicDeathImpulse.capture(entity, event.getSource()),
-			level.getGameTime(), SlimeCompanionHandler.ownerOf(entity), SlimeCompanionHandler.isLivestock(entity)));
+			level.getGameTime(), SlimeCompanionHandler.ownerOf(entity), SlimeCompanionHandler.isLivestock(entity), null));
+	}
+
+	/** Only the growing mesh existed. Never spawn a full donor or roll its loot to break it apart. */
+	public static void chamberDeath(ServerLevel level, LivingEntity body, BlockPos anchor, AABB bounds,
+		float growth, float motion, @Nullable ChamberSlimeBatch batch) {
+		List<MimicProfile> profiles = profiles(body);
+		if (profiles.isEmpty()) {
+			if (batch != null)
+				batch.finishSpawning(level);
+			return;
+		}
+		var impulse = SlimeMimicDeathImpulse.capture(body, level.damageSources().generic());
+		// The devourer's native inner cube and shell grow as one mass without surgical render streams.
+		boolean devourer = body instanceof DevourerEntity;
+		var fallback = devourer ? List.of(boxCube(0, 0, bounds.deflate(bounds.getXsize() / 8,
+			bounds.getYsize() / 8, bounds.getZsize() / 8)), boxCube(0, 1, bounds)) : List.of(fallbackCube(body, bounds));
+		PendingDeath death = new PendingDeath(null, level, bounds, profiles, fallback, impulse, level.getGameTime(),
+			SlimeCompanionHandler.ownerOf(body), SlimeCompanionHandler.isLivestock(body), batch);
+		if (devourer) {
+			spawn(death, fallback, profiles);
+		} else {
+			PENDING.put(body.getId(), death);
+			CBPackets.sendToTrackingChunk(new ChamberDeathPacket(anchor, body.getId(), growth, motion), level, anchor);
+		}
+		boolean large = Math.max(bounds.getXsize(), Math.max(bounds.getYsize(), bounds.getZsize())) > .75;
+		level.playSound(null, body.getX(), body.getY(), body.getZ(), large ? SoundEvents.SLIME_DEATH
+			: SoundEvents.SLIME_DEATH_SMALL, SoundSource.BLOCKS, 1, 1);
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
@@ -77,7 +112,7 @@ public final class SlimeMimicDeathHandler {
 			if (pending.level != level)
 				continue;
 			// Another LOWEST listener can still cancel the death after the snapshot.
-			if (pending.deathEvent.isCanceled()) {
+			if (pending.canceled()) {
 				iterator.remove();
 			} else if (now - pending.createdTick >= GEOMETRY_WAIT_TICKS) {
 				iterator.remove();
@@ -98,19 +133,20 @@ public final class SlimeMimicDeathHandler {
 		if (player == null || reported == null || reported.isEmpty()
 			|| reported.size() > SurgicalAssembly.MAX_CUBES)
 			return;
-		Entity found = player.level().getEntity(entityId);
-		if (!(found instanceof LivingEntity dying) || !dying.isDeadOrDying()
-			|| !SlimeMimicHandler.usesMimicDeath(dying)
-			|| player.distanceToSqr(dying) > MAX_REPORT_DISTANCE_SQR)
+		PendingDeath pending = PENDING.get(entityId);
+		if (pending == null || pending.level != player.level() || pending.canceled())
 			return;
-		PendingDeath pending = PENDING.get(dying.getUUID());
-		if (pending == null || pending.level != player.level() || pending.deathEvent.getEntity() != dying
-			|| pending.deathEvent.isCanceled())
+		if (pending.deathEvent != null) {
+			LivingEntity dying = pending.deathEvent.getEntity();
+			if (player.level().getEntity(entityId) != dying || !dying.isDeadOrDying()
+				|| !SlimeMimicHandler.usesMimicDeath(dying) || player.distanceToSqr(dying) > MAX_REPORT_DISTANCE_SQR)
+				return;
+		} else if (player.distanceToSqr(pending.bounds.getCenter()) > MAX_REPORT_DISTANCE_SQR)
 			return;
 		List<SlimeMimicCubeGeometry> validated = validate(pending, reported);
 		if (validated.isEmpty())
 			return;
-		PENDING.remove(dying.getUUID());
+		PENDING.remove(entityId);
 		// Client death reports identify the native cubes, including those of still-intact prey.
 		spawn(pending, validated, pending.profiles.stream().map(MimicProfile::withNativePreyCubes).toList());
 	}
@@ -150,8 +186,10 @@ public final class SlimeMimicDeathHandler {
 			if (geometry.source() < 0 || geometry.source() >= pending.profiles.size())
 				continue;
 			SlimeMimicFragmentSpawner.spawn(pending.level, profiles.get(geometry.source()),
-				geometry.cube(), geometry.corners(), pending.owner, pending.livestock, pending.impulse);
+				geometry.cube(), geometry.corners(), pending.owner, pending.livestock, pending.impulse, pending.batch);
 		}
+		if (pending.batch != null)
+			pending.batch.finishSpawning(pending.level);
 	}
 
 	private static List<MimicProfile> profiles(LivingEntity entity) {
@@ -183,15 +221,17 @@ public final class SlimeMimicDeathHandler {
 				if (!result.isEmpty()) return List.copyOf(result);
 			}
 		}
-		return List.of(fallbackCube(entity));
+		return List.of(fallbackCube(entity, entity.getBoundingBox()));
 	}
 
-	private static SlimeMimicCubeGeometry fallbackCube(LivingEntity entity) {
+	private static SlimeMimicCubeGeometry fallbackCube(LivingEntity entity, AABB box) {
 		int source = 0;
 		int cube = 0;
 		if (entity instanceof SlimeBionicEntity bionic && bionic.getAssembly() != null) {
 			List<SurgicalAssembly.Source> sources = bionic.getAssembly().sources();
 			for (int index = 0; index < sources.size(); index++) {
+				if (sources.get(index).profile().isProsthetic())
+					continue;
 				int first = sources.get(index).presentCubes().nextSetBit(0);
 				if (first >= 0) {
 					source = index;
@@ -200,7 +240,10 @@ public final class SlimeMimicDeathHandler {
 				}
 			}
 		}
-		AABB box = entity.getBoundingBox();
+		return boxCube(source, cube, box);
+	}
+
+	private static SlimeMimicCubeGeometry boxCube(int source, int cube, AABB box) {
 		return new SlimeMimicCubeGeometry(source, cube, List.of(
 			new Vec3(box.minX, box.minY, box.minZ), new Vec3(box.maxX, box.minY, box.minZ),
 			new Vec3(box.minX, box.maxY, box.minZ), new Vec3(box.maxX, box.maxY, box.minZ),
@@ -208,11 +251,15 @@ public final class SlimeMimicDeathHandler {
 			new Vec3(box.minX, box.maxY, box.maxZ), new Vec3(box.maxX, box.maxY, box.maxZ)));
 	}
 
-	private record PendingDeath(LivingDeathEvent deathEvent, ServerLevel level, AABB bounds,
+	private record PendingDeath(@Nullable LivingDeathEvent deathEvent, ServerLevel level, AABB bounds,
 		List<MimicProfile> profiles, List<SlimeMimicCubeGeometry> fallback, SlimeMimicDeathImpulse impulse,
-		long createdTick, UUID owner, boolean livestock) {
+		long createdTick, UUID owner, boolean livestock, @Nullable ChamberSlimeBatch batch) {
 		private PendingDeath {
 			profiles = List.copyOf(profiles);
+		}
+
+		boolean canceled() {
+			return deathEvent != null && deathEvent.isCanceled();
 		}
 	}
 

@@ -591,7 +591,7 @@ public final class SurgicalCapturedRenderPlan {
 			local.scale(size * 16 / 14, size * 16 / 12, size * 16 / 14);
 			local.translate(-0.5, 0, -0.5);
 			Minecraft.getInstance().getBlockRenderer().renderSingleBlock(CBBlocks.PROSTHETIC_JOINT.get().defaultBlockState(),
-				local, buffer instanceof ComponentBufferSource capture ? capture.nextComponent(joint.volume()) : buffer,
+				local, buffer instanceof ComponentBufferSource capture ? capture.nextComponent(joint.volume(), -1, List.of()) : buffer,
 				packedLight, OverlayTexture.NO_OVERLAY, net.neoforged.neoforge.client.model.data.ModelData.EMPTY, null);
 			return;
 		}
@@ -600,9 +600,24 @@ public final class SurgicalCapturedRenderPlan {
 		Map<Component, MultiBufferSource> parts = null;
 		if (buffer instanceof ComponentBufferSource capture) {
 			parts = new IdentityHashMap<>();
-			for (Component component : appearanceComponents)
-				if (isPresent(component.id, expectedCubeCount, presentCubes))
-					parts.put(component, capture.nextComponent(component.volume()));
+			// Like devouredDeathSnapshot, retain native indices even when a single organ owns every cube.
+			boolean prey = components.size() == 1 && components.getFirst().partNames.contains("devoured_form");
+			BitSet captured = new BitSet();
+			for (int i = 0; i < appearanceComponents.size(); i++) {
+				Component component = appearanceComponents.get(i);
+				if (!isPresent(component.id, expectedCubeCount, presentCubes))
+					continue;
+				int cube = prey ? i : component.id;
+				// Extra appearance layers follow their own growth path but cannot drop a second organ.
+				if (captured.get(cube)) {
+					parts.put(component, capture.nextComponent(component.volume(), -1, List.of()));
+					continue;
+				}
+				captured.set(cube);
+				var geometry = component.geometry(poseStack, cubeOffsets.get(component.id),
+					cubeRotations.get(component.id), null);
+				parts.put(component, capture.nextComponent(component.volume(), cube, geometry.corners()));
+			}
 		}
 		if (!renderSourceGeometry)
 			drawSlimePass(poseStack, buffer, parts, packedLight, expectedCubeCount, presentCubes, cubeOffsets,

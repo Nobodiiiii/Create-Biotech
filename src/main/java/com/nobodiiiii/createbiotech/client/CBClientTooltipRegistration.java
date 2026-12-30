@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.function.Predicate;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxStatsTooltip;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintTooltip;
 import com.nobodiiiii.createbiotech.registry.CBFluids;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.simibubi.create.foundation.item.ItemDescription;
@@ -34,7 +35,9 @@ final class CBClientTooltipRegistration {
 		registerCreateStyleTooltip(CBItems.CULTURE_CHAMBER_CORE.get());
 		registerCreateStyleTooltip(CBItems.EMPTY_GREENPRINT.get());
 		registerCreateStyleTooltip(CBItems.GREENPRINT_AND_QUILL.get());
-		registerCreateStyleTooltip(CBItems.GREENPRINT.get());
+		TooltipModifier.REGISTRY.register(CBItems.GREENPRINT.get(),
+			new ItemDescription.Modifier(CBItems.GREENPRINT.get(), FontHelper.Palette.STANDARD_CREATE)
+				.andThen(new GreenprintTooltip()));
 		registerCreateStyleTooltip(CBItems.GREENPRINT_TABLE.get());
 		registerCreateStyleTooltip(CBItems.SMALL_EXPERIENCE_BUD.get());
 		registerCreateStyleTooltip(CBItems.MEDIUM_EXPERIENCE_BUD.get());

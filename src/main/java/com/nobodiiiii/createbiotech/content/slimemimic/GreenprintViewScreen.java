@@ -21,9 +21,11 @@ final class GreenprintViewScreen extends AbstractSimiScreen {
 	private static final int PANEL_WIDTH = 184;
 	private static final int PREVIEW_SIDE = PANEL_WIDTH - 6;
 	private static final int MODEL_MARGIN = 6;
+	private static final int ICON_SCALE = 3;
 	private final GreenprintPreview preview;
 	private final GreenprintDonorPanel donors = new GreenprintDonorPanel(null);
 	private ScreenRectangle viewport;
+	@Nullable private ScreenRectangle greenprintIcon;
 	private float zoom = 1;
 	private float yawOffset;
 	private float pitchOffset;
@@ -45,6 +47,11 @@ final class GreenprintViewScreen extends AbstractSimiScreen {
 		}
 		viewport = new ScreenRectangle(guiLeft + (PANEL_WIDTH - PREVIEW_SIDE) / 2, guiTop + TITLE_HEIGHT,
 			PREVIEW_SIDE, PREVIEW_SIDE);
+		// Keep Create's SchematicEditScreen anchor even when the donor list is visible.
+		greenprintIcon = new ScreenRectangle(guiLeft + windowWidth + 6, guiTop + windowHeight - 40,
+			16 * ICON_SCALE, 16 * ICON_SCALE);
+		if (donors.visible && donors.getRectangle().overlaps(greenprintIcon))
+			greenprintIcon = null;
 		addRenderableWidget(new GreenprintButton(guiLeft + windowWidth - 33, guiTop + windowHeight - 24,
 			AllIcons.I_CONFIRM, CommonComponents.GUI_DONE, this::onClose));
 	}
@@ -56,18 +63,10 @@ final class GreenprintViewScreen extends AbstractSimiScreen {
 		if (font.width(name) > PREVIEW_SIDE)
 			name = font.plainSubstrByWidth(name, PREVIEW_SIDE - font.width("…")) + "…";
 		graphics.drawString(font, name, guiLeft + (PANEL_WIDTH - font.width(name)) / 2, guiTop + 4, 0x505050, false);
-		if (minecraft.player != null && GreenprintItem.isBound(minecraft.player.getMainHandItem())) {
-			int x = guiLeft + windowWidth + 6, y = guiTop + windowHeight - 40;
-			int size = 48;
-			if (donors.visible) {
-				y = Math.max(y, donors.getBottom() + GreenprintDonorPanel.GAP);
-				size = Math.min(size, height - y - 2);
-				x = donors.getX() + (donors.getWidth() - size) / 2;
-			}
-			if (size >= 16)
-				GuiGameElement.of(minecraft.player.getMainHandItem()).<GuiGameElement.GuiRenderBuilder>at(
-					x, y, -200).scale(size / 16f).render(graphics);
-		}
+		if (greenprintIcon != null && minecraft.player != null && GreenprintItem.isBound(minecraft.player.getMainHandItem()))
+			GuiGameElement.of(minecraft.player.getMainHandItem())
+				.<GuiGameElement.GuiRenderBuilder>at(greenprintIcon.left(), greenprintIcon.top(), -200)
+				.scale(ICON_SCALE).render(graphics);
 		graphics.flush();
 		graphics.enableScissor(viewport.left(), viewport.top(), viewport.right(), viewport.bottom());
 		try {

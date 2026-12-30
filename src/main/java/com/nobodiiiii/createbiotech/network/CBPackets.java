@@ -64,10 +64,12 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableShovelPacket;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableTileShovelPacket;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalTableSymmetryPacket;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicAttackActionPacket;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.ChamberDeathPacket;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintAndQuillItem;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintImportPacket;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintOpenPacket;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintTableMenu;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintTooltipRequest;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicDeathGeometryPacket;
 
 import net.createmod.catnip.annotations.ClientOnly;
@@ -90,7 +92,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 public final class CBPackets {
 
-	private static final String NETWORK_VERSION = "93";
+	private static final String NETWORK_VERSION = "96";
 	private static final List<ServerRegistration<?>> SERVERBOUND = new ArrayList<>();
 	private static final List<ClientRegistration<?>> CLIENTBOUND = new ArrayList<>();
 	private static final Map<Class<?>, Integer> SERVERBOUND_IDS = new HashMap<>();
@@ -236,6 +238,9 @@ public final class CBPackets {
 			JointProgramSavePacket::write, JointProgramSavePacket::handle);
 		registerClient(JointProgramOpenPacket.class, JointProgramOpenPacket::new, JointProgramOpenPacket::write);
 		registerClient(SkeletonPosePacket.class, SkeletonPosePacket::new, SkeletonPosePacket::write);
+		registerServer(GreenprintTooltipRequest.class, GreenprintTooltipRequest::new,
+			GreenprintTooltipRequest::write, GreenprintTooltipRequest::handle);
+		registerClient(ChamberDeathPacket.class, ChamberDeathPacket::new, ChamberDeathPacket::write);
 
 		CatnipPacketRegistry registry = new CatnipPacketRegistry(CreateBiotech.MOD_ID, NETWORK_VERSION);
 		registry.registerPacket(new CatnipPacketRegistry.PacketType<>(

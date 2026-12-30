@@ -234,6 +234,8 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 			}
 			SlimeBionicAnimator.SourceState state = sourceStates.get(sourceIndex);
 			// The chamber keeps the complete gel body in table pose, including its fitted equipment.
+			if (buffer instanceof ComponentBufferSource capture)
+				capture.beginSource(sourceIndex);
 			SurgicalSourceModelRenderer.renderEquipped(preview, source.cubeCount(),
 				SurgicalSourceModelRenderer.visibleCubes(preview, selected, entity.isSheared()),
 				arm == null ? state.offsets() : componentFrame.rotateOffsets(state.offsets(), Map.of()),
