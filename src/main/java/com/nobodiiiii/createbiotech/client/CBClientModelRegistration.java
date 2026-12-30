@@ -210,9 +210,8 @@ final class CBClientModelRegistration {
 			model -> new CTModel(model, new MetalScaffoldingCTBehaviour(CBSpriteShifts.ASURINE_SCAFFOLD,
 				CBSpriteShifts.ASURINE_SCAFFOLD_INSIDE, CBSpriteShifts.ASURINE_CASING)));
 		customBlockModels.register(CreateBiotech.asResource("biotech_casing"),
-			model -> new CTModel(model, new ChamberCasingCTBehaviour()));
-		customBlockModels.register(CreateBiotech.asResource("culture_chamber_core"),
-			model -> new CTModel(model, new ChamberCasingCTBehaviour()));
+			model -> new CTModel(model, new ChamberCasingCTBehaviour(CBSpriteShifts.BIOTECH_CASING)));
+		customBlockModels.register(CreateBiotech.asResource("culture_chamber_core"), ChamberCasingCTBehaviour::coreModel);
 		customBlockModels.register(CreateBiotech.asResource("explosion_proof_casing"),
 			model -> new CTModel(model, new CasingConnectedHorizontalCTBehaviour(
 				CBSpriteShifts.EXPLOSION_PROOF_CASING_SIDE, CBSpriteShifts.EXPLOSION_PROOF_CASING)));

@@ -13,8 +13,12 @@ final class CultureChamberCoreEffects {
     static void install(RuntimeEngine engine) {
         engine.steps().registerJava(PREFIX + "cow", "装入牛的绿图", ctx ->
             ctx.builder().addInstruction(scene -> ChamberPonder.insert(scene, EntityType.COW)));
-        engine.steps().registerJava(PREFIX + "ravager", "装入劫掠兽的绿图", ctx ->
-            ctx.builder().addInstruction(scene -> ChamberPonder.insert(scene, EntityType.RAVAGER)));
+        engine.steps().registerJava(PREFIX + "enderman", "装入末影人的绿图", ctx ->
+            ctx.builder().addInstruction(scene -> ChamberPonder.insert(scene, EntityType.ENDERMAN)));
+        engine.steps().registerJava(PREFIX + "sniffer", "装入嗅探兽的绿图", ctx ->
+            ctx.builder().addInstruction(scene -> ChamberPonder.insert(scene, EntityType.SNIFFER)));
+        engine.steps().registerJava(PREFIX + "ghast", "装入恶魂的绿图", ctx ->
+            ctx.builder().addInstruction(scene -> ChamberPonder.insert(scene, EntityType.GHAST)));
         engine.steps().registerJava(PREFIX + "grow", "培养至长成", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.Growth(false)));
         engine.steps().registerJava(PREFIX + "grow_partial", "培养至中途", ctx ->

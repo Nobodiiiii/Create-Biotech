@@ -1,5 +1,7 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
 
 // Authoring templates expand to the same standard Minecraft/NeoForge JSON.
 // No runtime loader, extra resource lookup, or Python build dependency is involved.
@@ -78,3 +80,53 @@ def generateCompactResources = tasks.register('generateCompactResources') {
 
 sourceSets.main.resources.srcDir(generateCompactResources)
 neoForge.ideSyncTask(generateCompactResources)
+
+// The loose core is edited as a single atlas. Create shifts the entire sprite for a
+// connection, so derive the 8 x 8 variants here and only replace matching casing pixels.
+def blockTextures = layout.projectDirectory.dir('src/main/resources/assets/create_biotech/textures/block')
+def coreAtlas = blockTextures.file('culture_chamber_core/atlas.png')
+def casingSheet = blockTextures.file('biotech_casing_connected.png')
+def generateCoreConnections = tasks.register('generateCoreConnections') {
+    group = 'build'
+    inputs.files(coreAtlas, casingSheet)
+    outputs.dir(layout.buildDirectory.dir('generated/coreConnections'))
+    doLast {
+        def core = ImageIO.read(coreAtlas.asFile)
+        def casing = ImageIO.read(casingSheet.asFile)
+        if (core.width != 48 || core.height != 32 || casing.width != 128 || casing.height != 128)
+            throw new GradleException('Expected a 48x32 core atlas and a 128x128 casing sheet')
+
+        def result = new BufferedImage(8 * core.width, 8 * core.height, BufferedImage.TYPE_INT_ARGB)
+        int[] pixels = core.getRGB(0, 0, core.width, core.height, null, 0, core.width)
+        for (int row = 0; row < 8; row++) {
+            for (int col = 0; col < 8; col++) {
+                int x = col * core.width, y = row * core.height
+                result.setRGB(x, y, core.width, core.height, pixels, 0, core.width)
+                for (int v = 0; v < 16; v++) {
+                    for (int u = 0; u < 16; u++) {
+                        int plain = casing.getRGB(u, v)
+                        int joined = casing.getRGB(col * 16 + u, row * 16 + v)
+                        if (plain == joined || (joined >>> 24) == 0) continue
+                        // Both side panels use the second tile, mirrored on the east face.
+                        for (int offset : [0, 16]) {
+                            if (core.getRGB(offset + u, v) == plain)
+                                result.setRGB(x + offset + u, y + v, joined)
+                        }
+                        // The lid skips the middle four rows of the casing.
+                        if (v < 6 || v >= 10) {
+                            int lidY = v < 6 ? v + 16 : v + 12
+                            if (core.getRGB(u, lidY) == plain)
+                                result.setRGB(x + u, y + lidY, joined)
+                        }
+                    }
+                }
+            }
+        }
+        def target = new File(outputs.files.singleFile, 'assets/create_biotech/textures/block/culture_chamber_core/atlas_connected.png')
+        target.parentFile.mkdirs()
+        ImageIO.write(result, 'png', target)
+    }
+}
+
+sourceSets.main.resources.srcDir(generateCoreConnections)
+neoForge.ideSyncTask(generateCoreConnections)

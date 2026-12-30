@@ -12,8 +12,9 @@
   "operation.extract": "The chamber uses a box only when a funnel extracts the mimic",
   "operation.ports": "Use the side and rear ports for funnels or to pump in Liquid Living Slime",
   "operation.title": "Large Culture Chamber: Cultivation",
-  "oversized.limit": "Widen the base by one block and the Ravager will turn 90° to fit",
-  "oversized.size": "Hover over a Greenprint and hold Alt to see the minimum safe chamber size",
+  "oversized.burst": "Larger creatures burst the chamber",
+  "oversized.limit": "Even larger creatures need a bigger chamber",
+  "oversized.squeeze": "Slightly oversized creatures get squeezed to fit",
   "oversized.title": "Large Culture Chamber: Oversized Creatures",
   "title": "Large Culture Chamber: Introduction"
 }

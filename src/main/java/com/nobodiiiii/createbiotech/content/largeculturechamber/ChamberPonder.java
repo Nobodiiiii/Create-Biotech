@@ -42,15 +42,16 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 
 /** Supply the server side of the cultivation cycle to a scene-local chamber. */
 public final class ChamberPonder {
-	private static final BlockPos CORE = new BlockPos(4, 1, 3);
 	private static final BlockPos FUNNEL = new BlockPos(2, 1, 4);
 	private static final BlockPos PUMP = new BlockPos(6, 1, 4);
+	private static final BlockPos INLET = PUMP.west();
 	private static final BlockPos TANK = new BlockPos(7, 1, 3);
 
 	private ChamberPonder() {}
 
 	private static CultureChamberCoreBlockEntity core(PonderLevel world) {
-		return world.getBlockEntity(CORE) instanceof CultureChamberCoreBlockEntity core ? core : null;
+		// All chamber sizes meet the same pump, even when the holder moves.
+		return LargeCultureChamberBlock.controller(world, INLET, world.getBlockState(INLET));
 	}
 
 	private static CompoundTag progress(CultureChamberCoreBlockEntity core) {
@@ -78,7 +79,15 @@ public final class ChamberPonder {
 			throw new UncheckedIOException(error);
 		}
 		core.readClient(tag, world.registryAccess());
-		GreenprintPreview.growingBody(core.specimen());
+		// Check the actual mesh at insertion, before the pump can consume any fluid.
+		var body = model(world, core);
+		if (body != null)
+			core.fluids().bind(world, body.cultivationSize());
+		if (core.fluids().tooLarge()) {
+			var empty = progress(core);
+			empty.put("Greenprint", new CompoundTag());
+			core.readClient(empty, world.registryAccess());
+		}
 	}
 
 	private static BakedCapturedEntityIcon model(PonderLevel world, CultureChamberCoreBlockEntity core) {
@@ -106,15 +115,8 @@ public final class ChamberPonder {
 		protected void firstTick(PonderScene scene) {
 			pulse.reset();
 			drawn = 0;
-			var world = scene.getWorld();
-			var core = core(world);
-			if (core == null)
-				return;
-			if (world.getBlockEntity(TANK) instanceof FluidTankBlockEntity tank)
+			if (scene.getWorld().getBlockEntity(TANK) instanceof FluidTankBlockEntity tank)
 				tank.markVirtual();
-			var body = model(world, core);
-			if (body != null)
-				core.fluids().bind(world, body.cultivationSize());
 		}
 
 		@Override
@@ -131,9 +133,9 @@ public final class ChamberPonder {
 				return;
 			int elapsed = Math.min(totalTicks - remainingTicks, partial ? 3 * ChamberGrowthPulse.INTERVAL : FILL_TICKS);
 			long consumed = Math.min(Math.ceilDiv(required * elapsed, FILL_TICKS), (long) feed.getTankCapacity(0) * elapsed);
-			// Reserve half the display tank for the second cycle under custom capacity or price settings.
+			// Cap unusually expensive recipes at half the stock at the start of this cycle.
 			var inventory = tank.getTankInventory();
-			long dose = Math.min(required, inventory.getCapacity() / 2);
+			long dose = Math.min(required, (inventory.getFluidAmount() + drawn) / 2);
 			int target = (int) Math.ceilDiv(dose * elapsed, FILL_TICKS);
 			if (target > drawn) {
 				if (inventory.getFluid().getFluid() != CBFluids.LIQUID_LIVING_SLIME.get())
@@ -187,7 +189,7 @@ public final class ChamberPonder {
 		var body = core.prepareBody(world);
 		if (body == null)
 			return;
-		// Match the centered mesh even when the entity origin is behind its nose and horns.
+		// Keep the emerging body centered even when the model extends farther forward than back.
 		var mesh = model(world, core);
 		if (mesh != null)
 			body.setPos(body.position().subtract(mesh.bodyCenterOffset().yRot(-body.getYRot() * Mth.DEG_TO_RAD)));
@@ -262,12 +264,12 @@ public final class ChamberPonder {
 		profile = profile.withNativePreyCubes();
 		var pose = new PoseStack();
 		LargeCultureChamberRenderer.orient(pose, core.facing());
-		var request = new ChamberDeathPacket(CORE, body.getId(), core.growth(0), core.growthMotionTime(0));
+		var request = new ChamberDeathPacket(core.getBlockPos(), body.getId(), core.growth(0), core.growthMotionTime(0));
 		for (var cube : ChamberGrowthRenderer.deathGeometry(core, mesh, pose, request)) {
 			var fragment = SlimeMimicFragmentSpawner.chamberFragment(body, profile, cube);
 			if (fragment == null)
 				continue;
-			fragment.setChamberCore(CORE);
+			fragment.setChamberCore(core.getBlockPos());
 			fragment.setOldPosAndRot();
 			world.addFreshEntity(fragment);
 			falling.add(fragment);
@@ -299,7 +301,7 @@ public final class ChamberPonder {
 			residents = List.of();
 			if (core == null || core.occupants.residents.isEmpty() || ChamberSlimeOutlet.find(world, core).isEmpty())
 				return;
-			var batch = ChamberSlimeBatch.gatherResidents(CORE, core.occupants.residents);
+			var batch = ChamberSlimeBatch.gatherResidents(core.getBlockPos(), core.occupants.residents);
 			residents = world.getEntityList().stream().filter(Slime.class::isInstance).map(Slime.class::cast)
 				.filter(slime -> batch.index(slime.getUUID()) >= 0).toList();
 			if (residents.isEmpty())

@@ -13,6 +13,7 @@ public class CBSpriteShifts {
 		ASURINE_SCAFFOLD = horizontal("asurine_scaffolding/side"),
 		ASURINE_SCAFFOLD_INSIDE = horizontal("asurine_scaffolding/inside"),
 		BIOTECH_CASING = omni("biotech_casing"),
+		CULTURE_CHAMBER_CORE = omni("culture_chamber_core/atlas"),
 		EXPLOSION_PROOF_CASING = omni("explosion_proof_casing"),
 		EXPLOSION_PROOF_CASING_SIDE = omni("explosion_proof_casing_side"),
 		BLAST_PROOF_FRAMED_GLASS = omni("blast_proof_framed_glass");

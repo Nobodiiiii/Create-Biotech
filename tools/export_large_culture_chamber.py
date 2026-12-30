@@ -22,7 +22,6 @@ MODEL_DIR = ASSETS / "models/block" / NAME
 TEXTURE_DIR = ASSETS / "textures/block" / NAME
 ATLAS = "atlas.png"
 ATLAS_SIZE = (128, 128)
-CORE_SIDE_ORIGIN = (67, 64)
 ATLAS_TEXTURE = f"{NAMESPACE}:block/{NAME}/atlas"
 CASING_TEXTURE = f"{NAMESPACE}:block/biotech_casing"
 EPSILON = 1e-7
@@ -276,8 +275,8 @@ def add_corner_cap(caps, faces, bounds, origin, angle, offset):
     add_piece(caps, {"up": faces["up"]}, bounds, surface, origin, "y", angle, shift)
 
 
-def write_core(front):
-    """Open the rear of the stand without changing the assembled part or its greenprint rack."""
+def write_joined_core(front):
+    """Only the floor preview belongs to this export. The loose core has its own model and atlas."""
     elements = deepcopy(front)
     base, = (el for el in elements if el["to"] == [16, 6, 16] and "up" in el["faces"])
     deck, = (el for el in elements if el["to"] == [16, 16, 12] and "up" in el["faces"])
@@ -300,13 +299,13 @@ def write_core(front):
             face["cullface"] = side
         elements.append(element)
 
-    def casing_panel(side, low, high, *, interior=True):
+    def casing_panel(side, low, high):
         # Use the same two strips as the lid, including both blue edges, on each visible inner face.
         tl, bl, br, tr = face_vertices((low, high), side)
         left = [(a + b) // 2 for a, b in zip(tl, bl)]
         right = [(a + b) // 2 for a, b in zip(tr, br)]
-        surface(side, tl, right, {"texture": "#casing", "uv": [0, 0, 16, 6]}, interior=interior)
-        surface(side, left, br, {"texture": "#casing", "uv": [0, 10, 16, 16]}, interior=interior)
+        surface(side, tl, right, {"texture": "#casing", "uv": [0, 0, 16, 6]}, interior=True)
+        surface(side, left, br, {"texture": "#casing", "uv": [0, 10, 16, 16]}, interior=True)
 
     casing_panel("down", (2, 14, 0), (14, 14, 10))
     casing_panel("up", (2, 2, 0), (14, 2, 10))
@@ -314,52 +313,25 @@ def write_core(front):
     casing_panel("west", (14, 2, 0), (14, 14, 10))
     casing_panel("north", (2, 2, 10), (14, 14, 10))
 
-    def panel(side, rect, inset=None, *, texture="#casing", uv=None, mirror=False):
-        # Coordinates run across and down a 16px face.
-        start, bottom, _, right = face_vertices(((0, 0, 0), (16, 16, 16)), side)
-
-        def point(u, v):
-            return [a + (r - a) * u // 16 + (b - a) * v // 16 for a, b, r in zip(start, bottom, right)]
-
+    def window(rect, texture="#casing", uv=None):
         x, y, x1, y1 = rect
         face = {"texture": texture, "uv": list(uv or rect)}
-        if inset is not None:
-            u = CORE_SIDE_ORIGIN[0] + inset[0]
-            v = CORE_SIDE_ORIGIN[1] + inset[1]
-            r, b = u + x1 - x, v + y1 - y
-            if mirror:
-                u, r = r, u
-            face = make_face([(u, v), (u, b), (r, b), (r, v)])
-        surface(side, point(x, y), point(x1, y1), face)
+        surface("north", (16 - x, 16 - y, 0), (16 - x1, 16 - y1, 0), face)
 
     # The glass shares the z=0 plane with the frame. Leave the four blue corner pixels uncovered.
     for rect in ((0, 0, 16, 2), (0, 14, 16, 16), (0, 2, 2, 14), (14, 2, 16, 14)):
-        panel("north", rect)
+        window(rect)
     for x, y in product((2, 13), repeat=2):
-        panel("north", (x, y, x + 1, y + 1))
-    panel("north", (3, 2, 13, 3), texture="#glass", uv=(1, 0, 15, 1))
-    panel("north", (2, 3, 14, 13), texture="#glass", uv=(0, 1, 16, 15))
-    panel("north", (3, 13, 13, 14), texture="#glass", uv=(1, 15, 15, 16))
-
-    def core_model(parts):
-        core = make_model(parts)
-        core["textures"].update(casing=CASING_TEXTURE, glass="minecraft:block/glass")
-        return core
+        window((x, y, x + 1, y + 1))
+    window((3, 2, 13, 3), "#glass", (1, 0, 15, 1))
+    window((2, 3, 14, 13), "#glass", (0, 1, 16, 15))
+    window((3, 13, 13, 14), "#glass", (1, 15, 15, 16))
 
     # A completed floor covers both sides and needs its continuous deck even before the shell forms.
-    top = {"from": [0, 16, 0], "to": [16, 16, 12], "faces": {"up": joined_top}}
-    write_json(MODEL_DIR / "core_joined.json", core_model([*elements, top]))
-
-    casing_panel("up", (0, 16, 0), (16, 16, 12), interior=False)
-    for side in ("west", "east"):
-        east = side == "east"
-        for rect, inset in (
-                ((0, 0, 12, 3), None), ((0, 3, 3, 13), None), ((3, 3, 12, 10), (0, 0)),
-                ((3, 10, 13, 13), (0, 7)), ((13, 10, 16, 13), None), ((0, 13, 16, 16), None)):
-            x, y, x1, y1 = rect
-            panel(side, (16 - x1, y, 16 - x, y1) if east else rect, inset, mirror=east)
-
-    write_json(ASSETS / "models/block" / f"{CORE_NAME}.json", core_model(elements))
+    elements.append({"from": [0, 16, 0], "to": [16, 16, 12], "faces": {"up": joined_top}})
+    core = make_model(elements)
+    core["textures"].update(casing=CASING_TEXTURE, glass="minecraft:block/glass")
+    write_json(MODEL_DIR / "core_joined.json", core)
 
 
 def write_preview(caps):
@@ -536,7 +508,7 @@ def main():
     block_elements.extend(extend_lid(cover, block_elements[31]))
     if full:
         write_preview(caps)
-        write_core(block_elements[7])
+        write_joined_core(block_elements[7])
         TEXTURE_DIR.mkdir(parents=True, exist_ok=True)
         for name, sample in PORT_SAMPLES.items():
             write_json(MODEL_DIR / f"port_{name}.json", make_model(rims[sample]))
