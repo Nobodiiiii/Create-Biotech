@@ -31,13 +31,17 @@ Java 输出使用直接参数调用，每个分段独立成方法，例如 `scen
 
 `create_biotech:culture_chamber_core` 只绑定培养仓核心，分为介绍、搭建、运作、取换绿图和超大生物五章。场景见 `ponder/generated/scenes/GeneratedCultureChamberCore_b414eb9e.java`，中英文字幕在 `assets/create_biotech/ponderer/texts/culture_chamber_core/`。
 
-各章共用 `generated/ponderer/basic_xl` 底板。`assets/create_biotech/ponder/generated/create_biotech/culture_chamber_core/` 中的 `base` 和 `walls` 分别展示拼合的底座和三层玻璃板。`standard` 为 3×4×3，搭建章的 `expanded` 为 5×5×4。最后一章在同一个 3×3 底面的 `standard` 中先展示末影人受压长成，再让嗅探兽撑破仓壁，随后换用 5×8×5 的 `tall` 培养恶魂。每个例子各配一句字幕。所有核心朝北，`tall` 的核心在 `(4, 1, 2)`，其余在 `(4, 1, 3)`。
+各章共用 `generated/ponderer/basic_xl` 底板。`assets/create_biotech/ponder/generated/create_biotech/culture_chamber_core/` 中的 `base` 和 `walls` 分别展示拼合的底座和三层玻璃板。搭建章依次展示 3×4×3 的 `standard`、5×5×4 的 `expanded` 和 7×6×5 的 `large`。最后一章在同一个 3×3 底面的 `standard` 中先展示末影人受压长成，再让嗅探兽撑破仓壁，随后换用 5×8×5 的 `tall` 培养恶魂。每个例子各配一句字幕。所有核心朝北，`tall` 的核心在 `(4, 1, 2)`，其余在 `(4, 1, 3)`。
 
 每个有生长动画的章节都在 `(6, 0, 3)` 放置 `supply`。底板外的大齿轮以 16 RPM 带动小齿轮，传动轴和另一枚小齿轮驱动朝西的机械泵。2×2×2 储罐的控制器在 `(7, 1, 3)`，默认装有 64,000 mB 液态活体史莱姆，随供料降低液面。换仓时保留这套装置，通过 `(5, 1, 4)` 的进液口查找核心。齿轮速比和储罐窗口布局分别参见 `ref/1.21.1/Create/src/main/java/com/simibubi/create/content/kinetics/RotationPropagator.java` 和 `ref/1.21.1/Create/src/main/java/com/simibubi/create/content/fluids/tank/FluidTankBlockEntity.java`。
 
-五章保持默认视角。搭建章按底座、仓壁和顶盖分步展示，每组一次出现。其余四章在底板出现后同时放好仓体、供液装置和该章用到的漏斗。运作章和超大生物章都在 `(2, 1, 4)` 用同一个朝西的漏斗送入空纸箱和取出成品。扳手切换其 `extracting` 状态，沿用 `ref/1.21.1/Create/src/main/java/com/simibubi/create/content/logistics/funnel/FunnelBlock.java` 的 `onWrenched` 逻辑。末影人装箱送走后撤下漏斗，嗅探兽爆仓后以活体离场。绿图操作提示带 `PonderGreenprint` 标记，仅用于显示已写入的图标。
+五章保持默认视角。底板用 `showStructure` 播放原生 15 刻入场动画。相邻两组的起始时间相隔 10 刻，组内使用 `simultaneous`，时长 15 刻，间隔 0 刻。搭建章先后展示底板、核心和整组底座机壳，再分步展示仓壁和顶盖。其余四章的仓体、供液装置和该章用到的漏斗在底板开始入场 10 刻后同步入场。
 
-`ponderext/CultureChamberCoreEffects.java` 注册动作，`content/largeculturechamber/ChamberPonder.java` 复用培养仓的绿图快照、生长、装箱和解体逻辑。取图时按当前模型的体块生成碎块，收集时沿用这些碎块变成的史莱姆。等待、操作提示、漏斗换向和仓壁破裂均在可编辑的场景中。嗅探兽的受压姿态比实际游戏多展示 40 刻。`burst` 与移除仓壁和顶盖同步，模型舒展 12 刻后放出活体。
+底座拼合、仓体成型、爆仓后底座复原和尺寸切换都在原位更新，不重复播放入场动画。参照苦力怕爆破室的搭建章，每隔 30 刻展示下一档尺寸。拆除旧结构与显示新结构在同一刻完成，保留破坏粒子。搭建章的核心固定在正面中央 `(4, 1, 3)`，两次扩建均向左右各扩一格。超大生物章换仓时拆掉爆仓后留下的整座底座，保留供液装置。
+
+运作章和超大生物章都在 `(2, 1, 4)` 用同一个朝西的漏斗送入空纸箱和取出成品。扳手切换其 `extracting` 状态，沿用 `ref/1.21.1/Create/src/main/java/com/simibubi/create/content/logistics/funnel/FunnelBlock.java` 的 `onWrenched` 逻辑。末影人装箱送走后撤下漏斗，嗅探兽爆仓后以活体离场。绿图操作提示带 `PonderGreenprint` 标记，仅用于显示已写入的图标。
+
+`ponderext/CultureChamberCoreEffects.java` 注册动作，`content/largeculturechamber/ChamberPonder.java` 复用培养仓的绿图快照、生长、装箱和解体逻辑。取换绿图章在牛生长途中直接换上羊的绿图。`Exchange` 先按牛当前的体块生成碎块，再在同一刻换图。收集史莱姆时保留羊的绿图和供液参数，舱门关闭 10 刻后开始培养羊，长成后才空手取图。等待、操作提示、漏斗换向和仓壁破裂均在可编辑的场景中。嗅探兽的受压姿态比实际游戏多展示 40 刻。`burst` 与移除仓壁和顶盖同步，模型舒展 12 刻后放出活体。
 
 ## 动力捕捉网
 

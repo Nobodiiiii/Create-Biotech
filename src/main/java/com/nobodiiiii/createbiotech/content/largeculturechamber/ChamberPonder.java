@@ -5,6 +5,8 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.nobodiiiii.createbiotech.content.cardboardbox.BakedCapturedEntityIcon;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CardboardBoxEntity;
@@ -54,24 +56,38 @@ public final class ChamberPonder {
 		return LargeCultureChamberBlock.controller(world, INLET, world.getBlockState(INLET));
 	}
 
-	private static CompoundTag progress(CultureChamberCoreBlockEntity core) {
+	private static CompoundTag newCycle(CultureChamberCoreBlockEntity core) {
 		CompoundTag tag = new CompoundTag();
 		core.dimensions().write(tag);
 		return tag;
 	}
 
-	public static void insert(PonderScene scene, EntityType<? extends Mob> type) {
-		var world = scene.getWorld();
-		var core = core(world);
-		if (core == null)
+	// Gathering and ejecting the previous body's slimes must keep the new Greenprint's feed binding.
+	private static CompoundTag progress(CultureChamberCoreBlockEntity core) {
+		var tag = newCycle(core);
+		core.fluids().writeClient(tag);
+		return tag;
+	}
+
+	private static void clearGreenprint(PonderLevel world, CultureChamberCoreBlockEntity core) {
+		var tag = newCycle(core);
+		tag.put("Greenprint", new CompoundTag());
+		core.readClient(tag, world.registryAccess());
+	}
+
+	private static void changeGreenprint(PonderLevel world, CultureChamberCoreBlockEntity core,
+		@Nullable EntityType<? extends Mob> type) {
+		if (type == null) {
+			clearGreenprint(world, core);
 			return;
+		}
 		// The introduction records the animal shown beside the chamber. Other chapters start independently.
 		var donor = world.getEntityList().stream().filter(Mob.class::isInstance).map(Mob.class::cast)
 			.filter(mob -> mob.getType() == type && mob.isAlive()).findFirst().orElseGet(() -> type.create(world));
 		if (donor == null)
 			return;
 		var paper = GreenprintItem.create("Ponder", EntityType.getKey(type).getPath() + ".nbt");
-		var tag = progress(core);
+		var tag = newCycle(core);
 		tag.put("Greenprint", paper.save(world.registryAccess()));
 		try {
 			tag.put("Specimen", GreenprintData.capture(donor));
@@ -83,11 +99,8 @@ public final class ChamberPonder {
 		var body = model(world, core);
 		if (body != null)
 			core.fluids().bind(world, body.cultivationSize());
-		if (core.fluids().tooLarge()) {
-			var empty = progress(core);
-			empty.put("Greenprint", new CompoundTag());
-			core.readClient(empty, world.registryAccess());
-		}
+		if (core.fluids().tooLarge())
+			clearGreenprint(world, core);
 	}
 
 	private static BakedCapturedEntityIcon model(PonderLevel world, CultureChamberCoreBlockEntity core) {
@@ -152,7 +165,6 @@ public final class ChamberPonder {
 				&& event != ChamberGrowthPulse.Event.READY)
 				return;
 			var tag = progress(core);
-			feed.writeClient(tag);
 			tag.putLong("Consumed", consumed);
 			pulse.write(tag);
 			core.readClient(tag, world.registryAccess());
@@ -199,10 +211,16 @@ public final class ChamberPonder {
 		world.addFreshEntity(body);
 	}
 
-	/** Complete morphs after the world's entity tick, when it is safe to add their live slimes. */
-	public static final class Removal extends PonderInstruction {
+	/** Resolve the previous body before changing the paper, then let its fragments finish morphing. */
+	public static final class Exchange extends PonderInstruction {
+		@Nullable
+		private final EntityType<? extends Mob> replacement;
 		private final List<SlimeMimicCubeEntity> falling = new ArrayList<>();
 		private boolean started;
+
+		public Exchange(@Nullable EntityType<? extends Mob> replacement) {
+			this.replacement = replacement;
+		}
 
 		@Override
 		public void reset(PonderScene scene) {
@@ -230,9 +248,7 @@ public final class ChamberPonder {
 					emerge(scene);
 				else if (core.fluids().consumed() > 0)
 					shatter(world, core, falling);
-				var tag = progress(core);
-				tag.put("Greenprint", new CompoundTag());
-				core.readClient(tag, world.registryAccess());
+				changeGreenprint(world, core, replacement);
 			}
 			for (var it = falling.iterator(); it.hasNext();) {
 				var fragment = it.next();
@@ -278,7 +294,6 @@ public final class ChamberPonder {
 
 	private static void hatch(PonderScene scene, CultureChamberCoreBlockEntity core, ChamberSlimeBatch batch) {
 		var tag = progress(core);
-		core.fluids().writeClient(tag);
 		if (batch != null)
 			batch.write(tag);
 		tag.putInt("ReleaseTicks", CultureChamberCoreBlockEntity.RELEASE_TICKS);

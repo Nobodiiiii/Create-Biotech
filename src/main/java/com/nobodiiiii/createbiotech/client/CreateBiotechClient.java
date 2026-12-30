@@ -320,8 +320,6 @@ public class CreateBiotechClient {
 				CBSpriteShifts.ASURINE_CASING);
 			CreateClient.CASING_CONNECTIVITY.make(CBBlocks.BIOTECH_CASING.get(),
 				CBSpriteShifts.BIOTECH_CASING, ChamberCasingCTBehaviour::usesCasing);
-			CreateClient.CASING_CONNECTIVITY.make(CBBlocks.CULTURE_CHAMBER_CORE.get(),
-				CBSpriteShifts.BIOTECH_CASING, ChamberCasingCTBehaviour::usesCasing);
 			CreateClient.CASING_CONNECTIVITY.makeCasing(CBBlocks.EXPLOSION_PROOF_CASING.get(),
 				CBSpriteShifts.EXPLOSION_PROOF_CASING_SIDE);
 			CreateClient.CASING_CONNECTIVITY.make(CBBlocks.CREEPER_BLAST_CHAMBER.get(),

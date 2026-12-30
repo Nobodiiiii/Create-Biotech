@@ -12,19 +12,21 @@ final class CultureChamberCoreEffects {
 
     static void install(RuntimeEngine engine) {
         engine.steps().registerJava(PREFIX + "cow", "装入牛的绿图", ctx ->
-            ctx.builder().addInstruction(scene -> ChamberPonder.insert(scene, EntityType.COW)));
+            ctx.builder().addInstruction(new ChamberPonder.Exchange(EntityType.COW)));
+        engine.steps().registerJava(PREFIX + "sheep", "换上羊的绿图", ctx ->
+            ctx.builder().addInstruction(new ChamberPonder.Exchange(EntityType.SHEEP)));
         engine.steps().registerJava(PREFIX + "enderman", "装入末影人的绿图", ctx ->
-            ctx.builder().addInstruction(scene -> ChamberPonder.insert(scene, EntityType.ENDERMAN)));
+            ctx.builder().addInstruction(new ChamberPonder.Exchange(EntityType.ENDERMAN)));
         engine.steps().registerJava(PREFIX + "sniffer", "装入嗅探兽的绿图", ctx ->
-            ctx.builder().addInstruction(scene -> ChamberPonder.insert(scene, EntityType.SNIFFER)));
+            ctx.builder().addInstruction(new ChamberPonder.Exchange(EntityType.SNIFFER)));
         engine.steps().registerJava(PREFIX + "ghast", "装入恶魂的绿图", ctx ->
-            ctx.builder().addInstruction(scene -> ChamberPonder.insert(scene, EntityType.GHAST)));
+            ctx.builder().addInstruction(new ChamberPonder.Exchange(EntityType.GHAST)));
         engine.steps().registerJava(PREFIX + "grow", "培养至长成", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.Growth(false)));
         engine.steps().registerJava(PREFIX + "grow_partial", "培养至中途", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.Growth(true)));
         engine.steps().registerJava(PREFIX + "remove", "取下绿图", ctx ->
-            ctx.builder().addInstruction(new ChamberPonder.Removal()));
+            ctx.builder().addInstruction(new ChamberPonder.Exchange(null)));
         engine.steps().registerJava(PREFIX + "burst", "破仓后舒展并放出拟态生物", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.Burst()));
         engine.steps().registerJava(PREFIX + "collect", "收集并排出史莱姆", ctx ->

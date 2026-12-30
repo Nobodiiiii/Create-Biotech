@@ -97,6 +97,15 @@ public final class GeneratedPetriDish_e1d501ea {
         scene.idle(20);
         scene.keyframe().showText(text("scene_1.text_5"), new Vec3(0.5d, 2.0d, 3.5d), 120, null, true);
         scene.idle(130);
+        scene.keyframe().clearEntities(true, "minecraft:villager", null, null, null, "simultaneous", 16, "up");
+        scene.hideSection(new BlockPos(2, 1, 2), new BlockPos(6, 3, 3), 16, "up");
+        scene.hideSection(new BlockPos(7, 0, 3), null, 16, "east");
+        scene.idle(20);
+        scene.showExtraStructure("create_biotech:generated/ponderer/basic_l", new BlockPos(0, 0, 0), 0.0f, false, true, false, "none", null, null, true, null, "down");
+        scene.showExtraStructure("create_biotech:generated/create_biotech/culture_chamber_core/standard", new BlockPos(3, 1, 2), 0.0f, false, false, false, "simultaneous", 20, 1, true, null, "down");
+        scene.idle(20);
+        scene.showText(text("scene_1.text_6"), new Vec3(4.5d, 2.8d, 2.1d), 120, null, true);
+        scene.idle(130);
         return scene.build();
     }
 
