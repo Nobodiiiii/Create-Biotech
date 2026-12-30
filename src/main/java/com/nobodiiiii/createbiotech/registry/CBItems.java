@@ -32,7 +32,7 @@ import com.nobodiiiii.createbiotech.content.magmacubeburner.MagmaCubeBurnerItem;
 import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltConnectorItem;
 import com.nobodiiiii.createbiotech.content.processing.basin.CapturedSmallSlimeItem;
 import com.nobodiiiii.createbiotech.content.slimebelt.SlimeBeltConnectorItem;
-import com.nobodiiiii.createbiotech.content.slimeculturechamber.SlimeCultureChamberItem;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.LargeCultureChamberItem;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintAndQuillItem;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
 import com.nobodiiiii.createbiotech.content.smartglue.SmartSuperGlueItem;
@@ -129,11 +129,11 @@ public class CBItems {
 	public static final DeferredHolder<Item, Item> PETRI_DISH = ITEMS.register("petri_dish",
 		() -> new BlockItem(CBBlocks.PETRI_DISH.get(), new Item.Properties()));
 
-	public static final DeferredHolder<Item, Item> SLIME_CULTURE_CHAMBER = ITEMS.register("slime_culture_chamber",
-		() -> new SlimeCultureChamberItem(CBBlocks.SLIME_CULTURE_CHAMBER.get(), new Item.Properties()));
-
 	public static final DeferredHolder<Item, Item> LARGE_CULTURE_CHAMBER = ITEMS.register("large_culture_chamber",
-		() -> new BlockItem(CBBlocks.LARGE_CULTURE_CHAMBER.get(), new Item.Properties()));
+		() -> new LargeCultureChamberItem(CBBlocks.LARGE_CULTURE_CHAMBER.get(), new Item.Properties()));
+
+	public static final DeferredHolder<Item, Item> CULTURE_CHAMBER_CORE = ITEMS.register("culture_chamber_core",
+		() -> new BlockItem(CBBlocks.CULTURE_CHAMBER_CORE.get(), new Item.Properties()));
 
 	public static final DeferredHolder<Item, Item> EMPTY_COMPUTER = ITEMS.register("empty_biocomputer",
 		() -> new DoubleHighBlockItem(CBBlocks.EMPTY_COMPUTER.get(), new Item.Properties()));

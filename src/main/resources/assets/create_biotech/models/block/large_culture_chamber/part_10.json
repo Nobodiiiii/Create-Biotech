@@ -1,0 +1,43 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "minecraft:block/glass",
+    "atlas": "create_biotech:block/large_culture_chamber/atlas"
+  },
+  "render_type": "minecraft:cutout",
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        7
+      ],
+      "to": [
+        16,
+        16,
+        7
+      ],
+      "faces": {
+        "north": {
+          "texture": "#atlas",
+          "uv": [
+            1.375,
+            10.75,
+            3.375,
+            12.75
+          ]
+        },
+        "south": {
+          "texture": "#atlas",
+          "uv": [
+            3.375,
+            10.75,
+            1.375,
+            12.75
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -2,8 +2,8 @@ package com.nobodiiiii.createbiotech.client;
 
 import static net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING;
 
-import com.nobodiiiii.createbiotech.content.slimeculturechamber.BiotechCasingBlock;
-import com.nobodiiiii.createbiotech.content.slimeculturechamber.LargeCultureChamberBlock;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.BiotechCasingBlock;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.CultureChamberCoreBlock;
 import com.simibubi.create.content.decoration.encasing.EncasedCTBehaviour;
 import com.simibubi.create.foundation.block.connected.CTType;
 
@@ -19,8 +19,8 @@ final class ChamberCasingCTBehaviour extends EncasedCTBehaviour {
 	}
 
 	static boolean usesCasing(BlockState state, Direction face) {
-		if (state.getBlock() instanceof LargeCultureChamberBlock)
-			return !state.getValue(LargeCultureChamberBlock.JOINED)
+		if (state.getBlock() instanceof CultureChamberCoreBlock)
+			return !state.getValue(CultureChamberCoreBlock.JOINED)
 				&& face != Direction.DOWN && face != state.getValue(FACING);
 		return BiotechCasingBlock.plain(state);
 	}
@@ -33,13 +33,13 @@ final class ChamberCasingCTBehaviour extends EncasedCTBehaviour {
 
 	@Override
 	protected Direction getUpDirection(BlockAndTintGetter world, BlockPos pos, BlockState state, Direction face) {
-		return face == Direction.UP && state.getBlock() instanceof LargeCultureChamberBlock
+		return face == Direction.UP && state.getBlock() instanceof CultureChamberCoreBlock
 			? state.getValue(FACING).getOpposite() : super.getUpDirection(world, pos, state, face);
 	}
 
 	@Override
 	protected Direction getRightDirection(BlockAndTintGetter world, BlockPos pos, BlockState state, Direction face) {
-		return face == Direction.UP && state.getBlock() instanceof LargeCultureChamberBlock
+		return face == Direction.UP && state.getBlock() instanceof CultureChamberCoreBlock
 			? state.getValue(FACING).getClockWise() : super.getRightDirection(world, pos, state, face);
 	}
 
@@ -47,10 +47,10 @@ final class ChamberCasingCTBehaviour extends EncasedCTBehaviour {
 	public boolean connectsTo(BlockState state, BlockState other, BlockAndTintGetter world, BlockPos pos,
 		BlockPos otherPos, Direction face) {
 		// Test the same step from both sides of a seam so the casing keeps its exposed rim too.
-		if (state.getBlock() instanceof LargeCultureChamberBlock) {
+		if (state.getBlock() instanceof CultureChamberCoreBlock) {
 			if (other.is(state.getBlock()) || acrossStep(state, pos, otherPos, face))
 				return false;
-		} else if (other.getBlock() instanceof LargeCultureChamberBlock && acrossStep(other, otherPos, pos, face))
+		} else if (other.getBlock() instanceof CultureChamberCoreBlock && acrossStep(other, otherPos, pos, face))
 			return false;
 		return super.connectsTo(state, other, world, pos, otherPos, face);
 	}

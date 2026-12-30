@@ -24,7 +24,7 @@ import com.nobodiiiii.createbiotech.content.magmabelt.MagmaBeltRenderer;
 import com.nobodiiiii.createbiotech.content.magmacubeburner.MagmaCubeBurnerRenderer;
 import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltRenderer;
 import com.nobodiiiii.createbiotech.content.petridish.PetriDishRenderer;
-import com.nobodiiiii.createbiotech.content.slimeculturechamber.SlimeCultureChamberRenderer;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.LargeCultureChamberRenderer;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTableRenderer;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalKitItem;
 import com.nobodiiiii.createbiotech.content.schrodingerscat.SchrodingersCatRenderer;
@@ -105,7 +105,7 @@ final class CBClientRenderRegistration {
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.SHULKER_TELEPORTER.get(), ShulkerTeleporterRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.BONE_RATCHET.get(), BoneRatchetRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.PETRI_DISH.get(), PetriDishRenderer::new);
-		event.registerBlockEntityRenderer(CBBlockEntityTypes.SLIME_CULTURE_CHAMBER.get(), SlimeCultureChamberRenderer::new);
+		event.registerBlockEntityRenderer(CBBlockEntityTypes.LARGE_CULTURE_CHAMBER.get(), LargeCultureChamberRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.SURGICAL_TABLE.get(), SurgicalTableRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.BUTTER_CAT_ENGINE.get(), ButterCatEngineRenderer::new);
 		event.registerBlockEntityRenderer(CBBlockEntityTypes.ALLAY_PORT.get(), AllayPortRenderer::new);

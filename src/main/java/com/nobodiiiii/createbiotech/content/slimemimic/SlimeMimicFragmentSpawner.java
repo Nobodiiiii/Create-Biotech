@@ -29,6 +29,11 @@ public final class SlimeMimicFragmentSpawner {
 
 	public static boolean spawn(ServerLevel level, MimicProfile profile, int cube, List<Vec3> corners,
 		@Nullable java.util.UUID owner, boolean livestock) {
+		return spawn(level, profile, cube, corners, owner, livestock, null);
+	}
+
+	static boolean spawn(ServerLevel level, MimicProfile profile, int cube, List<Vec3> corners,
+		@Nullable java.util.UUID owner, boolean livestock, @Nullable SlimeMimicDeathImpulse impulse) {
 		if (level == null || profile == null || profile.isProsthetic() || cube < 0)
 			return false;
 		Measure measure = measure(corners);
@@ -40,6 +45,8 @@ public final class SlimeMimicFragmentSpawner {
 		if (fragment == null)
 			return false;
 		fragment.setSlimeOwner(owner, livestock);
+		if (impulse != null)
+			impulse.launch(fragment, measure.center);
 		return level.addFreshEntity(fragment);
 	}
 

@@ -39,7 +39,7 @@ public enum CBFeature {
 		"frog_stomach_secretion", "frog_digestive_tract", "frog_digestive_tract_wall", "frog_digestive_tract_valve",
 		"frog_stomach_sealed_mucosa", "frog_tail_opening"),
 	GHAST_HOT_AIR_BALLOON("ghastHotAirBalloon", "ghast_hot_air_balloon_assembly_station", "ghast_helm"),
-	LARGE_CULTURE_CHAMBER("largeCultureChamber", "large_culture_chamber"),
+	LARGE_CULTURE_CHAMBER("largeCultureChamber", "culture_chamber_core", "large_culture_chamber"),
 	LIQUID_LIVING_SLIME("liquidLivingSlime", "liquid_living_slime"),
 	MAGMA_BELT("magmaBelt", "magma_belt"),
 	PETRI_DISH("petriDish", "petri_dish"),

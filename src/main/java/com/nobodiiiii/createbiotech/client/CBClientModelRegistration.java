@@ -19,8 +19,8 @@ import com.nobodiiiii.createbiotech.content.capturenet.client.PoweredCaptureNetR
 import com.nobodiiiii.createbiotech.content.explosionproofitemvault.ExplosionProofItemVaultCTBehaviour;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogBeltExtension;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogVariant;
-import com.nobodiiiii.createbiotech.content.slimeculturechamber.ChamberHatch;
-import com.nobodiiiii.createbiotech.content.slimeculturechamber.SlimeCultureChamberRenderer;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.ChamberHatch;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.LargeCultureChamberRenderer;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalTableModel;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalKitItemModel;
@@ -67,7 +67,7 @@ final class CBClientModelRegistration {
 		java.util.function.Consumer<net.minecraft.resources.ResourceLocation> register = location ->
 			event.register(new ModelResourceLocation(location, ModelResourceLocation.STANDALONE_VARIANT));
 		register.accept(ComputerRenderer.LEVER.modelLocation());
-		register.accept(SlimeCultureChamberRenderer.PAPER.modelLocation());
+		register.accept(LargeCultureChamberRenderer.PAPER.modelLocation());
 		register.accept(ChamberHatch.LEFT.modelLocation());
 		register.accept(ChamberHatch.RIGHT.modelLocation());
 		MachineCreatureModels.allPartials()
@@ -209,7 +209,7 @@ final class CBClientModelRegistration {
 				CBSpriteShifts.ASURINE_SCAFFOLD_INSIDE, CBSpriteShifts.ASURINE_CASING)));
 		customBlockModels.register(CreateBiotech.asResource("biotech_casing"),
 			model -> new CTModel(model, new ChamberCasingCTBehaviour()));
-		customBlockModels.register(CreateBiotech.asResource("large_culture_chamber"),
+		customBlockModels.register(CreateBiotech.asResource("culture_chamber_core"),
 			model -> new CTModel(model, new ChamberCasingCTBehaviour()));
 		customBlockModels.register(CreateBiotech.asResource("explosion_proof_casing"),
 			model -> new CTModel(model, new CasingConnectedHorizontalCTBehaviour(

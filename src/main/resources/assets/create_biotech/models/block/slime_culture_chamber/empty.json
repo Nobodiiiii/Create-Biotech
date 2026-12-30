@@ -1,7 +1,0 @@
-{
-  "parent": "minecraft:block/block",
-  "ambientocclusion": false,
-  "textures": {
-    "particle": "create_biotech:block/slime_culture_chamber/atlas"
-  }
-}

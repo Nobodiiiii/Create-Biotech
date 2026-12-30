@@ -38,7 +38,8 @@ public final class SlimeShellRenderType {
 	private static final Function<ResourceLocation, RenderType> TYPES = Util.memoize(texture -> {
 		RenderType material = RenderType.create("create_biotech_slime_shell", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS,
 			RenderType.TRANSIENT_BUFFER_SIZE, true, true, RenderType.CompositeState.builder()
-				.setShaderState(RenderStateShard.RENDERTYPE_ENTITY_TRANSLUCENT_CULL_SHADER)
+				// Match SlimeOuterLayer's entityTranslucent shader. The cull variant ignores the overlay in 1.21.1.
+				.setShaderState(RenderStateShard.RENDERTYPE_ENTITY_TRANSLUCENT_SHADER)
 				.setTextureState(new RenderStateShard.TextureStateShard(texture, false, false))
 				.setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
 				.setCullState(RenderStateShard.CULL)
@@ -113,11 +114,24 @@ public final class SlimeShellRenderType {
 
 	private static final class ShaderShell extends RenderType {
 		private final RenderType material;
+		private boolean stateActive;
 
 		private ShaderShell(RenderType material) {
 			super("create_biotech_shader_slime_shell", material.format(), material.mode(), material.bufferSize(),
 				material.affectsCrumbling(), false, material::setupRenderState, material::clearRenderState);
 			this.material = material;
+		}
+
+		@Override
+		public void setupRenderState() {
+			super.setupRenderState();
+			stateActive = true;
+		}
+
+		@Override
+		public void clearRenderState() {
+			stateActive = false;
+			super.clearRenderState();
 		}
 
 		@Override
@@ -136,11 +150,16 @@ public final class SlimeShellRenderType {
 			vertices.bind();
 			try {
 				vertices.upload(mesh);
-				setupRenderState();
+				// Iris can bind the material once for several mesh segments. Only the owner
+				// of that binding may tear down the overlay texture.
+				boolean bindHere = !stateActive;
+				if (bindHere)
+					setupRenderState();
 				try {
 					drawNearestSurface(vertices);
 				} finally {
-					clearRenderState();
+					if (bindHere)
+						clearRenderState();
 				}
 			} finally {
 				VertexBuffer.unbind();

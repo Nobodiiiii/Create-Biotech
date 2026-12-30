@@ -10,7 +10,8 @@ import net.minecraft.client.renderer.RenderType;
 
 /** Optional mesh capture that keeps a visible component together across material passes. */
 public interface ComponentBufferSource extends MultiBufferSource {
-	MultiBufferSource nextComponent();
+	/** Volume from the captured cuboid's own edges, before gel inset. A sheet has zero volume. */
+	MultiBufferSource nextComponent(double volume);
 
 	/** Keep component boundaries when a renderer wraps the outgoing vertex stream. */
 	static MultiBufferSource wrap(MultiBufferSource source, UnaryOperator<VertexConsumer> transform) {
@@ -26,8 +27,8 @@ public interface ComponentBufferSource extends MultiBufferSource {
 		}
 		return new ComponentBufferSource() {
 			@Override
-			public MultiBufferSource nextComponent() {
-				MultiBufferSource component = parts.nextComponent();
+			public MultiBufferSource nextComponent(double volume) {
+				MultiBufferSource component = parts.nextComponent(volume);
 				return type -> transform.apply(component.getBuffer(type));
 			}
 

@@ -112,7 +112,8 @@ public class CBEntityTypes {
 			.<SlimeMimicCubeEntity>of(SlimeMimicCubeEntity::new, MobCategory.MISC)
 			.sized(0.5F, 0.5F)
 			.setTrackingRange(10)
-			.setUpdateInterval(1)
+			// Both sides simulate flight. Impact and morph changes trigger immediate corrections.
+			.setUpdateInterval(3)
 			.setShouldReceiveVelocityUpdates(true)
 			.build("slime_mimic_cube"));
 

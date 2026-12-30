@@ -1,0 +1,12 @@
+{
+  "variants": {
+    "facing=south,joined=false": {"model": "create_biotech:block/culture_chamber_core"},
+    "facing=south,joined=true": {"model": "create_biotech:block/large_culture_chamber/part_7"},
+    "facing=west,joined=false": {"model": "create_biotech:block/culture_chamber_core", "y": 90},
+    "facing=west,joined=true": {"model": "create_biotech:block/large_culture_chamber/part_7", "y": 90},
+    "facing=north,joined=false": {"model": "create_biotech:block/culture_chamber_core", "y": 180},
+    "facing=north,joined=true": {"model": "create_biotech:block/large_culture_chamber/part_7", "y": 180},
+    "facing=east,joined=false": {"model": "create_biotech:block/culture_chamber_core", "y": 270},
+    "facing=east,joined=true": {"model": "create_biotech:block/large_culture_chamber/part_7", "y": 270}
+  }
+}

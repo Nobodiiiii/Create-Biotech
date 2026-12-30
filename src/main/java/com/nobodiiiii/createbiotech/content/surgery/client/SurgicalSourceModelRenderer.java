@@ -353,11 +353,20 @@ public final class SurgicalSourceModelRenderer {
 	/** Renders exactly one captured cuboid without duplicating model-wide non-cuboid extras. */
 	public static SurgicalModelRenderContext.Snapshot renderSingleCube(MimicProfile profile,
 		int cube, PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+		var fragment = fragment(profile, cube);
+		if (fragment != null)
+			fragment.render(poseStack, buffer, packedLight);
+		return new SurgicalModelRenderContext.Snapshot(fragment == null ? 0 : fragment.sourceCubeCount(), java.util.List.of());
+	}
+
+	/** One cuboid without model-wide effects. Valid until the next resource reload. */
+	@Nullable
+	public static SurgicalCapturedRenderPlan.Fragment fragment(MimicProfile profile, int cube) {
 		LivingEntity preview = preview(profile);
 		if (preview == null)
-			return new SurgicalModelRenderContext.Snapshot(0, java.util.List.of());
+			return null;
 		preparePreview(preview, 0.0f);
-		return SurgicalSourcePlanCache.plan(preview, 0.0f).renderSingleCube(poseStack, buffer, packedLight, cube);
+		return SurgicalSourcePlanCache.plan(preview, 0.0f).fragment(cube);
 	}
 
 	/** Returns the neutral-pose source geometry used to align one released cuboid to its entity. */

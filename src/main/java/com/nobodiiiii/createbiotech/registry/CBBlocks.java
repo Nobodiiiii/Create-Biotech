@@ -49,9 +49,9 @@ import com.nobodiiiii.createbiotech.content.prosthetic.ProstheticJointBlock;
 import com.nobodiiiii.createbiotech.content.powerbelt.PowerBeltBlock;
 import com.nobodiiiii.createbiotech.content.slimebelt.SlimeBeltBlock;
 import com.nobodiiiii.createbiotech.content.slimeclutch.SlimeClutchBlock;
-import com.nobodiiiii.createbiotech.content.slimeculturechamber.BiotechCasingBlock;
-import com.nobodiiiii.createbiotech.content.slimeculturechamber.LargeCultureChamberBlock;
-import com.nobodiiiii.createbiotech.content.slimeculturechamber.SlimeCultureChamberBlock;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.BiotechCasingBlock;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.CultureChamberCoreBlock;
+import com.nobodiiiii.createbiotech.content.largeculturechamber.LargeCultureChamberBlock;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintTableBlock;
 import com.nobodiiiii.createbiotech.content.squidprinter.SquidPrinterBlock;
 import com.nobodiiiii.createbiotech.content.surgery.SurgicalKitBlock;
@@ -177,15 +177,17 @@ public class CBBlocks {
 			.mapColor(MapColor.METAL)
 			.noOcclusion()));
 
-	public static final DeferredHolder<Block, SlimeCultureChamberBlock> SLIME_CULTURE_CHAMBER =
-		BLOCKS.register("slime_culture_chamber",
-			() -> new SlimeCultureChamberBlock(CBSharedProperties.createSoftMetal()
-				.mapColor(MapColor.METAL)
-				.noOcclusion()));
-
 	public static final DeferredHolder<Block, LargeCultureChamberBlock> LARGE_CULTURE_CHAMBER =
 		BLOCKS.register("large_culture_chamber",
 			() -> new LargeCultureChamberBlock(CBSharedProperties.createStone()
+				.sound(SoundType.WOOD)
+				.mapColor(MapColor.METAL)
+				.noLootTable()
+				.noOcclusion()));
+
+	public static final DeferredHolder<Block, CultureChamberCoreBlock> CULTURE_CHAMBER_CORE =
+		BLOCKS.register("culture_chamber_core",
+			() -> new CultureChamberCoreBlock(CBSharedProperties.createStone()
 				.sound(SoundType.WOOD)
 				.mapColor(MapColor.COLOR_LIGHT_BLUE)
 				.noOcclusion()));

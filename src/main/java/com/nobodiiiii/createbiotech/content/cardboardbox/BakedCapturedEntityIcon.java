@@ -29,6 +29,8 @@ import com.nobodiiiii.createbiotech.foundation.render.EntityRenderHelper;
 import com.nobodiiiii.createbiotech.foundation.render.SlimeShellRenderType;
 
 import dev.engine_room.flywheel.lib.util.ShadersModHelper;
+import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
+import it.unimi.dsi.fastutil.doubles.DoubleList;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -76,14 +78,14 @@ public final class BakedCapturedEntityIcon {
 	private final List<BodyPart> parts;
 
 	private BakedCapturedEntityIcon(RenderType[] renderTypes, int[] groupVertexEnds, float[] geometry,
-		int[] attributes, int[] quadParts, int partCount, BitSet accessories) {
+		int[] attributes, int[] quadParts, DoubleList growthVolumes, BitSet accessories) {
 		this.renderTypes = renderTypes;
 		this.groupVertexEnds = groupVertexEnds;
 		this.geometry = geometry;
 		this.attributes = attributes;
 		this.quadParts = quadParts;
 		this.bodyBounds = quadParts.length == 0 ? null : centerBody(geometry);
-		this.parts = bodyBounds == null ? List.of() : measureParts(partCount, accessories);
+		this.parts = bodyBounds == null ? List.of() : measureParts(growthVolumes, accessories);
 	}
 
 	boolean isEmpty() {
@@ -106,7 +108,8 @@ public final class BakedCapturedEntityIcon {
 	}
 
 	/** Measure each part in the same pose as the vertices that will be replayed. */
-	private List<BodyPart> measureParts(int count, BitSet accessories) {
+	private List<BodyPart> measureParts(DoubleList growthVolumes, BitSet accessories) {
+		int count = growthVolumes.size();
 		EntityGeometry.Bounds[] bounds = new EntityGeometry.Bounds[count];
 		for (int v = 0, i = 0; i < geometry.length; v++, i += FLOATS_PER_VERTEX) {
 			int part = quadParts[v / 4];
@@ -114,8 +117,7 @@ public final class BakedCapturedEntityIcon {
 				bounds[part] = new EntityGeometry.Bounds();
 			bounds[part].include(geometry[i], geometry[i + 1], geometry[i + 2]);
 		}
-		// Sum the pyramids from the cuboid center to its shell faces. A rotated thin limb can
-		// enclose a large amount of empty space in its axis-aligned bounds.
+		// Keep the quill's existing shell and envelope weights independent of growth order.
 		double[] volumes = new double[count];
 		BitSet shells = new BitSet(count);
 		Vector3f normal = new Vector3f(), temp = new Vector3f();
@@ -136,14 +138,14 @@ public final class BakedCapturedEntityIcon {
 			remap[i] = result.size();
 			AABB box = new AABB(b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ());
 			double volume = shells.get(i) ? volumes[i] : box.getXsize() * box.getYsize() * box.getZsize();
-			result.add(new BodyPart(box, accessories.get(i), accessories.get(i) ? 0 : volume));
+			result.add(new BodyPart(box, accessories.get(i), accessories.get(i) ? 0 : volume, growthVolumes.getDouble(i)));
 		}
 		for (int i = 0; i < quadParts.length; i++)
 			quadParts[i] = remap[quadParts[i]];
 		return List.copyOf(result);
 	}
 
-	public record BodyPart(AABB bounds, boolean accessory, double volume) {}
+	public record BodyPart(AABB bounds, boolean accessory, double volume, double growthVolume) {}
 
 	/** Only the quill needs effective dimensions. Growth and wall pressure retain the full mesh. */
 	public GreenprintModelSize cultivationSize() {
@@ -339,7 +341,7 @@ public final class BakedCapturedEntityIcon {
 
 		private final Map<RenderType, VertexStore> stores = new LinkedHashMap<>();
 		private final BitSet accessories = new BitSet();
-		private int partCount;
+		private final DoubleList growthVolumes = new DoubleArrayList();
 		private int totalVertices;
 		private boolean truncated;
 
@@ -347,16 +349,19 @@ public final class BakedCapturedEntityIcon {
 		}
 
 		@Override
-		public MultiBufferSource nextComponent() {
-			int part = partCount++;
+		public MultiBufferSource nextComponent(double volume) {
+			int part = growthVolumes.size();
+			growthVolumes.add(volume);
 			return type -> partTarget(type, part);
 		}
 
 		@Override
 		public VertexConsumer getBuffer(RenderType type) {
 			// Standalone equipment and renderers without surgical geometry have no component id.
-			accessories.set(partCount);
-			return partTarget(type, partCount++);
+			int part = growthVolumes.size();
+			accessories.set(part);
+			growthVolumes.add(0);
+			return partTarget(type, part);
 		}
 
 		private VertexConsumer partTarget(RenderType type, int part) {
@@ -423,7 +428,7 @@ public final class BakedCapturedEntityIcon {
 			if (truncated)
 				LOGGER.warn("Captured entity icon for {} exceeded {} vertices and was truncated", iconId, MAX_VERTICES);
 			return new BakedCapturedEntityIcon(renderTypes, groupVertexEnds, geometry, attributes,
-				parts, partCount, accessories);
+				parts, growthVolumes, accessories);
 		}
 
 		/**

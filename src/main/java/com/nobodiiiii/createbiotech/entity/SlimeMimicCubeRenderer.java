@@ -11,13 +11,14 @@ import org.joml.Vector3f;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
-import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalModelRenderContext;
+import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalCapturedRenderPlan;
 import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalSourceModelRenderer;
 
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 /** Draws one released source cuboid and its shrink-or-slime morph. */
@@ -37,29 +38,27 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 	public void render(SlimeMimicCubeEntity entity, float yaw, float partialTick, PoseStack poseStack,
 		MultiBufferSource buffer, int packedLight) {
 		MimicProfile profile = entity.profile();
-		if (profile == null || entity.slimeSize() == 0 && entity.morphProgress(partialTick) >= 1.0f)
+		float morph = entity.morphProgress(partialTick);
+		if (profile == null || entity.slimeSize() == 0 && morph >= 1.0f)
 			return;
 		CachedCube cached = CUBES.get(entity);
 		SlimeMimicCubeEntity.CubeFrame initialFrame = entity.initialFrame();
+		int generation = SurgicalSourceModelRenderer.resourceGeneration();
 		if (cached == null || !cached.profile.equals(profile) || cached.cube != entity.cube()
-			|| !cached.initialFrame.equals(initialFrame)) {
-			SurgicalModelRenderContext.CubeGeometry geometry =
-				SurgicalSourceModelRenderer.singleCubeGeometry(profile, entity.cube());
-			if (geometry == null)
+			|| cached.generation != generation || cached.initialFrame != initialFrame) {
+			var fragment = SurgicalSourceModelRenderer.fragment(profile, entity.cube());
+			if (fragment == null)
 				return;
-			cached = new CachedCube(profile, entity.cube(), initialFrame,
-				sourceFrame(geometry.corners()).invert(), MorphBasis.of(initialFrame));
+			cached = new CachedCube(profile, entity.cube(), initialFrame, generation, fragment,
+				new FragmentPose(initialFrame, sourceFrame(fragment.geometry().corners()).invert(),
+					entity.getUUID().hashCode(), entity.spinSpeed()));
 			CUBES.put(entity, cached);
 		}
 
-		SlimeMimicCubeEntity.CubeFrame visual = cached.morph.frame(entity, partialTick);
-		Matrix4f transform = frame(visual.origin(), visual.a(), visual.b(), visual.c())
-			.mul(cached.inverseSourceFrame);
-
 		poseStack.pushPose();
-		poseStack.mulPose(transform);
-		SurgicalSourceModelRenderer.renderSingleCube(profile, entity.cube(), poseStack,
-			buffer, packedLight);
+		poseStack.mulPose(cached.pose.transform(entity.flightTime(partialTick), entity.bounceTick(),
+			morph, entity.slimeSize() * 0.5f));
+		cached.fragment.render(poseStack, buffer, packedLight);
 		poseStack.popPose();
 		super.render(entity, yaw, partialTick, poseStack, buffer, packedLight);
 	}
@@ -160,10 +159,6 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 		return reference.subtract(axis.scale(reference.dot(axis))).normalize();
 	}
 
-	private static double lerp(double start, double end, double progress) {
-		return start + (end - start) * progress;
-	}
-
 	@Override
 	protected float getShadowRadius(SlimeMimicCubeEntity entity) {
 		return Math.max(0.0f, Math.max(entity.visualWidth(0.0f), entity.visualDepth(0.0f)) * 0.5f);
@@ -175,66 +170,81 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 	}
 
 	private record CachedCube(MimicProfile profile, int cube,
-		SlimeMimicCubeEntity.CubeFrame initialFrame, Matrix4f inverseSourceFrame, MorphBasis morph) {
-		private CachedCube {
-			inverseSourceFrame = new Matrix4f(inverseSourceFrame);
-		}
-	}
+		SlimeMimicCubeEntity.CubeFrame initialFrame, int generation,
+		SurgicalCapturedRenderPlan.Fragment fragment, FragmentPose pose) {}
 
 	private record Basis(Vec3 a, Vec3 b, Vec3 c) {}
 
-	/** Interpolates a true cuboid: independent edge lengths plus the shortest quaternion rotation. */
-	private record MorphBasis(Vec3 center, Quaternionf startRotation, Quaternionf targetRotation,
-		double lengthA, double lengthB, double lengthC) {
-		private MorphBasis {
-			startRotation = new Quaternionf(startRotation);
-			targetRotation = new Quaternionf(targetRotation);
-		}
+	/** Render-thread scratch. All motion is sampled by time, including repeated Iris shadow passes. */
+	private static final class FragmentPose {
+		private final Matrix4f inverseSource, initial;
+		private final Matrix4f result = new Matrix4f();
+		private final Quaternionf start, current = new Quaternionf();
+		private final Vector3f axis;
+		private final Vector3f center;
+		private final float spin, lengthA, lengthB, lengthC;
+		private Quaternionf aligned;
 
-		private static MorphBasis of(SlimeMimicCubeEntity.CubeFrame frame) {
-			double lengthA = frame.a().length();
-			double lengthB = frame.b().length();
-			double lengthC = frame.c().length();
+		private FragmentPose(SlimeMimicCubeEntity.CubeFrame frame, Matrix4f inverseSource, int seed, float spin) {
+			this.inverseSource = inverseSource;
+			initial = frame(frame.origin(), frame.a(), frame.b(), frame.c()).mul(inverseSource);
+			center = frame.origin().add(frame.a().add(frame.b()).add(frame.c()).scale(0.5)).toVector3f();
+			this.spin = spin;
+			float angle = (seed & 65535) * (Mth.TWO_PI / 65536);
+			axis = new Vector3f(Mth.cos(angle), (seed >> 16) / 65536f, Mth.sin(angle)).normalize();
+			lengthA = (float) frame.a().length();
+			lengthB = (float) frame.b().length();
+			lengthC = (float) frame.c().length();
 			Vec3 a = lengthA > AXIS_EPSILON ? frame.a().scale(1.0d / lengthA)
 				: new Vec3(1.0d, 0.0d, 0.0d);
 			Vec3 orthogonalB = frame.b().subtract(a.scale(frame.b().dot(a)));
 			Vec3 b = orthogonalB.lengthSqr() > AXIS_EPSILON * AXIS_EPSILON
 				? orthogonalB.normalize() : perpendicular(a);
-			Vec3 c = a.cross(b).normalize();
-			double signedLengthC = lengthC > AXIS_EPSILON && frame.c().dot(c) < 0.0d
-				? -lengthC : lengthC;
-			Basis source = new Basis(a, b, c);
-			Basis target = closestAxisAligned(source);
-			Vec3 center = frame.origin().add(frame.a().add(frame.b()).add(frame.c()).scale(0.5d));
-			return new MorphBasis(center, rotation(source), rotation(target),
-				lengthA, lengthB, signedLengthC);
+			start = rotation(new Basis(a, b, a.cross(b).normalize()));
 		}
 
-		private SlimeMimicCubeEntity.CubeFrame frame(SlimeMimicCubeEntity entity, float partialTick) {
-			float rawProgress = entity.morphProgress(partialTick);
-			if (rawProgress <= 0.0f)
-				return entity.initialFrame();
-			double progress = rawProgress * rawProgress * (3.0d - 2.0d * rawProgress);
-			double targetSide = entity.slimeSize() > 0 ? entity.slimeSize() * 0.5d : 0.0d;
-			Vec3 targetCenter = entity.slimeSize() > 0
-				? new Vec3(0.0d, targetSide * 0.5d, 0.0d) : Vec3.ZERO;
-			Vec3 visualCenter = center.lerp(targetCenter, progress);
-			double visualA = lerp(lengthA, targetSide, progress);
-			double visualB = lerp(lengthB, targetSide, progress);
-			double targetC = Math.copySign(targetSide, lengthC == 0.0d ? 1.0d : lengthC);
-			double visualC = lerp(lengthC, targetC, progress);
-			Quaternionf visualRotation = new Quaternionf(startRotation)
-				.slerp(targetRotation, (float) progress).normalize();
-			Basis visualBasis = basis(visualRotation);
-			Vec3 a = visualBasis.a.scale(visualA);
-			Vec3 b = visualBasis.b.scale(visualB);
-			Vec3 c = visualBasis.c.scale(visualC);
-			Vec3 origin = visualCenter.subtract(a.add(b).add(c).scale(0.5d));
-			double minimumY = origin.y + Math.min(0.0d, a.y)
-				+ Math.min(0.0d, b.y) + Math.min(0.0d, c.y);
-			if (entity.slimeSize() == 0 || minimumY < 0.0d)
-				origin = origin.add(0.0d, -minimumY, 0.0d);
-			return new SlimeMimicCubeEntity.CubeFrame(origin, a, b, c);
+		private Matrix4f transform(float flight, int bounce, float morph, float side) {
+			if (morph == 0 && (spin == 0 || flight == 0))
+				return initial;
+			float after = bounce < 0 ? 0 : Math.max(0, flight - bounce);
+			float spinTime = flight - after + 0.48f * after / (1 + 0.12f * after);
+			current.rotationAxis(spin * spinTime, axis).mul(start);
+			float progress = morph * morph * (3 - 2 * morph);
+			if (morph > 0) {
+				// Flight time freezes on settling. Align from the landed orientation, not the donor pose.
+				if (aligned == null)
+					aligned = rotation(closestAxisAligned(basis(current)));
+				current.slerp(aligned, progress).normalize();
+			}
+			float a = Mth.lerp(progress, lengthA, side);
+			float b = Mth.lerp(progress, lengthB, side);
+			float c = Mth.lerp(progress, lengthC, side);
+			// Keep the normal matrix invertible for paper-thin features and the last shrink frames.
+			result.rotation(current).scale(Math.max(a, 1e-5f), Math.max(b, 1e-5f), Math.max(c, 1e-4f));
+			float hop = 0;
+			if (spin > 0 && bounce >= 0) {
+				float settled = morph * SlimeMimicCubeEntity.MORPH_TICKS;
+				float contact = flight - bounce + settled;
+				float height = 1 - 0.30f * pulse(contact, 2) + 0.11f * pulse(contact - 2, 3)
+					- 0.14f * pulse(settled, 2);
+				// A low ceiling can force the second contact into the first squash.
+				height = Math.max(0.70f, height);
+				float width = 1 / (float) Math.sqrt(height);
+				// Compress in world Y before the view transform, keeping gel volume constant.
+				result.scaleLocal(width, height, width);
+				hop = 0.04f * pulse(settled - 2, 3);
+			}
+			float support = 0.5f * (Math.abs(result.m01()) + Math.abs(result.m11()) + Math.abs(result.m21()));
+			if (spin == 0 && side > 0)
+				support = Math.max(support, Mth.lerp(progress, center.y, side * 0.5f));
+			return result.setTranslation(center.x * (1 - progress), support + hop, center.z * (1 - progress))
+				.translate(-0.5f, -0.5f, -0.5f).mul(inverseSource);
+		}
+
+		private static float pulse(float time, float duration) {
+			if (time <= 0 || time >= duration) return 0;
+			float t = time / duration;
+			return 4 * t * (1 - t);
 		}
 	}
 }

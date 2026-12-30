@@ -7,6 +7,7 @@ import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
 
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -31,6 +32,9 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 	private static final int MAX_FALL_TICKS = 1200;
 	private static final double GRAVITY = 0.04d;
 	private static final double AIR_DRAG = 0.98d;
+	private static final int MAX_PARTICLES_PER_TICK = 24;
+	private static long particleTick;
+	private static int emittedParticles;
 	private static final float MIN_COLLISION_SIZE = 1.0f / 32.0f;
 	private static final EntityDataAccessor<Boolean> MORPHING = SynchedEntityData.defineId(
 		SlimeMimicCubeEntity.class, EntityDataSerializers.BOOLEAN);
@@ -61,6 +65,9 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 	private int slimeSize;
 	private int morphTicks = -1;
 	private int fallTicks;
+	// Only death fragments have spin. Surgical drops and older saves keep their direct fall.
+	private float spinSpeed;
+	private int bounceTick = -1;
 	private CubeFrame initialFrame = axisAlignedFrame(0.5f, 0.5f, 0.5f);
 
 	public SlimeMimicCubeEntity(EntityType<?> type, Level level) {
@@ -87,8 +94,12 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		fragment.initialFrame = new CubeFrame(corners.get(0).subtract(entityOrigin),
 			corners.get(1).subtract(corners.get(0)), corners.get(2).subtract(corners.get(0)),
 			corners.get(4).subtract(corners.get(0)));
-		fragment.setDeltaMovement(Vec3.ZERO);
 		return fragment;
+	}
+
+	public void launch(Vec3 velocity, float radiansPerTick) {
+		setDeltaMovement(velocity);
+		spinSpeed = radiansPerTick;
 	}
 
 	@Override
@@ -116,6 +127,12 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		double radius = Math.max(targetSide * Math.sqrt(3.0d) * 0.5d,
 			Math.sqrt(initialWidth * initialWidth + initialHeight * initialHeight
 				+ initialDepth * initialDepth) * 0.5d);
+		// Rotation can stand a long part on end. A 30% squash expands its footprint by 20%.
+		if (spinSpeed > 0) {
+			double reach = radius * 1.2;
+			return new AABB(getX() - reach, getY(), getZ() - reach,
+				getX() + reach, getY() + radius * 2.4 + 0.05, getZ() + reach);
+		}
 		double initialCenterY = getY() + initialHeight * 0.5d;
 		return new AABB(getX() - radius, Math.min(getY(), initialCenterY - radius), getZ() - radius,
 			getX() + radius, Math.max(getY() + targetSide, initialCenterY + radius), getZ() + radius);
@@ -135,6 +152,8 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		if (morphTicks >= 0) {
 			setDeltaMovement(Vec3.ZERO);
 			morphTicks++;
+			if (level().isClientSide && spinSpeed > 0 && slimeSize == 0 && morphTicks == MORPH_TICKS - 2)
+				emitSlimeDrops();
 			if (!level().isClientSide && morphTicks > MORPH_TICKS)
 				finishMorph();
 			return;
@@ -148,18 +167,59 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		}
 
 		Vec3 motion = getDeltaMovement();
+		// A tracking client can receive the ground correction and rebound velocity before
+		// predicting the first contact itself.
+		if (level().isClientSide && spinSpeed > 0 && bounceTick < 0 && onGround() && motion.y > 0)
+			bounceTick = fallTicks - 1;
 		if (!isNoGravity())
 			motion = motion.add(0.0d, -GRAVITY, 0.0d);
 		move(MoverType.SELF, motion);
+		// move() has already removed the blocked horizontal components.
+		Vec3 moved = getDeltaMovement();
 		if (onGround()) {
+			if (spinSpeed > 0 && bounceTick < 0) {
+				bounceTick = fallTicks;
+				double rebound = Mth.clamp(-motion.y * 0.48, 0.09, 0.165);
+				setDeltaMovement(moved.x * 0.54, rebound, moved.z * 0.54);
+				hasImpulse = true;
+				return;
+			}
+			if (spinSpeed > 0 && fallTicks - bounceTick < 10 && moved.horizontalDistanceSqr() > 0.0004) {
+				setDeltaMovement(moved.x * 0.32, 0, moved.z * 0.32);
+				return;
+			}
 			setDeltaMovement(Vec3.ZERO);
 			if (!level().isClientSide) {
 				morphTicks = 0;
 				entityData.set(MORPHING, true);
 			}
 		} else {
-			setDeltaMovement(motion.scale(AIR_DRAG));
+			setDeltaMovement(moved.x * AIR_DRAG, verticalCollision ? 0 : motion.y * AIR_DRAG, moved.z * AIR_DRAG);
 		}
+	}
+
+	private void emitSlimeDrops() {
+		long now = level().getGameTime();
+		if (particleTick != now) {
+			particleTick = now;
+			emittedParticles = 0;
+		}
+		for (int i = 0; i < 2 && emittedParticles < MAX_PARTICLES_PER_TICK; i++, emittedParticles++)
+			level().addParticle(ParticleTypes.ITEM_SLIME, getX(), getY() + 0.05, getZ(),
+				(random.nextDouble() - 0.5) * 0.09, 0.035 + random.nextDouble() * 0.045,
+				(random.nextDouble() - 0.5) * 0.09);
+	}
+
+	float spinSpeed() {
+		return spinSpeed;
+	}
+
+	int bounceTick() {
+		return bounceTick;
+	}
+
+	float flightTime(float partialTick) {
+		return morphTicks < 0 ? Math.max(0, fallTicks - 1 + partialTick) : fallTicks;
 	}
 
 	private void finishMorph() {
@@ -266,6 +326,10 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		tag.putInt(SLIME_SIZE_TAG, slimeSize);
 		tag.putInt(MORPH_TAG, morphTicks);
 		tag.putInt(FALL_TAG, fallTicks);
+		if (spinSpeed > 0) {
+			tag.putFloat("SpinSpeed", spinSpeed);
+			tag.putInt("BounceTick", bounceTick);
+		}
 		tag.put(FRAME_TAG, initialFrame.save());
 		return tag;
 	}
@@ -285,6 +349,9 @@ public class SlimeMimicCubeEntity extends Entity implements IEntityWithComplexSp
 		if (morphTicks >= 0)
 			entityData.set(MORPHING, true);
 		fallTicks = Math.max(0, tag.getInt(FALL_TAG));
+		float spin = tag.getFloat("SpinSpeed");
+		spinSpeed = Float.isFinite(spin) ? Mth.clamp(spin, 0, 0.7f) : 0;
+		bounceTick = tag.contains("BounceTick") ? Mth.clamp(tag.getInt("BounceTick"), -1, fallTicks) : -1;
 		initialFrame = tag.contains(FRAME_TAG, Tag.TAG_COMPOUND)
 			? CubeFrame.load(tag.getCompound(FRAME_TAG), axisAlignedFrame(initialWidth, initialHeight, initialDepth))
 			: axisAlignedFrame(initialWidth, initialHeight, initialDepth);

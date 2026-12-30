@@ -585,12 +585,13 @@ public final class SurgicalCapturedRenderPlan {
 		if (components.size() == 1 && components.getFirst().partNames.contains("prosthetic_joint")
 			&& components.getFirst().batches.isEmpty()) {
 			if (!isPresent(0, expectedCubeCount, presentCubes)) return;
-			PoseStack local = components.getFirst().pose(poseStack, cubeOffsets.get(0), cubeRotations.get(0));
+			Component joint = components.getFirst();
+			PoseStack local = joint.pose(poseStack, cubeOffsets.get(0), cubeRotations.get(0));
 			float size = ProstheticPlacement.SIZE;
 			local.scale(size * 16 / 14, size * 16 / 12, size * 16 / 14);
 			local.translate(-0.5, 0, -0.5);
 			Minecraft.getInstance().getBlockRenderer().renderSingleBlock(CBBlocks.PROSTHETIC_JOINT.get().defaultBlockState(),
-				local, buffer instanceof ComponentBufferSource capture ? capture.nextComponent() : buffer,
+				local, buffer instanceof ComponentBufferSource capture ? capture.nextComponent(joint.volume()) : buffer,
 				packedLight, OverlayTexture.NO_OVERLAY, net.neoforged.neoforge.client.model.data.ModelData.EMPTY, null);
 			return;
 		}
@@ -601,7 +602,7 @@ public final class SurgicalCapturedRenderPlan {
 			parts = new IdentityHashMap<>();
 			for (Component component : appearanceComponents)
 				if (isPresent(component.id, expectedCubeCount, presentCubes))
-					parts.put(component, capture.nextComponent());
+					parts.put(component, capture.nextComponent(component.volume()));
 		}
 		if (!renderSourceGeometry)
 			drawSlimePass(poseStack, buffer, parts, packedLight, expectedCubeCount, presentCubes, cubeOffsets,
@@ -637,6 +638,9 @@ public final class SurgicalCapturedRenderPlan {
 		@Nullable Map<Component, MultiBufferSource> parts, int packedLight, int expectedCubeCount,
 		BitSet presentCubes, Map<Integer, Vec3> cubeOffsets, Map<Integer, SurgicalCubeRotation> cubeRotations,
 		boolean outer, @Nullable Boolean hurtOverlay) {
+		// SlimeOuterLayer uses the live entity's hurt row and zero white flash for the whole shell.
+		boolean liveShell = outer && hurtOverlay != null;
+		int shellOverlay = liveShell ? OverlayTexture.pack(0.0f, hurtOverlay) : OverlayTexture.NO_OVERLAY;
 		VertexConsumer consumer = null;
 		for (Component component : appearanceComponents) {
 			if (component.preserveSource || !isPresent(component.id, expectedCubeCount, presentCubes))
@@ -646,19 +650,29 @@ public final class SurgicalCapturedRenderPlan {
 				consumer = outer ? SlimeShellRenderType.buffer(target) : target.getBuffer(INNER_RENDER_TYPE);
 			}
 			component.renderSlime(poseStack, consumer, packedLight, cubeOffsets.get(component.id),
-				cubeRotations.get(component.id), outer, hurtOverlay);
+				cubeRotations.get(component.id), outer, liveShell ? shellOverlay : component.capturedOverlay(hurtOverlay));
 		}
 	}
 
-	SurgicalModelRenderContext.Snapshot renderSingleCube(PoseStack poseStack, MultiBufferSource buffer,
-		int packedLight, int cube) {
-		if (cube < 0 || cube >= components.size())
-			return new SurgicalModelRenderContext.Snapshot(0, List.of());
-		BitSet present = new BitSet(components.size());
-		present.set(cube);
-		draw(poseStack, buffer, packedLight, components.size(), present, NO_OFFSETS, NO_ROTATIONS,
-			false, ShadersModHelper.isRenderingShadowPass(), null, List.of());
-		return new SurgicalModelRenderContext.Snapshot(components.size(), List.of());
+	/** Restrict replay once per fragment, keeping all appearances of a single swallowed organ. */
+	@Nullable
+	Fragment fragment(int cube) {
+		var geometry = singleCubeGeometry(cube);
+		if (geometry == null) return null;
+		Component owner = components.get(cube);
+		List<Component> visuals = appearanceComponents.size() == components.size()
+			&& appearanceComponents.get(cube) == owner ? List.of(owner)
+			: appearanceComponents.stream().filter(part -> part.id == cube).toList();
+		return new Fragment(components.size(), geometry,
+			new SurgicalCapturedRenderPlan(List.of(owner), visuals, List.of(), false));
+	}
+
+	public record Fragment(int sourceCubeCount, SurgicalModelRenderContext.CubeGeometry geometry,
+		SurgicalCapturedRenderPlan plan) {
+		public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+			plan.draw(poseStack, buffer, packedLight, 0, ALL_COMPONENTS, NO_OFFSETS, NO_ROTATIONS,
+				false, ShadersModHelper.isRenderingShadowPass(), null, List.of());
+		}
 	}
 
 	@Nullable
@@ -995,15 +1009,26 @@ public final class SurgicalCapturedRenderPlan {
 			this.rotationCenter = owner.center();
 		}
 
+		private double volume() {
+			// The cultivation pose only translates and rotates these captured model edges.
+			return (double) a.length() * b.length() * c.length();
+		}
+
 		private void renderSource(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
 			@Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation, @Nullable Boolean hurtOverlay) {
 			for (SourceBatch batch : batches)
 				batch.renderSource(poseStack, buffer, packedLight, offset, rotation, rotationCenter, hurtOverlay);
 		}
 
+		private int capturedOverlay(@Nullable Boolean hurtOverlay) {
+			if (batches.isEmpty() || batches.getFirst().vertices.isEmpty())
+				return OverlayTexture.NO_OVERLAY;
+			var vertex = batches.getFirst().vertices.getFirst();
+			return packed(vertex.overlayU(), overlayV(vertex, hurtOverlay));
+		}
+
 		private void renderSlime(PoseStack poseStack, VertexConsumer consumer, int packedLight,
-			@Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation, boolean outer,
-			@Nullable Boolean hurtOverlay) {
+			@Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation, boolean outer, int overlay) {
 			PoseStack cubePose = pose(poseStack, offset, rotation);
 			Vector3f center = center();
 			float aScale = slimeAxisScale(a, outer);
@@ -1017,11 +1042,7 @@ public final class SurgicalCapturedRenderPlan {
 			cubePose.mulPose(transform);
 			cubePose.translate(0.0f, -SLIME_CENTER_Y, 0.0f);
 
-			int overlay = batches.isEmpty() || batches.getFirst().vertices.isEmpty()
-				? OverlayTexture.NO_OVERLAY
-				: packed(batches.getFirst().vertices.getFirst().overlayU(),
-					overlayV(batches.getFirst().vertices.getFirst(), hurtOverlay));
-			(outer ? outerCube() : innerCube()).render(cubePose, consumer, packedLight, overlay, 0xFFFFFFFF);
+			(outer ? outerCube() : innerCube()).render(cubePose, consumer, packedLight, overlay);
 		}
 
 		private PoseStack pose(PoseStack poseStack, @Nullable Vec3 offset, @Nullable SurgicalCubeRotation rotation) {

@@ -56,7 +56,8 @@ public final class SlimeMimicDeathHandler {
 			return;
 		PENDING.put(entity.getUUID(), new PendingDeath(event, level,
 			entity instanceof SlimeBionicEntity bionic ? bionic.getBoundingBoxForCulling() : entity.getBoundingBox(), profiles,
-			fallbackGeometry(entity), level.getGameTime(), SlimeCompanionHandler.ownerOf(entity), SlimeCompanionHandler.isLivestock(entity)));
+			fallbackGeometry(entity), SlimeMimicDeathImpulse.capture(entity, event.getSource()),
+			level.getGameTime(), SlimeCompanionHandler.ownerOf(entity), SlimeCompanionHandler.isLivestock(entity)));
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
@@ -149,7 +150,7 @@ public final class SlimeMimicDeathHandler {
 			if (geometry.source() < 0 || geometry.source() >= pending.profiles.size())
 				continue;
 			SlimeMimicFragmentSpawner.spawn(pending.level, profiles.get(geometry.source()),
-				geometry.cube(), geometry.corners(), pending.owner, pending.livestock);
+				geometry.cube(), geometry.corners(), pending.owner, pending.livestock, pending.impulse);
 		}
 	}
 
@@ -208,7 +209,8 @@ public final class SlimeMimicDeathHandler {
 	}
 
 	private record PendingDeath(LivingDeathEvent deathEvent, ServerLevel level, AABB bounds,
-		List<MimicProfile> profiles, List<SlimeMimicCubeGeometry> fallback, long createdTick, UUID owner, boolean livestock) {
+		List<MimicProfile> profiles, List<SlimeMimicCubeGeometry> fallback, SlimeMimicDeathImpulse impulse,
+		long createdTick, UUID owner, boolean livestock) {
 		private PendingDeath {
 			profiles = List.copyOf(profiles);
 		}

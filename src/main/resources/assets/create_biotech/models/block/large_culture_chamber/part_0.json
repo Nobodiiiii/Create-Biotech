@@ -1,0 +1,378 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "create_biotech:block/biotech_casing",
+    "atlas": "create_biotech:block/large_culture_chamber/atlas"
+  },
+  "render_type": "minecraft:cutout",
+  "elements": [
+    {
+      "from": [
+        4,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        6,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#atlas",
+          "uv": [
+            4.0,
+            6.0,
+            5.5,
+            6.75
+          ]
+        },
+        "up": {
+          "texture": "#atlas",
+          "uv": [
+            0.5,
+            0.5,
+            2.0,
+            2.5
+          ]
+        },
+        "down": {
+          "texture": "#atlas",
+          "uv": [
+            0.5,
+            5.5,
+            2.0,
+            3.5
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        0,
+        4
+      ],
+      "to": [
+        4,
+        6,
+        16
+      ],
+      "faces": {
+        "west": {
+          "texture": "#atlas",
+          "uv": [
+            0.5,
+            6.0,
+            2.0,
+            6.75
+          ]
+        },
+        "up": {
+          "texture": "#atlas",
+          "uv": [
+            5.5,
+            1.0,
+            4.0,
+            0.5
+          ],
+          "rotation": 90
+        },
+        "down": {
+          "texture": "#atlas",
+          "uv": [
+            2.0,
+            4.0,
+            0.5,
+            3.5
+          ],
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "from": [
+        1,
+        0,
+        0
+      ],
+      "to": [
+        4,
+        7,
+        6
+      ],
+      "faces": {
+        "north": {
+          "texture": "#atlas",
+          "uv": [
+            1.5,
+            13.5,
+            1.875,
+            14.375
+          ]
+        },
+        "east": {
+          "texture": "#atlas",
+          "uv": [
+            0.5,
+            13.5,
+            1.25,
+            14.375
+          ]
+        },
+        "up": {
+          "texture": "#atlas",
+          "uv": [
+            2.5,
+            14.25,
+            2.125,
+            13.5
+          ]
+        },
+        "down": {
+          "texture": "#atlas",
+          "uv": [
+            0.875,
+            3.125,
+            0.5,
+            3.875
+          ]
+        }
+      },
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          4,
+          3,
+          0
+        ]
+      }
+    },
+    {
+      "from": [
+        8,
+        6,
+        4
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#atlas",
+          "uv": [
+            9.5,
+            6.0,
+            10.5,
+            7.25
+          ]
+        },
+        "up": {
+          "texture": "#atlas",
+          "uv": [
+            6.5,
+            0.5,
+            7.5,
+            2.0
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        4,
+        6,
+        8
+      ],
+      "to": [
+        8,
+        16,
+        16
+      ],
+      "faces": {
+        "west": {
+          "texture": "#atlas",
+          "uv": [
+            6.5,
+            6.0,
+            7.5,
+            7.25
+          ]
+        },
+        "up": {
+          "texture": "#atlas",
+          "uv": [
+            10.5,
+            1.0,
+            9.5,
+            0.5
+          ],
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "from": [
+        5,
+        6,
+        4
+      ],
+      "to": [
+        8,
+        16,
+        9
+      ],
+      "faces": {
+        "south": {
+          "texture": "#atlas",
+          "uv": [
+            3.875,
+            13.875,
+            3.5,
+            15.125
+          ]
+        },
+        "north": {
+          "texture": "#atlas",
+          "uv": [
+            4.125,
+            13.875,
+            3.75,
+            15.125
+          ]
+        },
+        "east": {
+          "texture": "#atlas",
+          "uv": [
+            3.0,
+            13.875,
+            3.625,
+            15.125
+          ]
+        }
+      },
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          8,
+          12,
+          4
+        ]
+      }
+    },
+    {
+      "from": [
+        0,
+        0,
+        4
+      ],
+      "to": [
+        3,
+        7,
+        10
+      ],
+      "faces": {
+        "west": {
+          "texture": "#atlas",
+          "uv": [
+            1.25,
+            13.5,
+            0.5,
+            14.375
+          ]
+        },
+        "north": {
+          "texture": "#atlas",
+          "uv": [
+            1.875,
+            13.5,
+            1.5,
+            14.375
+          ]
+        },
+        "up": {
+          "texture": "#atlas",
+          "uv": [
+            2.125,
+            14.25,
+            2.5,
+            13.5
+          ]
+        },
+        "down": {
+          "texture": "#atlas",
+          "uv": [
+            0.5,
+            3.125,
+            0.875,
+            3.875
+          ]
+        }
+      },
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          0,
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "from": [
+        4,
+        6,
+        8
+      ],
+      "to": [
+        7,
+        16,
+        13
+      ],
+      "faces": {
+        "south": {
+          "texture": "#atlas",
+          "uv": [
+            3.5,
+            13.875,
+            3.875,
+            15.125
+          ]
+        },
+        "west": {
+          "texture": "#atlas",
+          "uv": [
+            3.625,
+            13.875,
+            3.0,
+            15.125
+          ]
+        },
+        "north": {
+          "texture": "#atlas",
+          "uv": [
+            3.75,
+            13.875,
+            4.125,
+            15.125
+          ]
+        }
+      },
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          4,
+          12,
+          8
+        ]
+      }
+    }
+  ]
+}

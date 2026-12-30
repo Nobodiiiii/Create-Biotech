@@ -1,0 +1,238 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "create_biotech:block/biotech_casing",
+    "atlas": "create_biotech:block/large_culture_chamber/atlas"
+  },
+  "render_type": "minecraft:cutout",
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        4,
+        6,
+        1
+      ],
+      "faces": {
+        "south": {
+          "texture": "#atlas",
+          "uv": [
+            2.0,
+            6.0,
+            2.5,
+            6.75
+          ]
+        },
+        "west": {
+          "texture": "#atlas",
+          "uv": [
+            2.0,
+            6.0,
+            2.125,
+            6.75
+          ]
+        },
+        "up": {
+          "texture": "#atlas",
+          "uv": [
+            4.0,
+            1.0,
+            3.875,
+            0.5
+          ],
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        0,
+        1
+      ],
+      "to": [
+        4,
+        1,
+        15
+      ],
+      "faces": {
+        "west": {
+          "texture": "#atlas",
+          "uv": [
+            2.125,
+            6.625,
+            3.875,
+            6.75
+          ]
+        },
+        "up": {
+          "texture": "#atlas",
+          "uv": [
+            3.875,
+            1.0,
+            2.125,
+            0.5
+          ],
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        0,
+        15
+      ],
+      "to": [
+        4,
+        6,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#atlas",
+          "uv": [
+            3.5,
+            6.0,
+            4.0,
+            6.75
+          ]
+        },
+        "west": {
+          "texture": "#atlas",
+          "uv": [
+            3.875,
+            6.0,
+            4.0,
+            6.75
+          ]
+        },
+        "up": {
+          "texture": "#atlas",
+          "uv": [
+            2.125,
+            1.0,
+            2.0,
+            0.5
+          ],
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        2,
+        2
+      ],
+      "to": [
+        3,
+        14,
+        14
+      ],
+      "faces": {
+        "north": {
+          "texture": "#atlas",
+          "uv": [
+            13.5,
+            9.625,
+            13.125,
+            8.125
+          ]
+        },
+        "south": {
+          "texture": "#atlas",
+          "uv": [
+            13.125,
+            8.125,
+            13.5,
+            9.625
+          ]
+        },
+        "west": {
+          "texture": "#atlas",
+          "uv": [
+            11.75,
+            8.125,
+            13.25,
+            9.625
+          ]
+        },
+        "up": {
+          "texture": "#atlas",
+          "uv": [
+            13.125,
+            8.125,
+            13.5,
+            9.625
+          ]
+        },
+        "down": {
+          "texture": "#atlas",
+          "uv": [
+            13.125,
+            8.125,
+            13.5,
+            9.625
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        3,
+        1,
+        1
+      ],
+      "to": [
+        4,
+        15,
+        15
+      ],
+      "faces": {
+        "north": {
+          "texture": "#atlas",
+          "uv": [
+            13.75,
+            8.0,
+            13.875,
+            9.75
+          ]
+        },
+        "south": {
+          "texture": "#atlas",
+          "uv": [
+            15.375,
+            8.0,
+            15.5,
+            9.75
+          ]
+        },
+        "west": {
+          "texture": "#atlas",
+          "uv": [
+            13.75,
+            8.0,
+            15.5,
+            9.75
+          ]
+        },
+        "up": {
+          "texture": "#atlas",
+          "uv": [
+            13.75,
+            8.0,
+            15.5,
+            8.125
+          ],
+          "rotation": 90
+        }
+      }
+    }
+  ]
+}
