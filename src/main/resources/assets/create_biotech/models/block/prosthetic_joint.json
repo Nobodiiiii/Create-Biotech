@@ -1,160 +1,169 @@
 {
   "parent": "minecraft:block/block",
-  "textures": {"particle": "#shell", "shell": "create_biotech:block/prosthetic_joint"},
+  "textures": {
+    "particle": "#casing",
+    "casing": "create:block/andesite_casing",
+    "foot": "create:block/andesite_casing_very_short",
+    "bottom": "create:block/piston_bottom",
+    "brass": "create:block/mechanical_arm",
+    "socket": "create:block/mechanical_press_head",
+    "indicator": "create:block/sticker_side",
+    "pad": "create:block/bearing_top"
+  },
   "elements": [
     {
       "name": "Riveted foot",
       "from": [1, 0, 1], "to": [15, 3, 15],
       "faces": {
-        "north": {"uv": [0, 7, 7, 8.5], "texture": "#shell"},
-        "east": {"uv": [0, 7, 7, 8.5], "texture": "#shell"},
-        "south": {"uv": [0, 7, 7, 8.5], "texture": "#shell"},
-        "west": {"uv": [0, 7, 7, 8.5], "texture": "#shell"},
-        "up": {"uv": [0, 0, 7, 7], "texture": "#shell"},
-        "down": {"uv": [8, 0, 15, 7], "texture": "#shell"}
+        "north": {"uv": [1, 0, 15, 3], "texture": "#foot"},
+        "east": {"uv": [1, 0, 15, 3], "texture": "#foot"},
+        "south": {"uv": [1, 0, 15, 3], "texture": "#foot"},
+        "west": {"uv": [1, 0, 15, 3], "texture": "#foot"},
+        "up": {"uv": [1, 1, 15, 15], "texture": "#casing"},
+        "down": {"uv": [1, 1, 15, 15], "texture": "#bottom"}
       }
     },
     {
       "name": "Sleeve",
       "from": [4, 3, 4], "to": [12, 7, 12],
       "faces": {
-        "north": {"uv": [0, 8.5, 4, 10.5], "texture": "#shell"},
-        "east": {"uv": [0, 8.5, 4, 10.5], "texture": "#shell"},
-        "south": {"uv": [0, 8.5, 4, 10.5], "texture": "#shell"},
-        "west": {"uv": [0, 8.5, 4, 10.5], "texture": "#shell"}
+        "north": {"uv": [4, 11, 12, 15], "texture": "#casing"},
+        "east": {"uv": [4, 11, 12, 15], "texture": "#casing"},
+        "south": {"uv": [4, 11, 12, 15], "texture": "#casing"},
+        "west": {"uv": [4, 11, 12, 15], "texture": "#casing"}
       }
     },
     {
       "name": "Piston west",
       "from": [2, 3, 7], "to": [4, 7, 9],
       "faces": {
-        "north": {"uv": [0, 14, 1, 16], "texture": "#shell"},
-        "east": {"uv": [0, 14, 1, 16], "texture": "#shell"},
-        "south": {"uv": [0, 14, 1, 16], "texture": "#shell"},
-        "west": {"uv": [2, 14, 3, 16], "texture": "#shell"},
-        "up": {"uv": [0, 13, 1, 14], "texture": "#shell"}
+        "north": {"uv": [2.5, 8.5, 3.5, 10.5], "texture": "#brass"},
+        "east": {"uv": [2.5, 8.5, 3.5, 10.5], "texture": "#brass"},
+        "south": {"uv": [2.5, 8.5, 3.5, 10.5], "texture": "#brass"},
+        "west": {"uv": [3.5, 8.5, 4.5, 10.5], "texture": "#brass"},
+        "up": {"uv": [3.5, 8.5, 4.5, 9.5], "texture": "#brass"}
       }
     },
     {
       "name": "Piston east",
       "from": [12, 3, 7], "to": [14, 7, 9],
       "faces": {
-        "north": {"uv": [0, 14, 1, 16], "texture": "#shell"},
-        "east": {"uv": [2, 14, 3, 16], "texture": "#shell"},
-        "south": {"uv": [0, 14, 1, 16], "texture": "#shell"},
-        "west": {"uv": [0, 14, 1, 16], "texture": "#shell"},
-        "up": {"uv": [0, 13, 1, 14], "texture": "#shell"}
+        "north": {"uv": [2.5, 8.5, 3.5, 10.5], "texture": "#brass"},
+        "east": {"uv": [3.5, 8.5, 4.5, 10.5], "texture": "#brass"},
+        "south": {"uv": [2.5, 8.5, 3.5, 10.5], "texture": "#brass"},
+        "west": {"uv": [2.5, 8.5, 3.5, 10.5], "texture": "#brass"},
+        "up": {"uv": [3.5, 8.5, 4.5, 9.5], "texture": "#brass"}
       }
     },
     {
       "name": "Piston north",
       "from": [7, 3, 2], "to": [9, 7, 4],
       "faces": {
-        "north": {"uv": [2, 14, 3, 16], "texture": "#shell"},
-        "east": {"uv": [0, 14, 1, 16], "texture": "#shell"},
-        "south": {"uv": [0, 14, 1, 16], "texture": "#shell"},
-        "west": {"uv": [0, 14, 1, 16], "texture": "#shell"},
-        "up": {"uv": [0, 13, 1, 14], "texture": "#shell"}
+        "north": {"uv": [3.5, 8.5, 4.5, 10.5], "texture": "#brass"},
+        "east": {"uv": [2.5, 8.5, 3.5, 10.5], "texture": "#brass"},
+        "south": {"uv": [2.5, 8.5, 3.5, 10.5], "texture": "#brass"},
+        "west": {"uv": [2.5, 8.5, 3.5, 10.5], "texture": "#brass"},
+        "up": {"uv": [3.5, 8.5, 4.5, 9.5], "texture": "#brass"}
       }
     },
     {
       "name": "Piston south",
       "from": [7, 3, 12], "to": [9, 7, 14],
       "faces": {
-        "north": {"uv": [0, 14, 1, 16], "texture": "#shell"},
-        "east": {"uv": [0, 14, 1, 16], "texture": "#shell"},
-        "south": {"uv": [2, 14, 3, 16], "texture": "#shell"},
-        "west": {"uv": [0, 14, 1, 16], "texture": "#shell"},
-        "up": {"uv": [0, 13, 1, 14], "texture": "#shell"}
+        "north": {"uv": [2.5, 8.5, 3.5, 10.5], "texture": "#brass"},
+        "east": {"uv": [2.5, 8.5, 3.5, 10.5], "texture": "#brass"},
+        "south": {"uv": [3.5, 8.5, 4.5, 10.5], "texture": "#brass"},
+        "west": {"uv": [2.5, 8.5, 3.5, 10.5], "texture": "#brass"},
+        "up": {"uv": [3.5, 8.5, 4.5, 9.5], "texture": "#brass"}
       }
     },
     {
       "name": "Socket",
       "from": [3, 7, 4], "to": [13, 10, 12],
       "faces": {
-        "north": {"uv": [0, 10.5, 5, 12], "texture": "#shell"},
-        "east": {"uv": [0.5, 10.5, 4.5, 12], "texture": "#shell"},
-        "south": {"uv": [0, 10.5, 5, 12], "texture": "#shell"},
-        "west": {"uv": [0.5, 10.5, 4.5, 12], "texture": "#shell"},
-        "up": {"uv": [8, 8.5, 13, 12.5], "texture": "#shell"},
-        "down": {"uv": [8, 8.5, 13, 12.5], "texture": "#shell"}
+        "north": {"uv": [3, 12, 13, 15], "texture": "#indicator"},
+        "east": {"uv": [4, 12, 12, 15], "texture": "#indicator"},
+        "south": {"uv": [3, 12, 13, 15], "texture": "#indicator"},
+        "west": {"uv": [4, 12, 12, 15], "texture": "#indicator"},
+        "up": {"uv": [1, 6, 11, 14], "texture": "#socket"},
+        "down": {"uv": [1, 6, 11, 14], "texture": "#socket"}
       }
     },
     {
       "name": "Socket lip north",
       "from": [4, 7, 3], "to": [12, 10, 4],
       "faces": {
-        "north": {"uv": [0.5, 10.5, 4.5, 12], "texture": "#shell"},
-        "east": {"uv": [0, 10.5, 0.5, 12], "texture": "#shell"},
-        "west": {"uv": [4.5, 10.5, 5, 12], "texture": "#shell"},
-        "up": {"uv": [8.5, 8, 12.5, 8.5], "texture": "#shell"},
-        "down": {"uv": [8.5, 8, 12.5, 8.5], "texture": "#shell"}
+        "north": {"uv": [4, 12, 12, 15], "texture": "#indicator"},
+        "east": {"uv": [12, 12, 13, 15], "texture": "#indicator"},
+        "west": {"uv": [3, 12, 4, 15], "texture": "#indicator"},
+        "up": {"uv": [2, 5, 10, 6], "texture": "#socket"},
+        "down": {"uv": [2, 14, 10, 15], "texture": "#socket"}
       }
     },
     {
       "name": "Socket lip south",
       "from": [4, 7, 12], "to": [12, 10, 13],
       "faces": {
-        "east": {"uv": [0, 10.5, 0.5, 12], "texture": "#shell"},
-        "south": {"uv": [0.5, 10.5, 4.5, 12], "texture": "#shell"},
-        "west": {"uv": [4.5, 10.5, 5, 12], "texture": "#shell"},
-        "up": {"uv": [8.5, 12.5, 12.5, 13], "texture": "#shell"},
-        "down": {"uv": [8.5, 12.5, 12.5, 13], "texture": "#shell"}
+        "east": {"uv": [3, 12, 4, 15], "texture": "#indicator"},
+        "south": {"uv": [4, 12, 12, 15], "texture": "#indicator"},
+        "west": {"uv": [12, 12, 13, 15], "texture": "#indicator"},
+        "up": {"uv": [2, 14, 10, 15], "texture": "#socket"},
+        "down": {"uv": [2, 5, 10, 6], "texture": "#socket"}
       }
     },
     {
       "name": "Lock west",
       "from": [3, 10, 7], "to": [5, 11, 9],
       "faces": {
-        "north": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "east": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "south": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "west": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "up": {"uv": [5, 12, 6, 13], "texture": "#shell"}
+        "north": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "east": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "south": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "west": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "up": {"uv": [3.5, 9, 4.5, 10], "texture": "#brass"}
       }
     },
     {
       "name": "Lock east",
       "from": [11, 10, 7], "to": [13, 11, 9],
       "faces": {
-        "north": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "east": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "south": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "west": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "up": {"uv": [5, 12, 6, 13], "texture": "#shell"}
+        "north": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "east": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "south": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "west": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "up": {"uv": [3.5, 9, 4.5, 10], "texture": "#brass"}
       }
     },
     {
       "name": "Lock north",
       "from": [7, 10, 3], "to": [9, 11, 5],
       "faces": {
-        "north": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "east": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "south": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "west": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "up": {"uv": [5, 12, 6, 13], "texture": "#shell"}
+        "north": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "east": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "south": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "west": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "up": {"uv": [3.5, 9, 4.5, 10], "texture": "#brass"}
       }
     },
     {
       "name": "Lock south",
       "from": [7, 10, 11], "to": [9, 11, 13],
       "faces": {
-        "north": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "east": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "south": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "west": {"uv": [4, 12, 5, 12.5], "texture": "#shell"},
-        "up": {"uv": [5, 12, 6, 13], "texture": "#shell"}
+        "north": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "east": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "south": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "west": {"uv": [3.5, 10, 4.5, 10.5], "texture": "#brass"},
+        "up": {"uv": [3.5, 9, 4.5, 10], "texture": "#brass"}
       }
     },
     {
       "name": "Synaptic pad",
       "from": [5, 10, 5], "to": [11, 12, 11],
       "faces": {
-        "north": {"uv": [0, 12, 3, 13], "texture": "#shell"},
-        "east": {"uv": [0, 12, 3, 13], "texture": "#shell"},
-        "south": {"uv": [0, 12, 3, 13], "texture": "#shell"},
-        "west": {"uv": [0, 12, 3, 13], "texture": "#shell"},
-        "up": {"uv": [13, 8, 16, 11], "texture": "#shell"}
+        "north": {"uv": [5, 11, 11, 13], "texture": "#pad"},
+        "east": {"uv": [5, 11, 11, 13], "texture": "#pad"},
+        "south": {"uv": [5, 11, 11, 13], "texture": "#pad"},
+        "west": {"uv": [5, 11, 11, 13], "texture": "#pad"},
+        "up": {"uv": [3, 3, 9, 9], "texture": "#pad"}
       }
     }
   ]

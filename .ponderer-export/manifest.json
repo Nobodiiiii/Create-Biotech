@@ -480,6 +480,29 @@
       ],
       "langEntries": {}
     },
+    "create_biotech:powered_capture_net": {
+      "sceneId": "create_biotech:powered_capture_net",
+      "sceneKey": "create_biotech:powered_capture_net",
+      "className": "com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedPoweredCaptureNet_d23852a2",
+      "status": "COMPLETE",
+      "contentHash": "5af08fe1b7de350fbdc43c8257718b773df86c893d5aeff09c8fb62bc9999481",
+      "hasPrepare": true,
+      "hasClose": true,
+      "runtimeFeatures": [
+        "core",
+        "render_cache",
+        "text"
+      ],
+      "javaFiles": [
+        "src/main/java/com/nobodiiiii/createbiotech/ponder/generated/scenes/GeneratedPoweredCaptureNet_d23852a2.java"
+      ],
+      "resourceFiles": [
+        "src/main/resources/assets/create_biotech/ponderer/texts/powered_capture_net/en_us.json",
+        "src/main/resources/assets/create_biotech/ponderer/texts/powered_capture_net/zh_cn.json",
+        "src/main/resources/assets/create_biotech/ponder/generated/ponderer/basic_l.nbt"
+      ],
+      "langEntries": {}
+    },
     "create_biotech:surgical_table": {
       "sceneId": "create_biotech:surgical_table",
       "sceneKey": "create_biotech:surgical_table",

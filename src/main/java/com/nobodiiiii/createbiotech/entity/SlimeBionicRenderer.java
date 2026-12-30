@@ -261,7 +261,17 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 	@Override
 	public void render(SlimeBionicEntity entity, float yaw, float partialTick, PoseStack poseStack,
 		MultiBufferSource buffer, int packedLight) {
+		Vec3 deathOrigin = null;
+		if (entity.isDeadOrDying() && SlimeMimicHandler.usesMimicDeath(entity)) {
+			if (SlimeMimicDeathClient.hasReported(entity))
+				return;
+			deathOrigin = SkeletonFrames.renderOrigin(entity, partialTick);
+		}
 		poseStack.pushPose();
+		// Iris may render shadows first. Capture the one-shot death pose in entity space
+		// before applying body scales, then add the world origin to the finished corners.
+		if (deathOrigin != null)
+			poseStack.setIdentity();
 		if (entity.wildSlimeSize() > 0) {
 			float squish = Mth.lerp(partialTick, entity.wildSlime.oldSquish, entity.wildSlime.squish);
 			float stretch = 1 + squish / (entity.wildSlimeSize() * 0.5f + 1);
@@ -275,16 +285,14 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 			float swell = 1 + Math.min(1, fuse) * 0.2f;
 			poseStack.scale(swell, swell, swell);
 		}
-		renderBody(entity, yaw, partialTick, poseStack, buffer, packedLight);
+		renderBody(entity, yaw, partialTick, poseStack, buffer, packedLight, deathOrigin);
 		poseStack.popPose();
 		if (!entity.isDeadOrDying()) com.nobodiiiii.createbiotech.entity.client.BionicTraitClient.render(entity, partialTick, poseStack, buffer, packedLight);
 	}
 
 	private void renderBody(SlimeBionicEntity entity, float yaw, float partialTick, PoseStack poseStack,
-		MultiBufferSource buffer, int packedLight) {
-		boolean hideOriginal = entity.isDeadOrDying() && SlimeMimicHandler.usesMimicDeath(entity);
-		if (hideOriginal && SlimeMimicDeathClient.hasReported(entity))
-			return;
+		MultiBufferSource buffer, int packedLight, @Nullable Vec3 deathOrigin) {
+		boolean hideOriginal = deathOrigin != null;
 		MultiBufferSource sourceBuffer = hideOriginal ? hiddenBuffer() : buffer;
 		SurgicalAssembly assembly = entity.getAssembly();
 		if (assembly != null) {
@@ -293,7 +301,7 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 			float bodyYaw = Mth.rotLerp(partialTick, entity.yBodyRotO, entity.yBodyRot);
 			BodyFrame bodyFrame = BodyFrame.of(entity, bodyYaw, poseStack.last().pose());
 			if (isComposite(assembly)) {
-				renderComposite(entity, assembly, bodyFrame, partialTick, poseStack, sourceBuffer, packedLight);
+				renderComposite(entity, assembly, bodyFrame, partialTick, poseStack, sourceBuffer, packedLight, deathOrigin);
 				if (hideOriginal)
 					return;
 				SlimeBionicAttackRangeRenderer.render(entity, assembly, partialTick, poseStack, buffer);
@@ -331,17 +339,14 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 				frame = SlimeBionicAnimator.resolve(entity, cached.rig, partialTick).getFirst();
 			}
 			if (preview != null) {
-				boolean reportDeath = hideOriginal;
-				Vec3 cameraPosition = reportDeath
-					? Minecraft.getInstance().gameRenderer.getMainCamera().getPosition() : null;
 				SurgicalModelRenderContext.Snapshot snapshot = SurgicalSourceModelRenderer.renderEquipped(preview,
 					assembly.cubeCount(), SurgicalSourceModelRenderer.visibleCubes(preview, presentCubes, entity.isSheared()),
 					bodyFrame.rotateOffsets(localOffsets, frame.offsets()),
 					bodyFrame.rotateRotations(localRotations, frame.rotations()),
-					poseStack, sourceBuffer, packedLight, partialTick, reportDeath, cameraPosition,
+					poseStack, sourceBuffer, packedLight, partialTick, hideOriginal, deathOrigin,
 					!slimeForm, entity.hurtTime > 0 || entity.deathTime > 0,
 					entity.getBionicEquipment().saddleCubes(0), entity.getBionicEquipment().chestCubes(0), entity, 0);
-				if (reportDeath)
+				if (hideOriginal)
 					SlimeMimicDeathClient.report(entity, snapshot.cubes().stream()
 						.map(cube -> new SlimeMimicCubeGeometry(0, cube.cubeId(), cube.corners()))
 						.toList());
@@ -364,7 +369,7 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 		SurgicalAssembly assembly = entity.getAssembly();
 		if (assembly != null)
 			renderComposite(entity, assembly, BodyFrame.of(0, poseStack.last().pose()), partialTick,
-				poseStack, buffer, packedLight);
+				poseStack, buffer, packedLight, null);
 	}
 
 	private static MultiBufferSource hiddenBuffer() {
@@ -430,7 +435,8 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 	}
 
 	private static void renderComposite(SlimeBionicEntity entity, SurgicalAssembly assembly,
-		BodyFrame bodyFrame, float partialTick, PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+		BodyFrame bodyFrame, float partialTick, PoseStack poseStack, MultiBufferSource buffer, int packedLight,
+		@Nullable Vec3 deathOrigin) {
 		GEOMETRY.remove(entity);
 		boolean slimeForm = SlimeMimicHandler.isSlimeMimic(entity);
 		CompositeCachedGeometry cached = COMPOSITE_GEOMETRY.get(entity);
@@ -453,10 +459,7 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 			bodyFrame = BodyFrame.of(0, poseStack.last().pose());
 			frames = SkeletonFrames.resolve(entity, measured, cached.sources, cached.bodyGeometry.modelOffset, partialTick);
 		}
-		List<SlimeMimicCubeGeometry> deathGeometry = entity.isDeadOrDying() && SlimeMimicHandler.usesMimicDeath(entity)
-			? new ArrayList<>() : null;
-		Vec3 cameraPosition = deathGeometry == null ? null
-			: Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+		List<SlimeMimicCubeGeometry> deathGeometry = deathOrigin == null ? null : new ArrayList<>();
 		poseStack.pushPose();
 		bodyFrame.apply(poseStack);
 		if (cached != null) {
@@ -464,7 +467,7 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 			poseStack.translate(offset.x, offset.y, offset.z);
 		}
 		renderCompositeSources(entity, assembly, bodyFrame, partialTick, poseStack, buffer, packedLight,
-			!slimeForm, cached == null ? null : cached.sources, frames, null, deathGeometry, cameraPosition);
+			!slimeForm, cached == null ? null : cached.sources, frames, null, deathGeometry, deathOrigin);
 		poseStack.popPose();
 		if (deathGeometry != null)
 			SlimeMimicDeathClient.report(entity, deathGeometry);
@@ -608,7 +611,7 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 		boolean renderSourceGeometry, @Nullable List<SlimeBionicAnimator.SourceState> cachedStates,
 		List<SlimeBionicAnimator.Frame> frames,
 		@Nullable List<SlimeBionicAnimator.SourceState> restStates,
-		@Nullable List<SlimeMimicCubeGeometry> deathGeometry, @Nullable Vec3 cameraPosition) {
+		@Nullable List<SlimeMimicCubeGeometry> deathGeometry, @Nullable Vec3 deathOrigin) {
 		poseStack.pushPose();
 		SurgicalTablePoseResolver.applyInverseRotation(poseStack, assembly.layoutLayPose());
 		List<SurgicalAssembly.Source> sources = assembly.sources();
@@ -657,12 +660,12 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 			}
 			SurgicalModelRenderContext.Snapshot snapshot = restStates != null
 				? SurgicalSourceModelRenderer.render(preview, source.cubeCount(), source.presentCubes(),
-					renderOffsets, renderRotations, poseStack, buffer, packedLight, 0, partialTick, true, cameraPosition,
+					renderOffsets, renderRotations, poseStack, buffer, packedLight, 0, partialTick, true, null,
 					renderSourceGeometry)
 				: SurgicalSourceModelRenderer.renderEquipped(preview, source.cubeCount(),
 					SurgicalSourceModelRenderer.visibleCubes(preview, source.presentCubes(), entity.isSheared()),
 					renderOffsets, renderRotations, poseStack, buffer, packedLight, partialTick, deathGeometry != null,
-					cameraPosition, renderSourceGeometry, entity.hurtTime > 0 || entity.deathTime > 0,
+					deathOrigin, renderSourceGeometry, entity.hurtTime > 0 || entity.deathTime > 0,
 					entity.getBionicEquipment().saddleCubes(index), entity.getBionicEquipment().chestCubes(index), entity, index);
 			if (deathGeometry != null) {
 				int sourceIndex = index;

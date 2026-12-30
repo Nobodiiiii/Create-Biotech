@@ -37,8 +37,10 @@ import net.neoforged.neoforge.items.IItemHandler;
 
 public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity implements IHaveGoggleInformation {
 	static final int OPEN_TICKS = 8;
-	static final int DROP_TICKS = 12;
-	static final int RELEASE_TICKS = OPEN_TICKS * 2 + DROP_TICKS;
+	static final int DROP_TICKS = 11;
+	static final int CLOSE_TICKS = 6;
+	static final int RELEASE_TICKS = 20;
+	static final int SETTLE_TICKS = RELEASE_TICKS - DROP_TICKS - CLOSE_TICKS;
 	static final ModelProperty<Boolean> HATCH_ACTIVE = new ModelProperty<>();
 	private static final ModelData ACTIVE_DECK = ModelData.builder().with(HATCH_ACTIVE, true).build();
 
@@ -260,7 +262,7 @@ public final class SlimeCultureChamberBlockEntity extends SyncedBlockEntity impl
 		if (releasing()) {
 			releaseTicks--;
 			setChanged();
-			if (releaseTicks == OPEN_TICKS)
+			if (releaseTicks == RELEASE_TICKS - DROP_TICKS)
 				level.playSound(null, worldPosition, SoundEvents.SLIME_BLOCK_FALL, SoundSource.BLOCKS, .65f, .8f);
 			if (!releasing()) {
 				level.playSound(null, worldPosition, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, .55f, .85f);

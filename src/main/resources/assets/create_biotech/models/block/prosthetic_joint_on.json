@@ -1,6 +1,7 @@
 {
   "parent": "create_biotech:block/prosthetic_joint",
   "textures": {
-    "shell": "create_biotech:block/prosthetic_joint_on"
+    "indicator": "create:block/sticker_side_powered",
+    "pad": "create:block/experience_block"
   }
 }

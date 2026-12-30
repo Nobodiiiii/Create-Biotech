@@ -62,6 +62,11 @@ public class PoweredCaptureNetBlockEntity extends KineticBlockEntity {
 		return capture.getNet();
 	}
 
+	public void startVirtualSwing(AABB target) {
+		if (isVirtual())
+			capture.startSwing(target, baseAngle.getValue(), 0);
+	}
+
 	ItemStack replaceNet(ItemStack net) {
 		return capture.replaceNet(net);
 	}

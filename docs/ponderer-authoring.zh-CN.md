@@ -1,6 +1,6 @@
 # 思索场景与自动导出
 
-21 组场景使用 Ponderer 的标准 **Java + Lib** 导出结构。`ponder/generated/` 和 `.ponderer-export/manifest.json` 由真实导出器生成；可以手改场景中的 `JavaScene` 数据调用，Java 实现放在独立扩展类中。
+22 组场景使用 Ponderer 的标准 **Java + Lib** 导出结构。`ponder/generated/` 和 `.ponderer-export/manifest.json` 由真实导出器生成；可以手改场景中的 `JavaScene` 数据调用，Java 实现放在独立扩展类中。
 
 Java 输出使用直接参数调用，每个分段独立成方法，例如 `scene.idle(20)`、`scene.keyframe().showText(...)` 和 `scene.setBlock(...)`。步骤 ID 全部由 API 内部生成和保存，插入步骤无需编号；源码无需 `.at(...)`，也没有额外的 ID 对照资源。
 
@@ -26,6 +26,18 @@ Java 输出使用直接参数调用，每个分段独立成方法，例如 `scen
 生成 Java 使用 `scene.showText(text("scene_1.text_1"), ...)` 引用文本，正文和标题分别维护在各场景的 `zh_cn.json` / `en_us.json` 中，不再合并进模组总语言文件。已有文本键在调整步骤顺序时保留；手写内容可使用语义键。Lib 负责语言选择、英文回退、资源包覆盖和重载。编辑器直接写回目标工程的 Java 与独立文本资源。
 
 文本取值 Mixin 随 Lib 分发并由导出能力声明启用，无需给本模组添加 Mixin 配置。资源包可覆盖单个场景的单个语言文件；该文件整体替换，缺少的条目回退到英文。署名分类的中英文资源统一由 Lib 提供。
+
+## 动力捕捉网
+
+`create_biotech:powered_capture_net` 只绑定动力捕捉网。场景见 `ponder/generated/scenes/GeneratedPoweredCaptureNet_d23852a2.java`，复用 `generated/ponderer/basic_l` 底板。改装、换网、传动、实体移动和移除、回箱、红石及拆网均使用可编辑的 `JavaScene` 步骤。
+
+开场先在底板上放动力臂。改装时将动力捕捉网放在最终坐标 `(3, 2, 3)`，用 `moveSection` 将显示位置下移一格。说明用途后将 `capture.arm` 抬回原位。打包机、南侧的箱子和东侧的传动在同一刻入场，所有相关 `setBlock` 的入场间隔均为 0。只高亮打包机和箱子。
+
+场外动力输入沿用经验泵 `generated/ponderer/ex_bumper.nbt` 和万向节 `generated/ponderer/universal_joint_base.nbt` 的布局。底板外侧的大齿轮以 16 RPM 带动小齿轮，传动轴经竖直齿轮箱转向，再由侧面齿轮驱动捕捉网。转向和速比依据 `ref/1.21.1/Create/src/main/java/com/simibubi/create/content/kinetics/RotationPropagator.java`。
+
+`ponderext/PoweredCaptureNetEffects.java` 只注册 `swing`。每次调用绑定当时最新的 `capture.target`，按目标碰撞箱复用 `ArmCapturePose` 的轨迹。先用铁网捕捉普通牛，再停机换回木网，捕捉生命值同为 10 点的拟态牛。拟态牛和对应纸箱中的生物数据均带有 `CreateBiotechSlimeMimic:1b`。当前站位无需提前转向，32 RPM 下第 16 刻网口到位，第 17 刻执行移除、收网声和入箱。调整站位或转速时要同步检查两处 `idle(17)`。
+
+行走指令在开始的当刻就移动第一步。20 刻行走后用 `idle(19)` 将原生 `modifyEntitiesNbt` 安排在最后一步所在刻，写入零速度。实体重读 NBT 会同步上一刻的位置，避免静止时反复用最后一步的位置差计算步幅。参见 `ref/1.21.1/Minecraft/net/minecraft/world/entity/Entity.java` 的 `load` 和同目录 `LivingEntity.java` 的 `calculateEntityAnimation`。
 
 ## 手术台基础思索
 

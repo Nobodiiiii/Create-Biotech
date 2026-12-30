@@ -19,8 +19,6 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 	private static final int STEPS = 64;
 	private static final float FIRST_BUD = .29f;
 	private static final float LAST_BUD = .80f;
-	static final float SINK_START = .21f;
-	private static final float HEAD_DELAY = .32f;
 
 	private final Bud[] byPart;
 	private final Bud[] order;
@@ -29,7 +27,7 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 	private float centerX, floor, centerZ;
 	private float radiusX, height, radiusZ;
 	private float pressureX, pressureY, pressureZ;
-	private float extension, drop;
+	private float minY, extension;
 	private boolean growing;
 
 	ChamberGrowthPlan(BakedCapturedEntityIcon model) {
@@ -203,8 +201,8 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 		return (maxX - minX) + (top - bottom) + (maxZ - minZ);
 	}
 
-	void pose(float progress, float wallX, float ceiling, float wallZ, float drop, float extension) {
-		this.drop = drop;
+	void pose(float progress, float wallX, float ceiling, float wallZ, float minY, float extension) {
+		this.minY = minY;
 		this.extension = extension;
 		growing = progress < 1;
 		if (growing) {
@@ -216,8 +214,7 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 		}
 		pressureX = ChamberSpace.pressure(radiusX, wallX);
 		pressureZ = ChamberSpace.pressure(radiusZ, wallZ);
-		float top = height * (1 - ChamberGrowthPulse.smooth(SINK_START + HEAD_DELAY, 1, drop));
-		pressureY = ChamberSpace.pressure(top, ceiling);
+		pressureY = ChamberSpace.pressure(height, ceiling);
 	}
 
 	private void grow(float progress) {
@@ -261,14 +258,10 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 		if (growing) {
 			Bud bud = byPart[part];
 			point.mul(bud.scale).add(bud.tx - centerX, bud.ty - floor, bud.tz - centerZ);
-		} else if (drop > SINK_START) {
-			// The feet sink first, with the head following last.
-			float y = point.y / Math.max(height, .001f);
-			point.mul(1 - ChamberGrowthPulse.smooth(SINK_START + HEAD_DELAY * y, 1, drop));
 		}
 		point.x = ChamberSpace.press(point.x, pressureX, extension);
 		point.z = ChamberSpace.press(point.z, pressureZ, extension);
-		point.y = ChamberSpace.press(Math.max(0, point.y), pressureY, extension);
+		point.y = ChamberSpace.press(Math.max(minY, point.y), pressureY, extension);
 	}
 
 	private static final class Bud {

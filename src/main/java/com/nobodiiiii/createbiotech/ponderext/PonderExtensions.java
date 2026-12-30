@@ -10,6 +10,7 @@ public final class PonderExtensions {
         CreeperBlastChamberEffects.install(engine);
         ExperiencePumpOrbEffects.install(engine);
         PowerBeltConnectorEffects.install(engine);
+        PoweredCaptureNetEffects.install(engine);
         MagmaBeltConnectorEffects.install(engine);
         ShulkerPackagerEffects.install(engine);
         ShulkerTeleporterEffects.install(engine);

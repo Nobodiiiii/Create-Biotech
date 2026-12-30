@@ -13,6 +13,7 @@ import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedGhastHotAir
 import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedMagmaBeltConnector_bb6311fb;
 import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedPetriDish_e1d501ea;
 import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedPowerBeltConnector_875033c1;
+import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedPoweredCaptureNet_d23852a2;
 import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedSchrodingersCat_7d56d990;
 import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedShulkerPackager_15377a92;
 import com.nobodiiiii.createbiotech.ponder.generated.scenes.GeneratedShulkerTeleporter_cba95cf2;
@@ -45,6 +46,7 @@ public final class GeneratedPonderIndex {
         GeneratedMagmaBeltConnector_bb6311fb.register(helper);
         GeneratedPetriDish_e1d501ea.register(helper);
         GeneratedPowerBeltConnector_875033c1.register(helper);
+        GeneratedPoweredCaptureNet_d23852a2.register(helper);
         GeneratedSchrodingersCat_7d56d990.register(helper);
         GeneratedShulkerPackager_15377a92.register(helper);
         GeneratedShulkerTeleporter_cba95cf2.register(helper);
@@ -69,6 +71,7 @@ public final class GeneratedPonderIndex {
         GeneratedMagmaBeltConnector_bb6311fb.registerTags(helper);
         GeneratedPetriDish_e1d501ea.registerTags(helper);
         GeneratedPowerBeltConnector_875033c1.registerTags(helper);
+        GeneratedPoweredCaptureNet_d23852a2.registerTags(helper);
         GeneratedSchrodingersCat_7d56d990.registerTags(helper);
         GeneratedShulkerPackager_15377a92.registerTags(helper);
         GeneratedShulkerTeleporter_cba95cf2.registerTags(helper);
@@ -92,6 +95,7 @@ public final class GeneratedPonderIndex {
         GeneratedMagmaBeltConnector_bb6311fb.registerSharedText(helper);
         GeneratedPetriDish_e1d501ea.registerSharedText(helper);
         GeneratedPowerBeltConnector_875033c1.registerSharedText(helper);
+        GeneratedPoweredCaptureNet_d23852a2.registerSharedText(helper);
         GeneratedSchrodingersCat_7d56d990.registerSharedText(helper);
         GeneratedShulkerPackager_15377a92.registerSharedText(helper);
         GeneratedShulkerTeleporter_cba95cf2.registerSharedText(helper);
@@ -114,6 +118,7 @@ public final class GeneratedPonderIndex {
         GeneratedMagmaBeltConnector_bb6311fb.close();
         GeneratedPetriDish_e1d501ea.close();
         GeneratedPowerBeltConnector_875033c1.close();
+        GeneratedPoweredCaptureNet_d23852a2.close();
         GeneratedSchrodingersCat_7d56d990.close();
         GeneratedShulkerPackager_15377a92.close();
         GeneratedShulkerTeleporter_cba95cf2.close();
@@ -137,6 +142,7 @@ public final class GeneratedPonderIndex {
         GeneratedMagmaBeltConnector_bb6311fb.prepare();
         GeneratedPetriDish_e1d501ea.prepare();
         GeneratedPowerBeltConnector_875033c1.prepare();
+        GeneratedPoweredCaptureNet_d23852a2.prepare();
         GeneratedSchrodingersCat_7d56d990.prepare();
         GeneratedShulkerPackager_15377a92.prepare();
         GeneratedShulkerTeleporter_cba95cf2.prepare();

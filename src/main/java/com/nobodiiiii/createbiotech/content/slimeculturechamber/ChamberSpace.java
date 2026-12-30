@@ -9,10 +9,18 @@ final class ChamberSpace {
 	private static final float LID_INSET = 10 / 16f;
 	private static final float DECK_HEIGHT = 1;
 	private static final float BURST_RATIO = 1.25f;
-	private static final float CLEARANCE = 1 / 512f;
+	static final float CLEARANCE = 1 / 512f;
 	static final float FLOOR = DECK_HEIGHT + CLEARANCE;
+	// The 2 px panels slide 1 px below the deck, leaving 7 px above the lining of part_4.
+	static final float WELL_FLOOR = 6 / 16f + CLEARANCE;
+	static final float WELL_HEIGHT = 13 / 16f - CLEARANCE - WELL_FLOOR;
 
 	private ChamberSpace() {}
+
+	/** Preserve every axis that already fits. Leave a small gap around compressed axes. */
+	static float packingScale(float extent) {
+		return extent > 1 ? (1 - 2 * CLEARANCE) / extent : 1;
+	}
 
 	/** Use the resting mesh recorded by the quill, independent of this frame's growth pulse. */
 	static boolean oversized(GreenprintModelSize size, ChamberDimensions chamber) {

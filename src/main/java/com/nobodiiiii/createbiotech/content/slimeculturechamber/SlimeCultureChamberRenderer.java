@@ -18,11 +18,13 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import static com.nobodiiiii.createbiotech.content.slimeculturechamber.SlimeCultureChamberBlockEntity.CLOSE_TICKS;
 import static com.nobodiiiii.createbiotech.content.slimeculturechamber.SlimeCultureChamberBlockEntity.DROP_TICKS;
 import static com.nobodiiiii.createbiotech.content.slimeculturechamber.SlimeCultureChamberBlockEntity.OPEN_TICKS;
 import static com.nobodiiiii.createbiotech.content.slimeculturechamber.SlimeCultureChamberBlockEntity.RELEASE_TICKS;
 
 public final class SlimeCultureChamberRenderer implements BlockEntityRenderer<SlimeCultureChamberBlockEntity> {
+	private static final int DIRECT_OPEN_TICKS = 6;
 	public static final PartialModel PAPER =
 		PartialModel.of(CreateBiotech.asResource("block/slime_culture_chamber/greenprint"));
 
@@ -69,12 +71,19 @@ public final class SlimeCultureChamberRenderer implements BlockEntityRenderer<Sl
 		if (be.getLevel() == null || !isController(be) || !be.releasing() && be.greenprint().isEmpty())
 			return;
 		int insideLight = LevelRenderer.getLightColor(be.getLevel(), be.getBlockPos().above());
-		float drop = 0;
+		// Queue the mesh before the first fill and use its full resting bounds for the hatch.
+		var body = GreenprintPreview.growingBody(be.specimen());
+		boolean direct = body != null && body.span() <= 1 && body.height() <= 1;
+		float descent = 0;
 		if (be.releasing()) {
 			float time = be.releaseTime(partialTick);
-			float open = Mth.clamp(Math.min(time, RELEASE_TICKS - time) / OPEN_TICKS, 0, 1);
-			drop = Mth.clamp((time - OPEN_TICKS) / DROP_TICKS, 0, 1);
-			ChamberHatch.render(state, pose, buffer, insideLight, open * open * (3 - 2 * open));
+			int openTicks = direct ? DIRECT_OPEN_TICKS : OPEN_TICKS;
+			float fall = Math.min(1, time / DROP_TICKS);
+			// Bodies that already fit descend immediately and reach the same landing cue.
+			descent = (ChamberSpace.FLOOR - ChamberSpace.WELL_FLOOR) * (direct ? fall : fall * fall * fall);
+			float open = ChamberGrowthPulse.smooth(0, openTicks, time);
+			float close = ChamberGrowthPulse.smooth(RELEASE_TICKS - CLOSE_TICKS, RELEASE_TICKS, time);
+			ChamberHatch.render(state, pose, buffer, insideLight, open - close, time < openTicks ? descent : 0);
 		}
 		if (be.greenprint().isEmpty())
 			return;
@@ -85,7 +94,8 @@ public final class SlimeCultureChamberRenderer implements BlockEntityRenderer<Sl
 		try {
 			pose.translate(.5, 0, .5);
 			pose.mulPose(Axis.YP.rotationDegrees(-facing.toYRot()));
-			ChamberGrowthRenderer.render(be, be.growth(partialTick), drop, partialTick, pose, buffer, insideLight);
+			if (body != null && !body.parts().isEmpty())
+				ChamberGrowthRenderer.render(be, body, direct, descent, partialTick, pose, buffer, insideLight);
 			pose.translate(size.frontOffset() - .5, 0, size.frontDistance() - .5);
 			CachedBuffers.partial(PAPER, state).light(light).renderInto(pose, buffer.getBuffer(RenderType.cutout()));
 

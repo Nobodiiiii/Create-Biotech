@@ -84,7 +84,7 @@ final class SkeletonFrames {
 	}
 
 	/** Match the draw origin that Sable uses for an entity standing on an unrelated carrier. */
-	private static Vec3 renderOrigin(SlimeBionicEntity host, float pt) {
+	static Vec3 renderOrigin(SlimeBionicEntity host, float pt) {
 		Vec3 previous = new Vec3(host.xOld, host.yOld, host.zOld);
 		var carrier = SubLevelCompat.getTrackingOrVehicleSubLevel(host);
 		if (carrier == null || host.isPassenger() || host.ownsProstheticSpace(carrier.getUniqueId()))

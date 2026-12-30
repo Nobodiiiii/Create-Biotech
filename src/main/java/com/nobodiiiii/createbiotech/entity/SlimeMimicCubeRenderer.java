@@ -37,7 +37,7 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 	public void render(SlimeMimicCubeEntity entity, float yaw, float partialTick, PoseStack poseStack,
 		MultiBufferSource buffer, int packedLight) {
 		MimicProfile profile = entity.profile();
-		if (profile == null)
+		if (profile == null || entity.slimeSize() == 0 && entity.morphProgress(partialTick) >= 1.0f)
 			return;
 		CachedCube cached = CUBES.get(entity);
 		SlimeMimicCubeEntity.CubeFrame initialFrame = entity.initialFrame();
@@ -48,13 +48,13 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 			if (geometry == null)
 				return;
 			cached = new CachedCube(profile, entity.cube(), initialFrame,
-				sourceFrame(geometry.corners()), MorphBasis.of(initialFrame));
+				sourceFrame(geometry.corners()).invert(), MorphBasis.of(initialFrame));
 			CUBES.put(entity, cached);
 		}
 
 		SlimeMimicCubeEntity.CubeFrame visual = cached.morph.frame(entity, partialTick);
-		Matrix4f target = frame(visual.origin(), visual.a(), visual.b(), visual.c());
-		Matrix4f transform = new Matrix4f(target).mul(new Matrix4f(cached.sourceFrame).invert());
+		Matrix4f transform = frame(visual.origin(), visual.a(), visual.b(), visual.c())
+			.mul(cached.inverseSourceFrame);
 
 		poseStack.pushPose();
 		poseStack.mulPose(transform);
@@ -69,12 +69,9 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 		Vec3 a = corners.get(1).subtract(origin);
 		Vec3 b = corners.get(2).subtract(origin);
 		Vec3 c = corners.get(4).subtract(origin);
-		double determinant = a.dot(b.cross(c));
-		if (Math.abs(determinant) > 1.0e-9d)
-			return frame(origin, a, b, c);
 		Vec3 normal = a.cross(b);
 		if (normal.lengthSqr() > AXIS_EPSILON * AXIS_EPSILON)
-			return frame(origin, a, b, normal.normalize().scale(1.0e-4d));
+			return frame(origin, a, b, Math.abs(normal.dot(c)) > AXIS_EPSILON ? c : Vec3.ZERO);
 
 		double minX = Double.POSITIVE_INFINITY;
 		double minY = Double.POSITIVE_INFINITY;
@@ -97,6 +94,16 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 	}
 
 	private static Matrix4f frame(Vec3 origin, Vec3 a, Vec3 b, Vec3 c) {
+		// Captured face order and server fallback boxes can have opposite handedness.
+		// Rebase both at the same end of the depth axis so replay never flips the culled gel shell.
+		Vec3 normal = a.cross(b);
+		if (normal.dot(c) < 0.0d) {
+			origin = origin.add(c);
+			c = c.scale(-1.0d);
+		} else if (c.lengthSqr() == 0.0d && normal.lengthSqr() > 0.0d) {
+			// Flat parts have no depth. Complete their basis for the inverse-transpose normal matrix.
+			c = normal.scale(1.0e-4d / normal.length());
+		}
 		Matrix4f frame = new Matrix4f().identity();
 		frame.m00((float) a.x).m01((float) a.y).m02((float) a.z);
 		frame.m10((float) b.x).m11((float) b.y).m12((float) b.z);
@@ -168,9 +175,9 @@ public class SlimeMimicCubeRenderer extends EntityRenderer<SlimeMimicCubeEntity>
 	}
 
 	private record CachedCube(MimicProfile profile, int cube,
-		SlimeMimicCubeEntity.CubeFrame initialFrame, Matrix4f sourceFrame, MorphBasis morph) {
+		SlimeMimicCubeEntity.CubeFrame initialFrame, Matrix4f inverseSourceFrame, MorphBasis morph) {
 		private CachedCube {
-			sourceFrame = new Matrix4f(sourceFrame);
+			inverseSourceFrame = new Matrix4f(inverseSourceFrame);
 		}
 	}
 

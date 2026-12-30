@@ -58,12 +58,13 @@ public final class ChamberHatch extends BakedModelWrapper<BakedModel> {
 			: super.getQuads(state, side, random, data, renderType);
 	}
 
-	static void render(BlockState state, PoseStack pose, MultiBufferSource buffer, int light, float openness) {
+	static void render(BlockState state, PoseStack pose, MultiBufferSource buffer, int light, float openness,
+		float descent) {
 		if (openness >= 1)
 			return;
-		// Lower both leaves below the surrounding deck before they retract into the base.
+		// Follow the falling body on the way out. Return at the normal height once it clears the hatch.
 		float unseat = 1 / 6f;
-		float drop = Math.min(1, openness / unseat) / 16f;
+		float drop = Math.min(1, openness / unseat) / 16f + descent;
 		float slide = Math.max(0, (openness - unseat) / (1 - unseat)) * .5f;
 		float yaw = -state.getValue(SlimeCultureChamberBlock.FACING).toYRot();
 		var vertices = buffer.getBuffer(RenderType.cutout());

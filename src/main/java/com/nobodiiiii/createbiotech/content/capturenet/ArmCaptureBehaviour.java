@@ -198,15 +198,19 @@ final class ArmCaptureBehaviour extends BlockEntityBehaviour {
 	@Override
 	public void tick() {
 		Level world = getWorld();
-		if (world == null || arm.isVirtual() || !(net.getItem() instanceof CaptureNetItem captureNet))
+		if (world == null || !(net.getItem() instanceof CaptureNetItem captureNet))
 			return;
-		float step = getMovementStep();
-		if (!(world instanceof ServerLevel level)) {
-			if (swing != null)
-				advanceSwing(step);
+		if (arm.isVirtual() || !(world instanceof ServerLevel level)) {
+			if (swing == null)
+				return;
+			advanceSwing(getMovementStep());
+			// Virtual arms have no server update to end the animation.
+			if (arm.isVirtual() && swingProgress >= 1)
+				clearMotion();
 			return;
 		}
 
+		float step = getMovementStep();
 		long now = level.getGameTime();
 		if (swing == null && now < nextScanTick) {
 			if (step > 0 && trackedMobId >= 0)
@@ -287,23 +291,28 @@ final class ArmCaptureBehaviour extends BlockEntityBehaviour {
 		if (boxes == null)
 			return changed;
 		Vec3 origin = captureOrigin();
-		boolean ceiling = arm.getBlockState().getValue(PoweredCaptureNetBlock.CEILING);
 		mobs.sort(Comparator.comparingDouble(mob -> mob.getBoundingBox().getCenter().distanceToSqr(center)));
 		for (Mob mob : mobs) {
 			if (!isWithinReach(mob, reach) || !captureNet.canCapture(mob) || boxes.slotFor(mob) < 0
 				|| !hasClearPath(level, origin, mob))
 				continue;
-			ArmCapturePose.Swing plan = ArmCapturePose.planSwing(getPos(), ceiling, serverYaw, mob.getBoundingBox());
-			if (plan == null)
-				continue;
-			swing = plan;
-			swingStart = now;
-			swingProgress = poseProgress = plan.initialProgress();
-			contactPending = false;
-			trackingTurn = null;
-			return true;
+			if (startSwing(mob.getBoundingBox(), serverYaw, now))
+				return true;
 		}
 		return changed;
+	}
+
+	boolean startSwing(AABB target, float yaw, long now) {
+		boolean ceiling = arm.getBlockState().getValue(PoweredCaptureNetBlock.CEILING);
+		ArmCapturePose.Swing plan = ArmCapturePose.planSwing(getPos(), ceiling, yaw, target);
+		if (plan == null)
+			return false;
+		swing = plan;
+		swingStart = now;
+		swingProgress = poseProgress = plan.initialProgress();
+		contactPending = false;
+		trackingTurn = null;
+		return true;
 	}
 
 	private boolean isWithinReach(Mob mob, int reach) {
