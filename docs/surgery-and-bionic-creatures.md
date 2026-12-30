@@ -100,7 +100,7 @@ Use a wrench to unlink, then sneak-wrench to pick up the programmed joint. The p
 
 ## Greenprints
 
-- Craft an **Empty Greenprint** with paper and green dye. Add a feather to make a **Greenprint and Quill**. Combine a Schematic Table with green dye to make a **Greenprint Table**.
+- Craft an **Empty Greenprint** with paper and lime dye. Add a feather to make a **Greenprint and Quill**. Craft a **Greenprint Table** from 3 wooden slabs and 2 polished andesite; combine a Schematic Table with lime dye to make a Greenprint Table, or a Greenprint Table with light blue dye to convert it back.
 - Hold the Greenprint and Quill in your main hand and right-click a mob or another player. The name field starts with the creature's name, except for “Slime?”, which starts blank. Chinese names are supported. Names can be up to 35 characters long. An empty name uses the default, and duplicate names get `_1`, `_2` and so on.
 - Press Enter or click the checkmark to save a local `.nbt` file under `greenprints/` and keep the quill. Click the Greenprint icon to save and convert the held item into a **Greenprint**. Press Esc or click the trash can to cancel.
 - Place an Empty Greenprint, a Greenprint and Quill, or an existing Greenprint in the table's left slot. Scroll over the file name to select a file. The upper preview on the left shows the local file. The lower preview shows the Greenprint in the table. Click Refresh after adding or replacing files manually.

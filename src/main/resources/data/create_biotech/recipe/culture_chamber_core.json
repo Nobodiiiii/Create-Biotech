@@ -1,0 +1,39 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "create_biotech:feature_enabled",
+      "feature": "largeCultureChamber"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ZAZ",
+    "TCB",
+    "ZPZ"
+  ],
+  "key": {
+    "Z": {
+      "tag": "c:plates/zinc"
+    },
+    "A": {
+      "item": "create_biotech:asurine_alloy"
+    },
+    "T": {
+      "item": "minecraft:totem_of_undying"
+    },
+    "C": {
+      "item": "create_biotech:biotech_casing"
+    },
+    "B": {
+      "item": "create_biotech:bionic_mechanism"
+    },
+    "P": {
+      "item": "create_biotech:bio_packager"
+    }
+  },
+  "result": {
+    "id": "create_biotech:culture_chamber_core"
+  },
+  "show_notification": true
+}

@@ -411,9 +411,6 @@ public class CBItems {
 	public static final DeferredHolder<Item, IncompleteAllayCourierItem> INCOMPLETE_ALLAY_COURIER =
 		ITEMS.register("incomplete_allay_courier", () -> new IncompleteAllayCourierItem(new Item.Properties()));
 
-	public static final DeferredHolder<Item, Item> INCOMPLETE_CREEPER_BLAST_CHAMBER =
-		ITEMS.register("incomplete_creeper_blast_chamber", () -> new Item(new Item.Properties()));
-
 	public static final DeferredHolder<Item, Item> BIONIC_MECHANISM = ITEMS.register("bionic_mechanism",
 		() -> new Item(new Item.Properties()));
 
@@ -508,6 +505,7 @@ public class CBItems {
 		ITEMS.addAlias(CreateBiotech.asResource("empty_computer"), EMPTY_COMPUTER.getId());
 		ITEMS.addAlias(CreateBiotech.asResource("computer"), COMPUTER.getId());
 		ITEMS.addAlias(CreateBiotech.asResource("creative_computer"), CREATIVE_COMPUTER.getId());
+		ITEMS.addAlias(CreateBiotech.asResource("incomplete_creeper_blast_chamber"), CREEPER_BLAST_CHAMBER.getId());
 		ITEMS.register(modEventBus);
 	}
 

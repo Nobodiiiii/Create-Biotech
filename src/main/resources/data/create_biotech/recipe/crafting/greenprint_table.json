@@ -1,8 +1,21 @@
 {
-  "type": "minecraft:crafting_shapeless",
-  "ingredients": [
-    { "item": "create:schematic_table" },
-    { "tag": "c:dyes/green" }
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "S": {
+      "item": "minecraft:polished_andesite"
+    },
+    "W": {
+      "tag": "minecraft:wooden_slabs"
+    }
+  },
+  "pattern": [
+    "WWW",
+    " S ",
+    " S "
   ],
-  "result": { "id": "create_biotech:greenprint_table" }
+  "result": {
+    "count": 1,
+    "id": "create_biotech:greenprint_table"
+  }
 }

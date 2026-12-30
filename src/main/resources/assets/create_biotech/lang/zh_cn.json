@@ -1204,7 +1204,6 @@
   "create_biotech.schrodingers_cat.output_mode.sustained": "持续信号",
   "create_biotech.schrodingers_cat.output_mode.pulse": "脉冲信号",
   "block.create_biotech.creeper_blast_chamber": "爆破室核心",
-  "item.create_biotech.incomplete_creeper_blast_chamber": "未完成的爆破室核心",
   "item.create_biotech.bionic_mechanism": "活体构件",
   "item.create_biotech.asurine_alloy": "皓蓝合金",
   "item.create_biotech.carbon_powder": "碳粉",

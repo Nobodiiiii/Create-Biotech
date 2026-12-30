@@ -1,0 +1,39 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "create_biotech:feature_enabled",
+      "feature": "creeperBlastChamber"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SGS",
+    "MCB",
+    "STS"
+  ],
+  "key": {
+    "S": {
+      "item": "create:sturdy_sheet"
+    },
+    "G": {
+      "item": "minecraft:gunpowder"
+    },
+    "M": {
+      "item": "create:speedometer"
+    },
+    "C": {
+      "item": "create_biotech:explosion_proof_casing"
+    },
+    "B": {
+      "item": "create_biotech:bionic_mechanism"
+    },
+    "T": {
+      "item": "minecraft:tnt"
+    }
+  },
+  "result": {
+    "id": "create_biotech:creeper_blast_chamber"
+  },
+  "show_notification": true
+}
