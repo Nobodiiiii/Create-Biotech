@@ -69,6 +69,12 @@ neoForge {
 repositories {
     exclusiveContent {
         forRepository {
+            maven { name = 'FactoryAbstractions'; url = 'https://dl.zznty.ru/maven' }
+        }
+        filter { includeModule 'ru.zznty', "create_factory_abstractions-${minecraft_version}" }
+    }
+    exclusiveContent {
+        forRepository {
             maven { name = 'Curios'; url = 'https://maven.theillusivec4.top/' }
         }
         filter { includeGroup 'top.theillusivec4.curios' }
@@ -93,6 +99,10 @@ configurations {
 }
 
 dependencies {
+    // Factory Logistics supplies this API at runtime. Keep it out of standalone installations.
+    compileOnly("ru.zznty:create_factory_abstractions-${minecraft_version}:${factory_abstractions_version}") {
+        transitive = false
+    }
     compileOnly("dev.latvian.mods:kubejs-neoforge:${kubejs_version}") { transitive = false }
     compileOnly("dev.latvian.mods:rhino:${rhino_version}") { transitive = false }
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'

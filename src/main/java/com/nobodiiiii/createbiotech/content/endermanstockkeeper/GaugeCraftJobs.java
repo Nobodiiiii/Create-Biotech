@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
 
-import com.google.common.collect.Multimap;
+import com.nobodiiiii.createbiotech.foundation.logistics.PackageDispatch;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.logistics.BigItemStack;
 import com.simibubi.create.content.logistics.box.PackageItem;
@@ -16,8 +16,6 @@ import com.simibubi.create.content.logistics.factoryBoard.FactoryPanelBehaviour;
 import com.simibubi.create.content.logistics.factoryBoard.FactoryPanelConnection;
 import com.simibubi.create.content.logistics.factoryBoard.FactoryPanelPosition;
 import com.simibubi.create.content.logistics.factoryBoard.FactoryPanelBlock.PanelSlot;
-import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
-import com.simibubi.create.content.logistics.packager.PackagingRequest;
 import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBehaviour.RequestType;
 import com.simibubi.create.content.logistics.packagerLink.LogisticsManager;
 import com.simibubi.create.content.logistics.packagerLink.RequestPromise;
@@ -442,15 +440,12 @@ public final class GaugeCraftJobs extends SavedData {
 		int batch = remaining / batches;
 		if (available(job.network, job.output, job) < batch)
 			return 0;
-		Multimap<PackagerBlockEntity, PackagingRequest> requests = LogisticsManager.findPackagersForRequest(
-			job.network, PackageOrderWithCrafts.simple(List.of(new BigItemStack(job.output, batch))),
-			null, job.address);
-		if (requests.values().stream().mapToInt(PackagingRequest::getCount).sum() != batch
-			|| requests.keySet().stream().anyMatch(packager -> packager.isTooBusyFor(RequestType.PLAYER)))
+		PackageDispatch requests = PackageDispatch.prepare(job.network,
+			PackageOrderWithCrafts.simple(List.of(new BigItemStack(job.output, batch))), job.address);
+		if (requests.remaining() != batch || requests.isBusy(RequestType.PLAYER))
 			return 0;
-		LogisticsManager.performPackageRequests(requests);
-		// Each PackagingRequest retains its mutable unfulfilled count after the call.
-		return batch - requests.values().stream().mapToInt(PackagingRequest::getCount).sum();
+		requests.send();
+		return batch - requests.remaining();
 	}
 
 	private boolean dispatch(Job job, GaugeCraftPlan.Step step) {
@@ -472,26 +467,21 @@ public final class GaugeCraftJobs extends SavedData {
 			? PackageOrderWithCrafts.empty()
 			: PackageOrderWithCrafts.singleRecipe(step.arrangement().stream()
 				.map(stack -> new BigItemStack(stack.copyWithCount(1))).toList());
-		List<Multimap<PackagerBlockEntity, PackagingRequest>> requests = new ArrayList<>();
+		List<PackageDispatch> requests = new ArrayList<>();
 		for (Map.Entry<UUID, List<BigItemStack>> group : grouped.entrySet()) {
 			PackageOrderWithCrafts order = new PackageOrderWithCrafts(new PackageOrder(group.getValue()),
 				context.orderedCrafts());
-			Multimap<PackagerBlockEntity, PackagingRequest> found =
-				LogisticsManager.findPackagersForRequest(group.getKey(), order, null, step.address());
+			PackageDispatch found = PackageDispatch.prepare(group.getKey(), order, step.address());
 			for (BigItemStack input : group.getValue()) {
-				int foundCount = found.values().stream()
-					.filter(request -> ItemStack.isSameItemSameComponents(request.item(), input.stack))
-					.mapToInt(PackagingRequest::getCount).sum();
-				if (foundCount < input.count)
+				if (found.remaining(input.stack) < input.count)
 					return false;
 			}
 			requests.add(found);
 		}
-		for (Multimap<PackagerBlockEntity, PackagingRequest> request : requests)
-			for (PackagerBlockEntity packager : request.keySet())
-				if (packager.isTooBusyFor(RequestType.RESTOCK))
-					return false;
-		requests.forEach(LogisticsManager::performPackageRequests);
+		for (PackageDispatch request : requests)
+			if (request.isBusy(RequestType.RESTOCK))
+				return false;
+		requests.forEach(PackageDispatch::send);
 		for (GaugeCraftPlan.Input input : step.inputs()) {
 			reserve(job, input.network(), input.stack(), -input.amount());
 			rebaseOutputs(input.network(), input.stack());

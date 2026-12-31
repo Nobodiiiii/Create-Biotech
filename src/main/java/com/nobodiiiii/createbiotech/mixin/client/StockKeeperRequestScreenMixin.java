@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.lwjgl.glfw.GLFW;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -15,6 +16,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -36,7 +38,7 @@ import net.createmod.catnip.data.Pair;
 import net.createmod.catnip.gui.element.GuiGameElement;
 import net.createmod.catnip.gui.element.GuiGameElement.GuiRenderBuilder;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.Font;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
@@ -44,11 +46,15 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.fml.ModList;
 
 @Mixin(StockKeeperRequestScreen.class)
 public abstract class StockKeeperRequestScreenMixin {
 	@Unique
 	private final Set<CapturedCreatureStockGroup.Key> createBiotech$expandedCreatureGroups = new HashSet<>();
+
+	@Unique
+	private final boolean createBiotech$factoryLogistics = ModList.get().isLoaded("create_factory_logistics");
 
 	@Shadow
 	WeakReference<LivingEntity> stockKeeper;
@@ -60,7 +66,15 @@ public abstract class StockKeeperRequestScreenMixin {
 	public List<List<BigItemStack>> displayedItems;
 
 	@Shadow
-	public List<List<BigItemStack>> currentItemSource;
+	public List<StockKeeperRequestScreen.CategoryEntry> categories;
+
+	@Shadow
+	@Final
+	int cols, rowHeight;
+
+	@Shadow
+	@Final
+	Couple<Integer> noneHovered;
 
 	@Shadow
 	protected abstract void refreshSearchResults(boolean scrollBackUp);
@@ -71,30 +85,34 @@ public abstract class StockKeeperRequestScreenMixin {
 	@Shadow
 	protected abstract void drawItemCount(GuiGraphics graphics, int count, int customCount);
 
-	@WrapOperation(method = "refreshSearchResults",
-		at = @At(value = "INVOKE", target = "Ljava/util/List;size()I"),
-		require = 0)
-	private int createBiotech$groupCreatureSlots(List<?> list, Operation<Integer> original) {
-		int size = original.call(list);
-		if (size < 2 || list == displayedItems || list == currentItemSource)
-			return size;
-
-		// Create counts a category's visible slots after filtering to lay out the following rows.
+	// Both Create and Factory Logistics finish filtering and positioning categories before clamping.
+	// Blank searches share the source's inner lists. Replace only the displayed lists.
+	@Inject(method = "clampScrollBar", at = @At("HEAD"))
+	private void createBiotech$groupCreatureSlots(CallbackInfo ci) {
+		int offset = 0;
 		for (int category = 0; category < displayedItems.size(); category++) {
+			if (category < categories.size()) {
+				StockKeeperCategoryAccessor header = (StockKeeperCategoryAccessor) categories.get(category);
+				if (offset != 0)
+					header.createBiotech$setY(header.createBiotech$getY() + offset);
+				if (header.createBiotech$isHidden())
+					continue;
+			}
 			List<BigItemStack> entries = displayedItems.get(category);
-			if (entries != list)
+			if (entries.size() < 2)
 				continue;
 			List<BigItemStack> grouped = CapturedCreatureStockGroup.group(entries, category,
 				createBiotech$expandedCreatureGroups);
-			if (grouped != entries)
-				displayedItems.set(category, grouped);
-			return grouped.size();
+			if (grouped == entries)
+				continue;
+			displayedItems.set(category, grouped);
+			offset += (Math.ceilDiv(grouped.size(), cols) - Math.ceilDiv(entries.size(), cols)) * rowHeight;
 		}
-		return size;
 	}
 
-	@Inject(method = "mouseClicked", at = @At(value = "INVOKE",
-		target = "Lcom/simibubi/create/content/logistics/stockTicker/StockKeeperRequestScreen;getOrderForItem(Lnet/minecraft/world/item/ItemStack;)Lcom/simibubi/create/content/logistics/BigItemStack;"),
+	// Intercept the selected entry after widget/scroll handling, before CFL's order redirects.
+	@Inject(method = "mouseClicked", at = @At(value = "FIELD", ordinal = 0,
+		target = "Lcom/simibubi/create/content/logistics/BigItemStack;stack:Lnet/minecraft/world/item/ItemStack;"),
 		cancellable = true)
 	private void createBiotech$toggleCreatureGroup(double mouseX, double mouseY, int button,
 		CallbackInfoReturnable<Boolean> cir, @Local BigItemStack entry) {
@@ -108,12 +126,12 @@ public abstract class StockKeeperRequestScreenMixin {
 		cir.setReturnValue(true);
 	}
 
-	@Inject(method = "mouseScrolled", at = @At(value = "INVOKE",
-		target = "Lcom/simibubi/create/content/logistics/stockTicker/StockKeeperRequestScreen;getOrderForItem(Lnet/minecraft/world/item/ItemStack;)Lcom/simibubi/create/content/logistics/BigItemStack;"),
+	@Inject(method = "mouseScrolled", at = @At(value = "FIELD", ordinal = 0,
+		target = "Lcom/simibubi/create/content/logistics/BigItemStack;stack:Lnet/minecraft/world/item/ItemStack;"),
 		cancellable = true)
 	private void createBiotech$skipCreatureGroupQuantity(double mouseX, double mouseY, double scrollX, double scrollY,
 		CallbackInfoReturnable<Boolean> cir, @Local BigItemStack entry) {
-		if (entry instanceof CapturedCreatureStockGroup)
+		if (entry instanceof CapturedCreatureStockGroup || entry instanceof GaugeOutputBigItemStack)
 			cir.setReturnValue(true);
 	}
 
@@ -131,24 +149,24 @@ public abstract class StockKeeperRequestScreenMixin {
 		if (entry instanceof CapturedCreatureStockGroup group) {
 			if (!CapturedEntityBoxIconRenderer.renderInStockSlot(group.preview(), graphics))
 				GuiGameElement.of(group.preview()).render(graphics);
-		} else if (!CapturedEntityBoxIconRenderer.renderInStockSlot(entry.stack, graphics)) {
+		} else if (createBiotech$factoryLogistics || !CapturedEntityBoxIconRenderer.renderInStockSlot(entry.stack, graphics)) {
+			// CFL already drew the actual item in its GuiGameElement.of redirect.
 			original.call(renderer, graphics);
 		}
 	}
 
-	@WrapOperation(method = "renderForeground", at = @At(value = "INVOKE",
-		target = "Lnet/minecraft/client/gui/GuiGraphics;renderTooltip(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;II)V"),
-		require = 0)
-	private void createBiotech$renderCreatureGroupTooltip(GuiGraphics graphics, Font font, ItemStack stack,
-		int mouseX, int mouseY, Operation<Void> original, @Local BigItemStack entry) {
-		if (!(entry instanceof CapturedCreatureStockGroup group)) {
-			original.call(graphics, font, stack, mouseX, mouseY);
-			return;
-		}
+	@ModifyExpressionValue(method = "renderForeground", at = @At(value = "INVOKE",
+		target = "Lcom/simibubi/create/content/logistics/stockTicker/StockKeeperRequestScreen;getHoveredSlot(II)Lnet/createmod/catnip/data/Couple;"))
+	private Couple<Integer> createBiotech$renderCreatureGroupTooltip(Couple<Integer> hovered, GuiGraphics graphics,
+		int mouseX, int mouseY, float partialTicks) {
+		int category = hovered.getFirst();
+		if (category < 0 || !(displayedItems.get(category).get(hovered.getSecond()) instanceof CapturedCreatureStockGroup group))
+			return hovered;
 		String action = group.expanded() ? "create_biotech.gui.stock_keeper.collapse_creatures"
 			: "create_biotech.gui.stock_keeper.expand_creatures";
-		graphics.renderComponentTooltip(font, List.of(group.key().type().getDescription(),
+		graphics.renderComponentTooltip(Minecraft.getInstance().font, List.of(group.key().type().getDescription(),
 			Component.translatable(action).withStyle(ChatFormatting.GRAY)), mouseX, mouseY);
+		return noneHovered;
 	}
 
 	@Inject(method = "<init>", at = @At("RETURN"), require = 0)
@@ -215,6 +233,9 @@ public abstract class StockKeeperRequestScreenMixin {
 		poseStack.pushPose();
 		poseStack.translate(0, 0, 200);
 		if (entry instanceof CapturedCreatureStockGroup group) {
+			// The group's empty item key intentionally has no CFL decorations.
+			if (createBiotech$factoryLogistics)
+				drawItemCount(graphics, group.count, group.count);
 			poseStack.scale(0.625f, 0.625f, 1.0f);
 			(group.expanded() ? AllGuiTextures.STOCK_KEEPER_CATEGORY_SHOWN : AllGuiTextures.STOCK_KEEPER_CATEGORY_HIDDEN)
 				.render(graphics, 2, 2);

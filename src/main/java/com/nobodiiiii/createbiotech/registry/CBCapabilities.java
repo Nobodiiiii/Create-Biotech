@@ -1,5 +1,6 @@
 package com.nobodiiiii.createbiotech.registry;
 
+import com.nobodiiiii.createbiotech.compat.factorylogistics.ShulkerPackagerHandler;
 import com.nobodiiiii.createbiotech.content.evokerenchantingchamber.EvokerEnchantingChamberBlockEntity;
 import com.nobodiiiii.createbiotech.content.beltsurface.StandardItemBeltPort;
 import com.nobodiiiii.createbiotech.content.beltsurface.StandardItemBeltPortResolver;
@@ -7,6 +8,7 @@ import com.nobodiiiii.createbiotech.content.fluid.LiquidLivingSlimeBottleFluidHa
 import com.simibubi.create.AllBlockEntityTypes;
 
 import net.minecraft.core.Direction;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 
@@ -20,6 +22,8 @@ public final class CBCapabilities {
 			CBFluids.LIQUID_LIVING_SLIME_BOTTLE.get());
 		event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, CBBlockEntityTypes.SHULKER_PACKAGER.get(),
 			(be, side) -> be.shulkerInventory);
+		if (ModList.get().isLoaded("create_factory_logistics"))
+			ShulkerPackagerHandler.register(event);
 		// Registered per block rather than per block entity: the chamber's upper half has
 		// no block entity of its own, and pipes docking there still have to reach the
 		// controller below.

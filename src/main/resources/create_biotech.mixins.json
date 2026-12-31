@@ -105,6 +105,7 @@
 	"client.PlayerModelBouncingMixin",
 	"client.PlayerRendererBouncingMixin",
     "client.PressingBehaviourMixin",
+    "client.StockKeeperCategoryAccessor",
     "client.StockKeeperRequestScreenMixin",
     "client.TextureStateShardAccessor",
     "client.LevelRendererAccessor",

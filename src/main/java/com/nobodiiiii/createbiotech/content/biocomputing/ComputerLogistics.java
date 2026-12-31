@@ -17,10 +17,10 @@ import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderEntry;
 import com.nobodiiiii.createbiotech.content.biocomputing.ComputerIO.OrderResult;
+import com.nobodiiiii.createbiotech.foundation.logistics.PackageDispatch;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.logistics.BigItemStack;
 import com.simibubi.create.content.logistics.packager.InventorySummary;
-import com.simibubi.create.content.logistics.packager.PackagingRequest;
 import com.simibubi.create.content.logistics.packagerLink.LogisticsManager;
 import com.simibubi.create.content.logistics.packagerLink.LogisticsNetwork;
 import com.simibubi.create.content.logistics.packagerLink.LogisticallyLinkedBehaviour.RequestType;
@@ -196,16 +196,15 @@ final class ComputerLogistics {
 		if (stacks.isEmpty())
 			return OrderResult.INVALID_ORDER;
 
-		var requests = LogisticsManager.findPackagersForRequest(network, PackageOrderWithCrafts.simple(stacks), null, address);
+		PackageDispatch requests = PackageDispatch.prepare(network, PackageOrderWithCrafts.simple(stacks), address);
 		int requested = stacks.stream().mapToInt(entry -> entry.count).sum();
-		int available = requests.values().stream().mapToInt(PackagingRequest::getCount).sum();
-		if (available != requested)
+		if (requests.remaining() != requested)
 			return OrderResult.INSUFFICIENT_STOCK;
-		if (requests.keySet().stream().anyMatch(packager -> packager.isTooBusyFor(RequestType.REDSTONE)))
+		if (requests.isBusy(RequestType.REDSTONE))
 			return OrderResult.PACKAGER_BUSY;
 		onDispatch.run();
-		LogisticsManager.performPackageRequests(requests);
-		int remaining = requests.values().stream().mapToInt(PackagingRequest::getCount).sum();
+		requests.send();
+		int remaining = requests.remaining();
 		if (remaining == 0)
 			return OrderResult.PACKED;
 		return remaining == requested ? OrderResult.NOT_PACKED : OrderResult.PARTIAL;
