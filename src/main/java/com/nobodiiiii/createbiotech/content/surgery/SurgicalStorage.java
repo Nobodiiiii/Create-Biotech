@@ -31,6 +31,20 @@ final class SurgicalStorage {
 
 	private SurgicalStorage() {}
 
+	/** Shared templates and inline donors can both occur in a saved assembly. */
+	static void finishDevouredGrowthInCopy(CompoundTag copy) {
+		if (copy.get(SHARED_TAG) instanceof CompoundTag shared)
+			finishDonorGrowth(shared.getList(DONORS_TAG, Tag.TAG_COMPOUND));
+		finishDonorGrowth(copy.getList(SurgicalAssembly.SOURCES_TAG, Tag.TAG_COMPOUND));
+	}
+
+	private static void finishDonorGrowth(ListTag donors) {
+		for (int i = 0; i < donors.size(); i++) {
+			if (donors.getCompound(i).get("MimicProfile") instanceof CompoundTag profile)
+				MimicProfile.finishDevouredGrowthInCopy(profile);
+		}
+	}
+
 	static void writeDonor(CompoundTag tag, @Nullable Writer storage, MimicProfile profile,
 		int cubeCount, List<SurgicalAssembly.Seam> seams,
 		BionicAnatomySnapshot anatomy) {

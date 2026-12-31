@@ -52,7 +52,7 @@ final class ChamberFeed implements IFluidHandler {
 		maxHealth = 0;
 		oversized = false;
 		required = 0;
-		// A rebuilt chamber can inherit a Greenprint from a larger one. A burst already paid for its body.
+		// A sheet can stay on the rack even when this shell cannot grow it. A burst already paid for its body.
 		var fit = size == null ? null : ChamberSpace.fit(size, owner.dimensions());
 		turned = fit != null && fit.turned();
 		tooLarge = fit != null && !owner.ruptured() && fit.tooLarge();

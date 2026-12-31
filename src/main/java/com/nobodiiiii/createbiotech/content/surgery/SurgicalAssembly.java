@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import com.nobodiiiii.createbiotech.entity.trait.BionicAnatomySnapshot;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
@@ -32,6 +33,7 @@ public final class SurgicalAssembly {
 	public static final int MAX_CUBES = 1024;
 	public static final int MAX_SEAMS = 4096;
 	public static final int MAX_SOURCES = 256;
+	public static final int DEVOUR_GROWTH_TICKS = 40;
 	/** Geometry capacity also accommodates existing bodies with up to three heads. */
 	public static final int MAX_HITBOX_LIMBS = 19;
 	public static final double MAX_BODY_SIZE = 64.0d;
@@ -282,18 +284,44 @@ public final class SurgicalAssembly {
 	}
 
 	public List<Source> sources() { return sources; }
+
 	/** Change the visual clock only for the donors that have just finished native measurement. */
 	public SurgicalAssembly startDevouredGrowth(Set<UUID> donors, long gameTime) {
-		var installed = new ArrayList<Source>(sources.size());
-		for (var source : sources) {
-			if (donors.contains(source.donorId)) source = new Source(source.profile.withGrowthStart(gameTime),
+		return withGrowthStart(source -> donors.contains(source.donorId), gameTime);
+	}
+
+	/** A Greenprint has no world clock. Its installed prey must be full size even at tick zero. */
+	public SurgicalAssembly finishDevouredGrowth() {
+		return withGrowthStart(source -> true, -DEVOUR_GROWTH_TICKS);
+	}
+
+	/** Only for detached Greenprint snapshots. Keep the exact geometry and any unknown donor fields. */
+	public static void finishDevouredGrowthInCopy(CompoundTag copy) {
+		SurgicalStorage.finishDevouredGrowthInCopy(copy);
+	}
+
+	/** A future start on load belongs to a different world clock. Leave ongoing local growth alone. */
+	public SurgicalAssembly finishFutureDevouredGrowth(long gameTime) {
+		return withGrowthStart(source -> source.profile.devouredAt() > gameTime, -DEVOUR_GROWTH_TICKS);
+	}
+
+	private SurgicalAssembly withGrowthStart(Predicate<Source> selected, long gameTime) {
+		List<Source> updated = null;
+		for (int i = 0; i < sources.size(); i++) {
+			var source = sources.get(i);
+			if (!selected.test(source)) continue;
+			var profile = source.profile.withGrowthStart(gameTime);
+			if (profile == source.profile) continue;
+			if (updated == null) updated = new ArrayList<>(sources);
+			updated.set(i, new Source(profile,
 				source.donorId, source.cubeCount, source.presentCubes, source.anatomy, source.seams, source.cutSeams,
-				source.cutOrder, source.facing, source.layPose, source.originOffset, source.cubeOffsets, source.cubeRotations);
-			installed.add(source);
+				source.cutOrder, source.facing, source.layPose, source.originOffset, source.cubeOffsets, source.cubeRotations));
 		}
-		return new SurgicalAssembly(installed, joints, combinations, limbs, preserveLayout, layoutFacing,
+		if (updated == null) return this;
+		return new SurgicalAssembly(updated, joints, combinations, limbs, preserveLayout, layoutFacing,
 			layoutLayPose, bodyBounds, bodyVolume, hitboxGeometry, attackGeometry, blockAttachmentCarrier);
 	}
+
 	public List<Joint> joints() { return joints; }
 	public List<Combination> combinations() { return combinations; }
 	public List<Limb> limbs() { return limbs; }

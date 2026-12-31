@@ -116,17 +116,31 @@ public final class LargeCultureChamberRenderer implements BlockEntityRenderer<Cu
 			} finally {
 				pose.popPose();
 			}
-			return;
+		} else if (be.releasing() || !be.greenprint().isEmpty() && !be.fluids().tooLarge()) {
+			BlockPos hatch = be.anchor();
+			pose.pushPose();
+			try {
+				pose.translate(hatch.getX() - be.getBlockPos().getX(), 0, hatch.getZ() - be.getBlockPos().getZ());
+				renderAtHatch(be, be.getBlockState(), partialTick, pose, buffer, LevelRenderer.getLightColor(be.getLevel(), hatch.above()));
+			} finally {
+				pose.popPose();
+			}
 		}
-		if (!be.releasing() && be.greenprint().isEmpty())
+		if (be.greenprint().isEmpty())
 			return;
-		BlockState state = be.getBlockState();
-		BlockPos hatch = be.anchor();
-		// All chamber-local transforms and death geometry still originate at the hatch.
+
+		// The rack is fixed to the core, even without a floor or while rebuilding at a different size.
+		int light = LevelRenderer.getLightColor(be.getLevel(), be.getBlockPos().relative(be.facing()));
 		pose.pushPose();
 		try {
-			pose.translate(hatch.getX() - be.getBlockPos().getX(), 0, hatch.getZ() - be.getBlockPos().getZ());
-			renderAtHatch(be, state, partialTick, pose, buffer, LevelRenderer.getLightColor(be.getLevel(), hatch.above()));
+			orient(pose, be.facing());
+			pose.translate(-.5, 0, -.5);
+			CachedBuffers.partial(PAPER, be.getBlockState()).light(light).renderInto(pose, buffer.getBuffer(RenderType.cutout()));
+			pose.translate(.5, 7 / 16f, 15 / 16f);
+			pose.mulPose(Axis.XP.rotationDegrees(-GreenprintHolder.TILT));
+			pose.translate(0, 4 / 16f, .5f / 16f + 1 / 1024f);
+			pose.scale(.7f, .7f, .7f);
+			GreenprintPreview.of(be.specimen()).renderOnPaper(pose, buffer, light);
 		} finally {
 			pose.popPose();
 		}
@@ -135,8 +149,8 @@ public final class LargeCultureChamberRenderer implements BlockEntityRenderer<Cu
 	private void renderAtHatch(CultureChamberCoreBlockEntity be, BlockState state, float partialTick, PoseStack pose,
 		MultiBufferSource buffer, int insideLight) {
 		// A captured occupant can be unrelated to the Greenprint currently on the stand.
-		var body = be.packingStart() != null ? GreenprintPreview.packedBody(be.packingBox())
-			: GreenprintPreview.growingBody(be.specimen());
+		var body = !be.packingBox().isEmpty() ? GreenprintPreview.packedBody(be.packingBox())
+			: be.fluids().tooLarge() ? null : GreenprintPreview.growingBody(be.specimen());
 		boolean direct = be.slimeBatch() == null && body != null && body.span() <= 1 && body.height() <= 1;
 		float descent = 0;
 		if (be.releasing()) {
@@ -148,26 +162,13 @@ public final class LargeCultureChamberRenderer implements BlockEntityRenderer<Cu
 			float close = ChamberGrowthPulse.smooth(RELEASE_TICKS - CLOSE_TICKS, RELEASE_TICKS, time);
 			ChamberHatch.render(state, pose, buffer, insideLight, open - close, time < openTicks ? descent : 0);
 		}
-		Direction facing = state.getValue(LargeCultureChamberBlock.FACING);
-		ChamberDimensions size = be.dimensions();
+		if (body == null || body.parts().isEmpty())
+			return;
 		pose.pushPose();
 		try {
-			orient(pose, facing);
-			if (body != null && !body.parts().isEmpty())
-				ChamberGrowthRenderer.render(be, body, direct, be.slimeBatch() == null ? descent : 0,
-					partialTick, pose, buffer, insideLight);
-			if (be.greenprint().isEmpty())
-				return;
-			int light = LevelRenderer.getLightColor(be.getLevel(), be.getBlockPos().relative(facing));
-			pose.translate(size.frontOffset() - .5, 0, size.frontDistance() - .5);
-			CachedBuffers.partial(PAPER, state).light(light).renderInto(pose, buffer.getBuffer(RenderType.cutout()));
-
-			// The inset sheet's front is half a pixel above the tilted backing.
-			pose.translate(.5, 7 / 16f, 15 / 16f);
-			pose.mulPose(Axis.XP.rotationDegrees(-22.5f));
-			pose.translate(0, 4 / 16f, .5f / 16f + 1 / 1024f);
-			pose.scale(.7f, .7f, .7f);
-			GreenprintPreview.of(be.specimen()).renderOnPaper(pose, buffer, light);
+			orient(pose, be.facing());
+			ChamberGrowthRenderer.render(be, body, direct, be.slimeBatch() == null ? descent : 0,
+				partialTick, pose, buffer, insideLight);
 		} finally {
 			pose.popPose();
 		}

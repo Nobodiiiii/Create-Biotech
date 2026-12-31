@@ -9,9 +9,9 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 
 /** Local +Z faces the greenprint, +X runs along the front. The hatch occupies one whole floor cell. */
-record ChamberDimensions(int width, int height, int depth, int centerX, int frontX) {
+record ChamberDimensions(int width, int height, int depth, int centerX, int centerZ, int frontX) {
 	static final int MIN_SPAN = 3;
-	static final ChamberDimensions STANDARD = new ChamberDimensions(MIN_SPAN, 4, MIN_SPAN, 1, 1);
+	static final ChamberDimensions STANDARD = new ChamberDimensions(MIN_SPAN, 4, MIN_SPAN, 1, 1, 1);
 	static final int MAX = 32;
 
 	// The first 36 roles form the 3×4×3 model. Larger chambers repeat and extend these tiles.
@@ -22,11 +22,6 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int fron
 
 	static boolean validFootprint(int width, int depth) {
 		return width >= MIN_SPAN && width <= MAX && depth >= MIN_SPAN && depth <= MAX;
-	}
-
-	static ChamberDimensions fromCore(int width, int height, int depth, int frontX) {
-		// For even widths keep the hatch on the nearer of the two middle columns.
-		return new ChamberDimensions(width, height, depth, Math.clamp(frontX, (width - 1) / 2, width / 2), frontX);
 	}
 
 	static boolean centered(int index, int span) {
@@ -40,22 +35,20 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int fron
 			return STANDARD;
 		// Older chambers always had the stand in the hatch column.
 		int front = tag.contains("FrontX") ? tag.getInt("FrontX") : size[3];
-		return new ChamberDimensions(size[0], size[1], size[2], size[3],
+		// Before the packager could select either middle row, the hatch was always at depth / 2.
+		int row = tag.getInt("CenterZ");
+		return new ChamberDimensions(size[0], size[1], size[2], size[3], centered(row, size[2]) ? row : size[2] / 2,
 			front > 0 && front < size[0] - 1 ? front : size[3]);
 	}
 
 	void write(CompoundTag tag) {
 		tag.putIntArray("ChamberSize", new int[] { width, height, depth, centerX });
+		tag.putInt("CenterZ", centerZ);
 		tag.putInt("FrontX", frontX);
 	}
 
 	ChamberDimensions mirrored() {
-		return new ChamberDimensions(width, height, depth, width - 1 - centerX, width - 1 - frontX);
-	}
-
-	// For even depth the hatch uses the central row nearer the stand.
-	int centerZ() {
-		return depth / 2;
+		return new ChamberDimensions(width, height, depth, width - 1 - centerX, centerZ, width - 1 - frontX);
 	}
 
 	float centerOffsetX() {
@@ -63,7 +56,7 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int fron
 	}
 
 	float centerOffsetZ() {
-		return (depth - 1) * .5f - centerZ();
+		return (depth - 1) * .5f - centerZ;
 	}
 
 	int layer() {
@@ -75,7 +68,7 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int fron
 	}
 
 	int frontDistance() {
-		return depth - 1 - centerZ();
+		return depth - 1 - centerZ;
 	}
 
 	int frontOffset() {
@@ -91,14 +84,14 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int fron
 	}
 
 	BlockPos port(BlockPos anchor, Direction facing, Direction side) {
-		int distance = side == facing.getOpposite() ? centerZ()
+		int distance = side == facing.getOpposite() ? centerZ
 			: side == facing.getClockWise() ? centerX : width - 1 - centerX;
 		return anchor.relative(side, distance);
 	}
 
 	BlockPos position(BlockPos anchor, Direction facing, int index) {
 		int x = index % width - centerX;
-		int z = index / width % depth - centerZ();
+		int z = index / width % depth - centerZ;
 		return anchor.offset(facing.getStepZ() * x + facing.getStepX() * z, index / layer(),
 			-facing.getStepX() * x + facing.getStepZ() * z);
 	}
@@ -131,7 +124,7 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int fron
 	boolean matches(BlockPos anchor, Direction facing, BlockPos pos, int part) {
 		int dx = pos.getX() - anchor.getX(), dz = pos.getZ() - anchor.getZ();
 		int x = centerX + facing.getStepZ() * dx - facing.getStepX() * dz;
-		int z = centerZ() + facing.getStepX() * dx + facing.getStepZ() * dz;
+		int z = centerZ + facing.getStepX() * dx + facing.getStepZ() * dz;
 		int y = pos.getY() - anchor.getY();
 		return x >= 0 && x < width && z >= 0 && z < depth && y >= 0 && y < height && part(x, y, z) == part;
 	}
@@ -151,7 +144,7 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int fron
 		if (y == 0) {
 			if (tile == ChamberAssembly.FRONT)
 				return x == frontX ? tile : FLOOR_FILL + tile;
-			boolean plain = tile % 3 == 1 && x != centerX || tile / 3 == 1 && z != centerZ();
+			boolean plain = tile % 3 == 1 && x != centerX || tile / 3 == 1 && z != centerZ;
 			return plain ? FLOOR_FILL + tile : tile;
 		}
 		if (y == height - 1) {
@@ -178,7 +171,7 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int fron
 	}
 
 	static boolean casing(int part) {
-		return floor(part) || cap(part);
+		return cap(part) || floor(part) && part != LargeCultureChamberBlock.ANCHOR_PART && part != ChamberAssembly.FRONT;
 	}
 
 	static boolean hollow(int part) {

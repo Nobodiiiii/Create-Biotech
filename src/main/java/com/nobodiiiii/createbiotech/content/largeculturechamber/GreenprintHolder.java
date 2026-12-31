@@ -22,7 +22,7 @@ final class GreenprintHolder {
 	}
 
 	static boolean isTargeted(BlockState state, Player player, BlockHitResult hit, CultureChamberCoreBlockEntity chamber) {
-		if (!(state.getBlock() instanceof CultureChamberCoreBlock) || !chamber.formed()
+		if (!(state.getBlock() instanceof CultureChamberCoreBlock)
 			|| hit.getType() != HitResult.Type.BLOCK || player.isShiftKeyDown() || player.isSpectator()
 			|| !player.mayBuild() || !chamber.canExchangeGreenprint())
 			return false;

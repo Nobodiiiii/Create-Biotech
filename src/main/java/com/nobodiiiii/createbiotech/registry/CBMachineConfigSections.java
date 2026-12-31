@@ -57,6 +57,7 @@ public final class CBMachineConfigSections {
 	}
 
 	public static class PetriDish {
+		public final ModConfigSpec.IntValue configVersion;
 		public final ModConfigSpec.IntValue scanInterval;
 		public final ModConfigSpec.IntValue scanRadius;
 		public final ModConfigSpec.IntValue fluidPerHealth;
@@ -65,10 +66,15 @@ public final class CBMachineConfigSections {
 
 		PetriDish(ModConfigSpec.Builder builder) {
 			builder.push("petriDish");
+			configVersion = builder
+				.comment("Internal migration marker. Do not edit.")
+				.defineInRange("configVersion", 0, 0, PETRI_DISH_CONFIG_VERSION);
 			scanInterval = builder.defineInRange("scanInterval", 20, 1, Integer.MAX_VALUE);
 			scanRadius = builder.defineInRange("scanRadius", 2, 0, 64);
-			fluidPerHealth = builder.defineInRange("fluidPerHealth", 250, 1, Integer.MAX_VALUE);
-			tankCapacity = builder.defineInRange("tankCapacity", 51200, 1, Integer.MAX_VALUE);
+			fluidPerHealth = builder.defineInRange("fluidPerHealth", PETRI_DISH_DEFAULT_FLUID_PER_HEALTH, 1, Integer.MAX_VALUE);
+			tankCapacity = builder
+				.comment("Petri Dish capacity in mB. One tank must cover the full cost (50 HP at default settings).")
+				.defineInRange("tankCapacity", PETRI_DISH_DEFAULT_TANK_CAPACITY, 1, Integer.MAX_VALUE);
 			requireNearbyMatchingEntity = builder.define("requireNearbyMatchingEntity", true);
 			builder.pop();
 		}

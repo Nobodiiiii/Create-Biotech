@@ -39,22 +39,14 @@ final class PetriDishCultivation {
 	}
 
 	static void tryCompleteSpawn(PetriDishBlockEntity operationOwner) {
-		if (!(operationOwner.getLevel() instanceof ServerLevel) || operationOwner.getRequiredFluidAmount() <= 0)
+		if (!(operationOwner.getLevel() instanceof ServerLevel))
 			return;
-		int required = operationOwner.remainingFluidCost();
-		int capacity = operationOwner.fluidTank.getCapacity();
-		if (operationOwner.fluidTank.getFluidAmount() < Math.min(required, capacity))
+		int required = operationOwner.getRequiredFluidAmount();
+		if (required <= 0 || operationOwner.fluidTank.getFluidAmount() < required)
 			return;
 		if (spawnType(operationOwner) == null || PetriDishRecording.requiresNearbyMatchingEntity()
 			&& !PetriDishRecording.hasMatchingEntityNearby(operationOwner))
 			return;
-
-		if (operationOwner.fluidTank.getFluidAmount() < required) {
-			// Large targets can cost more than one tank. Keep the last batch until spawning succeeds.
-			operationOwner.absorbedFluid += capacity;
-			operationOwner.fluidTank.drain(capacity, FluidAction.EXECUTE);
-			return;
-		}
 
 		if (!PetriDishCultivation.hasClearEmergenceSpace(operationOwner))
 			return;
@@ -100,8 +92,8 @@ final class PetriDishCultivation {
 			return;
 		}
 
-		int required = operationOwner.remainingFluidCost();
-		if (operationOwner.getRequiredFluidAmount() <= 0 || operationOwner.fluidTank.getFluidAmount() < required) {
+		int required = operationOwner.getRequiredFluidAmount();
+		if (required <= 0 || operationOwner.fluidTank.getFluidAmount() < required) {
 			PetriDishCultivation.cancelEmergence(operationOwner);
 			return;
 		}
@@ -118,8 +110,7 @@ final class PetriDishCultivation {
 
 		operationOwner.emergenceInProgress = false;
 		operationOwner.emergenceTicksRemaining = 0;
-		if (required > 0)
-			operationOwner.fluidTank.drain(required, FluidAction.EXECUTE);
+		operationOwner.fluidTank.drain(required, FluidAction.EXECUTE);
 		operationOwner.inventory.extractItem(0, 1, false);
 		PetriDishCultivation.awardCultivationAdvancements(operationOwner, serverLevel, livingEntity);
 		PetriDishRecording.clearRecordedEntity(operationOwner);
@@ -264,12 +255,5 @@ final class PetriDishCultivation {
 		operationOwner.emergenceTicksRemaining = 0;
 		operationOwner.setChanged();
 		operationOwner.sendData();
-	}
-
-	static void clampFluidToRequiredAmount(PetriDishBlockEntity operationOwner) {
-		int required = operationOwner.getRequiredFluidAmount();
-		if (operationOwner.fluidTank.getFluidAmount() > required) {
-			operationOwner.fluidTank.drain(operationOwner.fluidTank.getFluidAmount() - required, FluidAction.EXECUTE);
-		}
 	}
 }

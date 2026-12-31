@@ -1,5 +1,7 @@
 {
+  "assembly.centers": "底座宽或深为偶数时，任选一个中心格放生物打包机，其余格用生化机壳填满",
   "assembly.facing": "核心放在底座边缘，避开四角，绿图架朝外",
+  "assembly.packager": "在底座中心放一台空闲的生物打包机",
   "assembly.size": "最小尺寸为 3×4×3（宽×高×深），每边最多 32 格",
   "assembly.title": "大型培养仓 搭建",
   "assembly.walls": "用玻璃板或边框玻璃板围到顶层，仓内留空",
@@ -13,7 +15,7 @@
   "operation.ports": "底座两侧和背面都能接漏斗或泵入液态活体史莱姆",
   "operation.title": "大型培养仓 运作",
   "oversized.burst": "超出太多就会爆仓",
-  "oversized.limit": "再大就得换更大的培养仓",
+  "oversized.limit": "绿图框和护目镜会提示尺寸超限，扩建后才能开始培养",
   "oversized.squeeze": "生物稍大时会被压扁",
   "oversized.title": "大型培养仓 超大生物",
   "title": "大型培养仓 介绍"

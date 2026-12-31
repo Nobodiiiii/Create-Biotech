@@ -642,7 +642,8 @@ public class SlimeBionicRenderer extends EntityRenderer<SlimeBionicEntity> {
 			if (assembly.preservesLayout())
 				SurgicalTablePoseResolver.resolve(source.layPose()).apply(poseStack);
 			if (restStates == null && source.profile().isDevouredForm()) {
-				float progress = Mth.clamp((entity.level().getGameTime() - source.profile().devouredAt() + partialTick) / 40f, 0.001f, 1f);
+				float progress = Mth.clamp((entity.level().getGameTime() - source.profile().devouredAt() + partialTick)
+					/ SurgicalAssembly.DEVOUR_GROWTH_TICKS, 0.001f, 1f);
 				if (progress < 1) {
 					float growth = progress * progress * (3 - 2 * progress);
 					double half = source.profile().devouredHeight() / 2d;

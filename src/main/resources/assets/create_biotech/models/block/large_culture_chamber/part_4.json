@@ -2,7 +2,7 @@
   "parent": "minecraft:block/block",
   "ambientocclusion": false,
   "textures": {
-    "particle": "create_biotech:block/biotech_casing",
+    "particle": "create_biotech:block/bio_packager/particle",
     "atlas": "create_biotech:block/large_culture_chamber/atlas"
   },
   "render_type": "minecraft:cutout",

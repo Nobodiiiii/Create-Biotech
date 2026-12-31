@@ -24,8 +24,11 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentMap;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -72,6 +75,9 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	// Position relative to the hatch, in the chamber's local axes, for a previously released body.
 	@Nullable
 	private Vec3 packingStart;
+	// A sheet changed mid-drop no longer describes the body passing through the hatch.
+	@Nullable
+	private Boolean packingTurned;
 	private boolean ruptured;
 	private boolean dismantling;
 	private boolean resolvingBody;
@@ -126,12 +132,13 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	@Override
 	public void onLoad() {
 		super.onLoad();
-		if (!formed() || isRemoved())
+		if (isRemoved())
 			return;
 		if (level instanceof ServerLevel server) {
 			bindIfNeeded(server);
-			invalidatePorts();
-		} else if (releasing())
+			if (formed())
+				invalidatePorts();
+		} else if (formed() && releasing())
 			updateDeck();
 	}
 
@@ -282,11 +289,12 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 				occupants.delayNextGrowth(server.getGameTime());
 			releaseTicks = 0;
 			packingStart = null;
+			packingTurned = null;
 			floor = ChamberAssembly.restoreShell(server, this);
 			endCultivation(server);
 			ruptured = false;
-			specimen = null;
-			needsBinding = true;
+			// Keep the paper preview while the shell is missing. Its old dimensions no longer apply.
+			feed.bind(server, null);
 			invalidatePorts();
 			if (!isRemoved() && server.getBlockState(worldPosition).is(CBBlocks.CULTURE_CHAMBER_CORE.get())) {
 				syncGreenprint = true;
@@ -304,7 +312,9 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		needsBinding = false;
 		ItemStack greenprint = inventory.greenprint();
 		specimen = greenprint.isEmpty() ? null : GreenprintData.readForChamber(greenprint);
-		feed.bind(server, GreenprintModelSize.read(specimen));
+		feed.bind(server, formed() ? GreenprintModelSize.read(specimen) : null);
+		if (!greenprint.isEmpty())
+			syncGreenprint = true;
 	}
 
 	boolean itemsAvailable() {
@@ -315,19 +325,13 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		return level != null && level.isClientSide ? clientGreenprint : inventory.greenprint();
 	}
 
-	void storeGreenprint(ItemStack stack) {
-		inventory.setGreenprint(stack);
-		needsBinding = true;
-		setChanged();
-	}
-
 	@Nullable
 	CompoundTag specimen() {
 		return specimen;
 	}
 
 	boolean canExchangeGreenprint() {
-		return itemsAvailable() && !releasing() && !resolvingBody && (slimeBatch == null || feed.consumed() == 0);
+		return level != null && !isRemoved() && !dismantling && !resolvingBody;
 	}
 
 	void exchangeGreenprint(Player player, InteractionHand hand) {
@@ -353,21 +357,20 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 				player.displayClientMessage(Component.translatable("message.create_biotech.greenprint.invalid_target"), true);
 			return false;
 		}
-		if (size != null && ChamberSpace.fit(size, dimensions).tooLarge()) {
-			if (player != null)
-				player.displayClientMessage(Component.translatable("create_biotech.large_culture_chamber.goggles.too_large")
-					.withStyle(ChatFormatting.RED), true);
-			return false;
-		}
 		if (simulate)
 			return true;
-		bindIfNeeded(server);
-		// Request the old model's death geometry before syncing a different Greenprint to the client.
-		if (!endCultivation(server))
-			return false;
+		if (formed()) {
+			bindIfNeeded(server);
+			// Settle the previous growth before replacing its snapshot. A committed package is independent.
+			if (!endCultivation(server))
+				return false;
+			if (releasing() && hasPackage() && packingStart == null && packingTurned == null)
+				packingTurned = feed.turned();
+		}
 		specimen = file;
+		needsBinding = false;
 		inventory.setGreenprint(stack);
-		feed.bind(server, size);
+		feed.bind(server, formed() ? size : null);
 		syncGreenprint = true;
 		notifyUpdate();
 		return true;
@@ -543,6 +546,10 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		return clientPackingBox;
 	}
 
+	boolean bodyTurned() {
+		return packingTurned != null ? packingTurned : feed.turned();
+	}
+
 	ItemStack boxMimic(ItemStack input) {
 		CompoundTag body = GreenprintData.cultivationEntity(specimen);
 		return body == null ? ItemStack.EMPTY : CapturedEntityBoxHelper.boxSnapshot(input, body, feed.maxHealth());
@@ -622,6 +629,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 				level.playSound(null, anchor(), SoundEvents.SLIME_BLOCK_FALL, SoundSource.BLOCKS, .65f, .8f);
 			if (!releasing()) {
 				packingStart = null;
+				packingTurned = null;
 				if (slimeBatch != null) {
 					slimeBatch.eject(server, this);
 					leaveSlimesInside();
@@ -797,6 +805,19 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	}
 
 	@Override
+	protected void collectImplicitComponents(DataComponentMap.Builder components) {
+		super.collectImplicitComponents(components);
+		components.set(DataComponents.CONTAINER, null);
+	}
+
+	// In 1.21.1 both Ctrl-pick and saveToItem pass a separate snapshot of the machine's NBT here.
+	@Override
+	@SuppressWarnings("deprecation")
+	public void removeComponentsFromTag(CompoundTag tag) {
+		tag.getAllKeys().clear();
+	}
+
+	@Override
 	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.saveAdditional(tag, registries);
 		if (floor != null) {
@@ -825,6 +846,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		ruptured = tag.getBoolean("Ruptured");
 		releaseTicks = Mth.clamp(tag.getInt("ReleaseTicks"), 0, RELEASE_TICKS);
 		packingStart = readPackingStart(tag);
+		packingTurned = readPackingTurned(tag);
 		// Contraptions may restore NBT onto an already placed controller in a watched chunk.
 		syncGreenprint = true;
 	}
@@ -837,11 +859,18 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 			slimeBatch.write(tag);
 		tag.putBoolean("Ruptured", ruptured);
 		tag.putInt("ReleaseTicks", releaseTicks);
+		if (packingTurned != null)
+			tag.putBoolean("PackingTurned", packingTurned);
 		if (packingStart != null) {
 			tag.putDouble("PackingX", packingStart.x);
 			tag.putDouble("PackingY", packingStart.y);
 			tag.putDouble("PackingZ", packingStart.z);
 		}
+	}
+
+	@Nullable
+	private static Boolean readPackingTurned(CompoundTag tag) {
+		return tag.contains("PackingTurned") && tag.getInt("ReleaseTicks") > 0 ? tag.getBoolean("PackingTurned") : null;
 	}
 
 	@Nullable
@@ -862,8 +891,11 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 
 	@Override
 	public CompoundTag writeClient(CompoundTag tag, HolderLookup.Provider registries) {
+		// A chunk can request its first snapshot before the core's first tick or onLoad.
+		if (needsBinding && level instanceof ServerLevel server)
+			bindIfNeeded(server);
 		tag.put("Greenprint", greenprint().saveOptional(registries));
-		if (packingStart != null)
+		if (packingStart != null || packingTurned != null)
 			tag.put("PackingBox", inventory.packedBox().saveOptional(registries));
 		if (specimen != null)
 			tag.put("Specimen", specimen);
@@ -884,7 +916,8 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	public void readClient(CompoundTag tag, HolderLookup.Provider registries) {
 		dimensions = ChamberDimensions.read(tag);
 		packingStart = readPackingStart(tag);
-		if (packingStart == null)
+		packingTurned = readPackingTurned(tag);
+		if (packingStart == null && packingTurned == null)
 			clientPackingBox = ItemStack.EMPTY;
 		else if (tag.contains("PackingBox"))
 			clientPackingBox = ItemStack.parseOptional(registries, tag.getCompound("PackingBox"));
@@ -908,13 +941,33 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		clientPackage = tag.getBoolean("Packaged");
 	}
 
+	@Nullable
+	MutableComponent greenprintSizeHint() {
+		if (greenprint().isEmpty())
+			return null;
+		if (!formed() || ruptured)
+			return ChamberSpace.safeSizeHint(GreenprintModelSize.read(specimen));
+		if (!feed.tooLarge() && !feed.oversized())
+			return null;
+		String warning = feed.tooLarge() ? "too_large" : "oversized";
+		return Component.translatable("create_biotech.large_culture_chamber.goggles." + warning).withStyle(ChatFormatting.RED);
+	}
+
 	@Override
 	public boolean addToGoggleTooltip(List<Component> tooltip, boolean sneaking) {
-		if (!formed())
-			return false;
+		MutableComponent hint = greenprintSizeHint();
+		if (!formed()) {
+			if (hint == null)
+				return false;
+			tooltip.add(CBBlocks.CULTURE_CHAMBER_CORE.get().getName().withStyle(ChatFormatting.GRAY));
+			tooltip.add(hint);
+			return true;
+		}
 		String key = "create_biotech.large_culture_chamber.goggles.";
 		tooltip.add(CBBlocks.LARGE_CULTURE_CHAMBER.get().getName().withStyle(ChatFormatting.GRAY));
 		tooltip.add(Component.translatable(key + "boxes", clientBoxes).withStyle(ChatFormatting.GOLD));
+		if (hint != null)
+			tooltip.add(hint);
 		if (occupants.mimic != null) {
 			tooltip.add(Component.translatable(key + (clientBoxes > 0 ? "waiting_mimic" : "waiting_mimic_box"))
 				.withStyle(ChatFormatting.YELLOW));
@@ -929,7 +982,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		} else if (ruptured) {
 			tooltip.add(Component.translatable(key + (feed.consumed() > 0 ? "emerging" : "repair")).withStyle(ChatFormatting.RED));
 		} else if (feed.tooLarge()) {
-			tooltip.add(Component.translatable(key + "too_large").withStyle(ChatFormatting.RED));
+			return true;
 		} else if (feed.required() <= 0) {
 			tooltip.add(Component.translatable(key + "greenprint").withStyle(ChatFormatting.YELLOW));
 		} else if (readyToRelease()) {
@@ -940,8 +993,6 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		} else {
 			tooltip.add(Component.translatable(key + "growth", feed.consumed(), feed.required()).withStyle(ChatFormatting.AQUA));
 		}
-		if (feed.oversized() && !ruptured && !clientPackage && !hasPendingOccupants())
-			tooltip.add(Component.translatable(key + "oversized").withStyle(ChatFormatting.RED));
 		return true;
 	}
 }

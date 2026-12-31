@@ -126,7 +126,7 @@ final class ChamberGrowthRenderer {
 			floor += (float) start.y * (1 - align);
 		// The hatch offset is in chamber space. Turn only the model about its own center.
 		pose.translate(x, floor, z);
-		boolean turned = start == null && be.fluids().turned();
+		boolean turned = start == null && be.bodyTurned();
 		if (turned)
 			pose.mulPose(Axis.YP.rotationDegrees(90));
 		pose.scale(width, height, depth);

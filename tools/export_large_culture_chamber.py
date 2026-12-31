@@ -185,7 +185,9 @@ def add_piece(elements, faces, bounds, piece, origin, rotation_axis, angle, offs
 
 
 def part_particle(part):
-    # Match ChamberDimensions.casing: the floor and roof infill use casings, the rim uses panes.
+    # Only the hatch uses a Bio Packager. Part 40 is the surrounding floor infill.
+    if part == 4:
+        return f"{NAMESPACE}:block/bio_packager/particle"
     if part < 9 or 36 <= part < 45 or part == 31 or part >= 54:
         return CASING_TEXTURE
     return "minecraft:block/glass"
@@ -275,66 +277,16 @@ def add_corner_cap(caps, faces, bounds, origin, angle, offset):
     add_piece(caps, {"up": faces["up"]}, bounds, surface, origin, "y", angle, shift)
 
 
-def write_joined_core(front):
-    """Only the floor preview belongs to this export. The loose core has its own model and atlas."""
-    elements = deepcopy(front)
-    base, = (el for el in elements if el["to"] == [16, 6, 16] and "up" in el["faces"])
-    deck, = (el for el in elements if el["to"] == [16, 16, 12] and "up" in el["faces"])
-    joined_top = deck["faces"].pop("up")
-    underside = base["faces"].pop("down")
-    # The old ledge ran through the entire body at y=6. Keep just its exposed front four pixels.
-    base["from"][2] = 12
-    ledge = base["faces"]["up"]["uv"]
-    ledge[1] = ledge[3] + (ledge[1] - ledge[3]) / 4
-    deck["from"][2] = 10
-    elements.append({"from": [0, 0, 0], "to": [16, 0, 16], "faces": {"down": underside}})
+def write_preview(caps, front):
+    # The packager frame is open on all four sides. Line only the joined floor:
+    # the assembled chamber already supplies the walls of its moving hatch.
+    wall = {"from": [0, 0, 0], "to": [16, 16, 0],
+            "faces": {"north": {"texture": "#casing", "uv": [0, 0, 16, 16], "cullface": "north"}}}
+    for name, elements in (("base_lining", [wall]), ("core_joined", [*front, wall])):
+        preview = make_model(elements)
+        preview["textures"]["casing"] = CASING_TEXTURE
+        write_json(MODEL_DIR / f"{name}.json", preview)
 
-    def surface(side, first, last, face, *, interior=False):
-        corners = list(zip(first, last))
-        element = {"from": list(map(min, corners)), "to": list(map(max, corners)), "faces": {side: face}}
-        if interior:
-            # Match the upward-facing lid's brightness while retaining the world's light level.
-            element["shade"] = False
-        else:
-            face["cullface"] = side
-        elements.append(element)
-
-    def casing_panel(side, low, high):
-        # Use the same two strips as the lid, including both blue edges, on each visible inner face.
-        tl, bl, br, tr = face_vertices((low, high), side)
-        left = [(a + b) // 2 for a, b in zip(tl, bl)]
-        right = [(a + b) // 2 for a, b in zip(tr, br)]
-        surface(side, tl, right, {"texture": "#casing", "uv": [0, 0, 16, 6]}, interior=True)
-        surface(side, left, br, {"texture": "#casing", "uv": [0, 10, 16, 16]}, interior=True)
-
-    casing_panel("down", (2, 14, 0), (14, 14, 10))
-    casing_panel("up", (2, 2, 0), (14, 2, 10))
-    casing_panel("east", (2, 2, 0), (2, 14, 10))
-    casing_panel("west", (14, 2, 0), (14, 14, 10))
-    casing_panel("north", (2, 2, 10), (14, 14, 10))
-
-    def window(rect, texture="#casing", uv=None):
-        x, y, x1, y1 = rect
-        face = {"texture": texture, "uv": list(uv or rect)}
-        surface("north", (16 - x, 16 - y, 0), (16 - x1, 16 - y1, 0), face)
-
-    # The glass shares the z=0 plane with the frame. Leave the four blue corner pixels uncovered.
-    for rect in ((0, 0, 16, 2), (0, 14, 16, 16), (0, 2, 2, 14), (14, 2, 16, 14)):
-        window(rect)
-    for x, y in product((2, 13), repeat=2):
-        window((x, y, x + 1, y + 1))
-    window((3, 2, 13, 3), "#glass", (1, 0, 15, 1))
-    window((2, 3, 14, 13), "#glass", (0, 1, 16, 15))
-    window((3, 13, 13, 14), "#glass", (1, 15, 15, 16))
-
-    # A completed floor covers both sides and needs its continuous deck even before the shell forms.
-    elements.append({"from": [0, 16, 0], "to": [16, 16, 12], "faces": {"up": joined_top}})
-    core = make_model(elements)
-    core["textures"].update(casing=CASING_TEXTURE, glass="minecraft:block/glass")
-    write_json(MODEL_DIR / "core_joined.json", core)
-
-
-def write_preview(caps):
     if len(caps) != 2:
         raise ValueError("Expected two beveled halves of the rear left corner")
     write_json(MODEL_DIR / "corner_cap.json", make_model(caps))
@@ -350,6 +302,10 @@ def write_preview(caps):
                 casing.append({"when": when, "apply": model("port_closed", yaw + PORT_YAW[tile])})
             if tile in CORNER_YAW:
                 casing.append({"when": when, "apply": model("corner_cap", yaw + CORNER_YAW[tile])})
+        # Edge tiles face inward. An infill tile (4) can border the packager on any side.
+        for tile, turn in ((1, 180), (3, 90), (5, 270), (7, 0)):
+            when = {"base": f"{tile}|4", "facing": facing}
+            casing.append({"when": when, "apply": model("base_lining", yaw + turn)})
         standalone = {"model": f"{NAMESPACE}:block/{CORE_NAME}"}
         if yaw:
             standalone["y"] = yaw
@@ -507,8 +463,7 @@ def main():
     cover, = (cube for cube in source["elements"] if cube["name"] == "检修舱盖")
     block_elements.extend(extend_lid(cover, block_elements[31]))
     if full:
-        write_preview(caps)
-        write_joined_core(block_elements[7])
+        write_preview(caps, block_elements[7])
         TEXTURE_DIR.mkdir(parents=True, exist_ok=True)
         for name, sample in PORT_SAMPLES.items():
             write_json(MODEL_DIR / f"port_{name}.json", make_model(rims[sample]))

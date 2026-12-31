@@ -2328,6 +2328,9 @@ public class SlimeBionicEntity extends PathfinderMob implements net.minecraft.wo
 		((SlimeMimicAccess) (Object) this).createBiotech$setSlimeMimic(!sourceForm);
 		SurgicalAssembly pending = tag.contains(PENDING_GROWTH_TAG, Tag.TAG_COMPOUND)
 			? SurgicalAssembly.loadCached(tag.getCompound(PENDING_GROWTH_TAG)) : null;
+		long gameTime = level().getGameTime();
+		assembly = assembly.finishFutureDevouredGrowth(gameTime);
+		if (pending != null) pending = pending.finishFutureDevouredGrowth(gameTime);
 		if (pending == null && assembly.sources().stream().anyMatch(s -> s.profile().needsPreyTopology())) {
 			// Older development saves kept the render proxies in the installed body.
 			pending = assembly;

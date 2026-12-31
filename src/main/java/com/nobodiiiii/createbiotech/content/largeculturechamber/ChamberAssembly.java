@@ -12,6 +12,8 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import com.nobodiiiii.createbiotech.content.biopackager.BioPackagerBlock;
+import com.nobodiiiii.createbiotech.content.biopackager.BioPackagerBlockEntity;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
 import com.simibubi.create.content.decoration.palettes.AllPaletteBlocks;
 
@@ -80,7 +82,16 @@ final class ChamberAssembly {
 		int height = distance(level, inside, Direction.UP) + 2;
 		if (height < LargeCultureChamberBlock.HEIGHT || height > MAX)
 			return null;
-		return ChamberDimensions.fromCore(width, height, depth, left);
+		// The packager selects the hatch. The full material check rejects any additional packagers.
+		for (int z = (depth - 1) / 2; z <= depth / 2; z++) {
+			for (int x = (width - 1) / 2; x <= width / 2; x++) {
+				ChamberDimensions size = new ChamberDimensions(width, height, depth, x, z, left);
+				BlockPos hatch = size.anchorFromCore(core, facing);
+				if (level.isLoaded(hatch) && level.getBlockState(hatch).is(CBBlocks.BIO_PACKAGER.get()))
+					return size;
+			}
+		}
+		return null;
 	}
 
 	private static int distance(Level level, BlockPos inside, Direction direction) {
@@ -105,7 +116,7 @@ final class ChamberAssembly {
 			BlockState state = level.getBlockState(pos);
 			if (state.is(CBBlocks.BIOTECH_CASING.get()) && !ChamberFloor.accepts(state, pos, floor))
 				return false;
-			if (sourceOf(state, size.part(i)) == null)
+			if (sourceOf(level, pos, state, size.part(i)) == null)
 				return false;
 		}
 		return true;
@@ -133,7 +144,7 @@ final class ChamberAssembly {
 				BlockPos pos = size.position(anchor, facing, i);
 				BlockState state = level.getBlockState(pos);
 				if (belongs(state, base, size.part(i)))
-					level.setBlock(pos, original(state), SWAP_FLAGS);
+					level.setBlock(pos, restoreMaterial(level, pos, state, false), SWAP_FLAGS);
 			}
 			return false;
 		}
@@ -157,17 +168,24 @@ final class ChamberAssembly {
 	private static Block fixedMaterial(int part) {
 		if (part == FRONT)
 			return CBBlocks.CULTURE_CHAMBER_CORE.get();
+		if (part == ANCHOR_PART)
+			return CBBlocks.BIO_PACKAGER.get();
 		if (ChamberDimensions.casing(part))
 			return CBBlocks.BIOTECH_CASING.get();
 		return ChamberDimensions.hollow(part) ? Blocks.AIR : null;
 	}
 
 	@Nullable
-	private static Source sourceOf(BlockState state, int part) {
+	private static Source sourceOf(Level level, BlockPos pos, BlockState state, int part) {
 		Block fixed = fixedMaterial(part);
 		if (fixed != null) {
-			boolean matches = fixed == Blocks.AIR ? state.isAir() : state.is(fixed);
-			return matches ? Source.BUILT : null;
+			if (fixed == Blocks.AIR ? !state.isAir() : !state.is(fixed))
+				return null;
+			// Replacing a busy packager would eject its box or interrupt another machine's transfer.
+			if (part == ANCHOR_PART && (!(level.getBlockEntity(pos) instanceof BioPackagerBlockEntity packager)
+				|| !packager.canStartPacking()))
+				return null;
+			return Source.BUILT;
 		}
 		if (!isPane(state))
 			return null;
@@ -180,8 +198,12 @@ final class ChamberAssembly {
 	private static boolean install(ServerLevel level, BlockPos pos, BlockState base, int part) {
 		// A callback during a preceding swap may have changed this position since the initial scan.
 		BlockState state = level.getBlockState(pos);
-		Source source = sourceOf(state, part);
-		return source != null && level.setBlock(pos, base.setValue(PART, part).setValue(SOURCE, source), SWAP_FLAGS);
+		Source source = sourceOf(level, pos, state, part);
+		if (source == null || !level.setBlock(pos, base.setValue(PART, part).setValue(SOURCE, source), SWAP_FLAGS))
+			return false;
+		if (part == ANCHOR_PART && level.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity hatch)
+			hatch.rememberPackager(state.getValue(BioPackagerBlock.FACING));
+		return true;
 	}
 
 	static boolean canChangeShell(ServerLevel level, BlockPos anchor, BlockState base, ChamberDimensions size) {
@@ -306,8 +328,21 @@ final class ChamberAssembly {
 
 	static BlockState closedFloorPart(BlockState state) {
 		int part = state.getValue(PART);
+		if (!ChamberDimensions.casing(part))
+			return original(state);
 		int tile = part >= ChamberDimensions.FLOOR_FILL ? part - ChamberDimensions.FLOOR_FILL : part;
 		return original(state).setValue(FACING, state.getValue(FACING)).setValue(BiotechCasingBlock.BASE, tile);
+	}
+
+	private static BlockState restoreMaterial(ServerLevel level, BlockPos pos, BlockState state, boolean keepFloor) {
+		int part = state.getValue(PART);
+		BlockState material = keepFloor && ChamberDimensions.floor(part) ? closedFloorPart(state) : original(state);
+		if (part != ANCHOR_PART)
+			return material;
+		Direction facing = level.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity hatch
+			? hatch.packagerFacing() : Direction.UP;
+		return material.setValue(BioPackagerBlock.FACING, facing)
+			.setValue(BioPackagerBlock.POWERED, level.hasNeighborSignal(pos));
 	}
 
 	/** The missing block already has its replacement state when onRemove calls here. */
@@ -328,7 +363,7 @@ final class ChamberAssembly {
 			BlockState state = level.getBlockState(pos);
 			if (!belongs(state, reference, part))
 				continue;
-			BlockState restored = keepFloor && ChamberDimensions.floor(part) ? closedFloorPart(state) : original(state);
+			BlockState restored = restoreMaterial(level, pos, state, keepFloor);
 			if (level.setBlock(pos, restored, SWAP_FLAGS) && !ChamberDimensions.hollow(part))
 				changed.add(pos);
 		}

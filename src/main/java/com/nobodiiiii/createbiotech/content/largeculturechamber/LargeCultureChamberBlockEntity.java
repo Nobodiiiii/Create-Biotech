@@ -7,6 +7,8 @@ import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -15,11 +17,12 @@ import net.neoforged.neoforge.client.model.data.ModelProperty;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 
-/** A stateless capability endpoint. Only the hatch also needs a client-side terrain model flag. */
+/** Ports forward capabilities to the core. The hatch remembers the packager it replaced. */
 public final class LargeCultureChamberBlockEntity extends BlockEntity {
 	static final ModelProperty<Boolean> HATCH_ACTIVE = new ModelProperty<>();
 	private static final ModelData ACTIVE_DECK = ModelData.builder().with(HATCH_ACTIVE, true).build();
 	private boolean activeDeck;
+	private Direction packagerFacing = Direction.UP;
 
 	public LargeCultureChamberBlockEntity(BlockPos pos, BlockState state) {
 		super(CBBlockEntityTypes.LARGE_CULTURE_CHAMBER.get(), pos, state);
@@ -27,6 +30,28 @@ public final class LargeCultureChamberBlockEntity extends BlockEntity {
 
 	private boolean hatch() {
 		return getBlockState().getValue(LargeCultureChamberBlock.PART) == LargeCultureChamberBlock.ANCHOR_PART;
+	}
+
+	void rememberPackager(Direction facing) {
+		packagerFacing = facing;
+		setChanged();
+	}
+
+	Direction packagerFacing() {
+		return packagerFacing;
+	}
+
+	@Override
+	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+		super.saveAdditional(tag, registries);
+		if (hatch())
+			tag.putByte("PackagerFacing", (byte) packagerFacing.get3DDataValue());
+	}
+
+	@Override
+	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+		super.loadAdditional(tag, registries);
+		packagerFacing = tag.contains("PackagerFacing") ? Direction.from3DDataValue(tag.getByte("PackagerFacing")) : Direction.UP;
 	}
 
 	@Nullable

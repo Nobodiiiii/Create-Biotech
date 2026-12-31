@@ -74,7 +74,8 @@ public final class GreenprintSlot extends ValueBoxTransform {
 				};
 				Outliner.getInstance().showOutline(GreenprintSlot.class, box.transform(slot));
 				var action = Component.translatable(TIP + (stack.isEmpty() ? "insert" : "replace"));
-				CreateClient.VALUE_SETTINGS_HANDLER.showHoverTip(List.of(label, action));
+				var hint = controller.greenprintSizeHint();
+				CreateClient.VALUE_SETTINGS_HANDLER.showHoverTip(hint == null ? List.of(label, action) : List.of(label, hint, action));
 				return;
 			}
 		}
@@ -106,7 +107,7 @@ public final class GreenprintSlot extends ValueBoxTransform {
 			return null;
 		BlockPos pos = hit.getBlockPos();
 		BlockState state = mc.level.getBlockState(pos);
-		if (!(state.getBlock() instanceof CultureChamberCoreBlock) || !state.getValue(CultureChamberCoreBlock.FORMED))
+		if (!(state.getBlock() instanceof CultureChamberCoreBlock))
 			return null;
 		var controller = LargeCultureChamberBlock.controller(mc.level, pos, state);
 		return controller != null && GreenprintHolder.isTargeted(state, mc.player, hit, controller) ? controller : null;

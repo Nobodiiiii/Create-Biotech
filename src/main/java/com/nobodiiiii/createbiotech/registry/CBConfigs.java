@@ -25,6 +25,10 @@ import net.neoforged.fml.event.config.ModConfigEvent;
 
 @EventBusSubscriber(modid = CreateBiotech.MOD_ID)
 public class CBConfigs {
+	private static final int PETRI_DISH_OLD_DEFAULT_TANK_CAPACITY = 51_200;
+	static final int PETRI_DISH_DEFAULT_FLUID_PER_HEALTH = 250;
+	static final int PETRI_DISH_DEFAULT_TANK_CAPACITY = 50 * PETRI_DISH_DEFAULT_FLUID_PER_HEALTH;
+	static final int PETRI_DISH_CONFIG_VERSION = 1;
 	private static final int SHULKER_PACKAGER_OLD_DEFAULT_RANGE = 5;
 	static final int SHULKER_PACKAGER_DEFAULT_RANGE = 8;
 	static final int SHULKER_PACKAGER_CONFIG_VERSION = 1;
@@ -83,6 +87,7 @@ public class CBConfigs {
 	@SubscribeEvent
 	public static void onConfigLoad(ModConfigEvent.Loading event) {
 		configureBionicStats(event.getConfig());
+		migratePetriDishConfig(event.getConfig());
 		migrateShulkerPackagerConfig(event.getConfig());
 		migrateCardboardBoxConfig(event.getConfig());
 		migrateExperienceConfig(event.getConfig());
@@ -91,6 +96,7 @@ public class CBConfigs {
 	@SubscribeEvent
 	public static void onConfigReload(ModConfigEvent.Reloading event) {
 		configureBionicStats(event.getConfig());
+		migratePetriDishConfig(event.getConfig());
 		migrateShulkerPackagerConfig(event.getConfig());
 		migrateCardboardBoxConfig(event.getConfig());
 		migrateExperienceConfig(event.getConfig());
@@ -110,6 +116,21 @@ public class CBConfigs {
 			}
 		};
 		if (server != null && !server.isSameThread()) server.execute(apply); else apply.run();
+	}
+
+	private static void migratePetriDishConfig(ModConfig config) {
+		if (config.getSpec() != SERVER_SPEC)
+			return;
+
+		PetriDish petriDish = SERVER.petriDish;
+		if (petriDish.configVersion.get() >= PETRI_DISH_CONFIG_VERSION)
+			return;
+
+		if (petriDish.tankCapacity.get() == PETRI_DISH_OLD_DEFAULT_TANK_CAPACITY)
+			petriDish.tankCapacity.set(PETRI_DISH_DEFAULT_TANK_CAPACITY);
+
+		petriDish.configVersion.set(PETRI_DISH_CONFIG_VERSION);
+		SERVER_SPEC.save();
 	}
 
 	private static void migrateShulkerPackagerConfig(ModConfig config) {

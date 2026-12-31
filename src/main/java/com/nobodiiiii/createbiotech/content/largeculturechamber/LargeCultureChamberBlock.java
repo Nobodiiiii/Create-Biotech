@@ -116,7 +116,7 @@ public class LargeCultureChamberBlock extends HorizontalDirectionalBlock
 	@Nullable
 	private static CultureChamberCoreBlockEntity controller(Level level, BlockPos pos, BlockState state, boolean removing) {
 		if (state.getBlock() instanceof CultureChamberCoreBlock)
-			return level.getBlockEntity(pos) instanceof CultureChamberCoreBlockEntity core && core.formed() ? core : null;
+			return level.getBlockEntity(pos) instanceof CultureChamberCoreBlockEntity core && !core.isRemoved() ? core : null;
 		if (!(state.getBlock() instanceof LargeCultureChamberBlock))
 			return null;
 		if (level instanceof ServerLevel server) {
@@ -228,8 +228,11 @@ public class LargeCultureChamberBlock extends HorizontalDirectionalBlock
 	// The front mines like a casing and all pane variants mine like plain glass panes.
 	// Drops and pick-block still use the exact material supplied during assembly.
 	private static BlockState material(BlockState state) {
-		return (ChamberDimensions.casing(state.getValue(PART)) ? CBBlocks.BIOTECH_CASING.get() : Blocks.GLASS_PANE)
-			.defaultBlockState();
+		int part = state.getValue(PART);
+		if (part == ChamberAssembly.FRONT)
+			return CBBlocks.BIOTECH_CASING.get().defaultBlockState();
+		return ChamberDimensions.floor(part) || ChamberDimensions.cap(part)
+			? ChamberAssembly.original(state) : Blocks.GLASS_PANE.defaultBlockState();
 	}
 
 	@Override

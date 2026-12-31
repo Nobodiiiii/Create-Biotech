@@ -228,8 +228,19 @@ public final class MimicProfile {
 	}
 
 	public boolean hasNativePreyCubes() { return previewData.getBoolean("DevouredNativeCubes"); }
+
+	private static boolean hasInstalledGrowthClock(CompoundTag data) {
+		return data.getBoolean("DevouredNativeCubes") && data.contains("DevouredAt", Tag.TAG_LONG);
+	}
+
+	/** Edit only the detached snapshot of installed prey. Pending donors get their clock at installation. */
+	public static void finishDevouredGrowthInCopy(CompoundTag profile) {
+		if (profile.get(PREVIEW_DATA_TAG) instanceof CompoundTag data && hasInstalledGrowthClock(data))
+			data.putLong("DevouredAt", -SurgicalAssembly.DEVOUR_GROWTH_TICKS);
+	}
+
 	public MimicProfile withGrowthStart(long gameTime) {
-		if (!hasNativePreyCubes() || devouredAt() == gameTime) return this;
+		if (!hasInstalledGrowthClock(previewData) || devouredAt() == gameTime) return this;
 		var data = previewData.copy();
 		data.putLong("DevouredAt", gameTime);
 		return POOL.intern(new MimicProfile(entityTypeId, stableData, data, baby));

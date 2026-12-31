@@ -1,9 +1,7 @@
 package com.nobodiiiii.createbiotech.content.largeculturechamber;
 
-import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintData;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
 
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.items.IItemHandler;
 
@@ -40,7 +38,7 @@ final class GreenprintInventory implements IItemHandler {
 
 	@Override
 	public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-		if (!isItemValid(slot, stack) || core.isRemoved() || !core.greenprint().isEmpty() || !change(stack, simulate))
+		if (!isItemValid(slot, stack) || !core.greenprint().isEmpty() || !core.changeGreenprint(stack, simulate, null))
 			return stack;
 		return stack.getCount() == 1 ? ItemStack.EMPTY : stack.copyWithCount(stack.getCount() - 1);
 	}
@@ -50,19 +48,6 @@ final class GreenprintInventory implements IItemHandler {
 		if (amount <= 0)
 			return ItemStack.EMPTY;
 		ItemStack current = getStackInSlot(slot);
-		return !current.isEmpty() && change(ItemStack.EMPTY, simulate) ? current : ItemStack.EMPTY;
-	}
-
-	private boolean change(ItemStack stack, boolean simulate) {
-		if (core.isRemoved() || !(core.getLevel() instanceof ServerLevel))
-			return false;
-		if (core.formed())
-			return core.changeGreenprint(stack, simulate, null);
-		// Before assembly, validate the file now and check its size when the walls are in place.
-		if (!stack.isEmpty() && GreenprintData.readForChamber(stack) == null)
-			return false;
-		if (!simulate)
-			core.storeGreenprint(stack);
-		return true;
+		return !current.isEmpty() && core.changeGreenprint(ItemStack.EMPTY, simulate, null) ? current : ItemStack.EMPTY;
 	}
 }

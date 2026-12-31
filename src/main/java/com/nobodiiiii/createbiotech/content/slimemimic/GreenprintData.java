@@ -115,7 +115,7 @@ public final class GreenprintData {
 		if (body instanceof SlimeBionicEntity bionic) {
 			if (specimen.assembly() == null)
 				throw new IllegalArgumentException("Missing bionic assembly");
-			bionic.setAssembly(specimen.assembly().unlinkedProsthetics());
+			bionic.setAssembly(specimen.assembly().finishDevouredGrowth().unlinkedProsthetics());
 		} else if (body instanceof PlayerMimicEntity mimic) {
 			GameProfile profile = PlayerMimicEntity.decodePlayerProfile(source.getCompound("ImitatedPlayer"));
 			if (profile == null)
@@ -235,5 +235,10 @@ public final class GreenprintData {
 		for (String field : List.of("UUID", "Pos", "Motion", "Passengers", "Leash", "FallDistance",
 			"OnGround", "PortalCooldown"))
 			data.remove(field);
+		// Previews and cultivation also consume older files directly, bypassing applySpecimen.
+		if (data.get("SurgicalAssembly") instanceof CompoundTag assembly)
+			SurgicalAssembly.finishDevouredGrowthInCopy(assembly);
+		if (data.get(SlimeBionicEntity.PENDING_GROWTH_TAG) instanceof CompoundTag pending)
+			SurgicalAssembly.finishDevouredGrowthInCopy(pending);
 	}
 }

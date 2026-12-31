@@ -24,6 +24,7 @@ import net.minecraft.world.item.ItemStack;
 
 public final class GreenprintPromptScreen extends AbstractSimiScreen {
 	private static final ResourceLocation BACKGROUND = CreateBiotech.asResource("greenprint/prompt");
+	private static final ResourceLocation CONVERT_ICON = CreateBiotech.asResource("greenprint/convert");
 	private static final String UI = "gui.create_biotech.greenprint.";
 	private static final int MEASURE_TIMEOUT = 200;
 	private final GreenprintOpenPacket capture;
@@ -80,7 +81,8 @@ public final class GreenprintPromptScreen extends AbstractSimiScreen {
 			Component.translatable("create.action.discard"), this::onClose));
 		addRenderableWidget(new GreenprintButton(guiLeft + 158, guiTop + 55, AllIcons.I_CONFIRM,
 			Component.translatable("create.action.saveToFile"), () -> save(false)));
-		addRenderableWidget(new GreenprintButton(guiLeft + 180, guiTop + 55, AllIcons.I_SCHEMATIC,
+		addRenderableWidget(new GreenprintButton(guiLeft + 180, guiTop + 55,
+			(graphics, x, y) -> graphics.blitSprite(CONVERT_ICON, x, y, 16, 16),
 			Component.translatable(UI + "convert"), () -> save(true)));
 	}
 

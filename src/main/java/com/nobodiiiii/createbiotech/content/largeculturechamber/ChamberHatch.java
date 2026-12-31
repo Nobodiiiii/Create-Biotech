@@ -15,6 +15,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.BlockModelShaper;
 import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -60,6 +61,12 @@ public final class ChamberHatch extends BakedModelWrapper<BakedModel> {
 			&& hatch.getModelData().has(LargeCultureChamberBlockEntity.HATCH_ACTIVE))
 			return data.derive().with(LargeCultureChamberBlockEntity.HATCH_ACTIVE, true).build();
 		return super.getModelData(world, pos, state, data);
+	}
+
+	@Override
+	public TextureAtlasSprite getParticleIcon(ModelData data) {
+		// The closed deck shares its geometry with the casing infill, but the hatch is a packager.
+		return recess.getParticleIcon(data);
 	}
 
 	@Override

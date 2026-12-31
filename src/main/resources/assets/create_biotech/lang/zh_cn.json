@@ -1174,7 +1174,6 @@
   "create_biotech.petri_dish.goggles.bionic_loaded": "已装入活体构件",
   "create_biotech.petri_dish.goggles.bionic_missing": "未装入活体构件",
   "create_biotech.petri_dish.goggles.recorded": "已记录生物：%s",
-  "create_biotech.petri_dish.goggles.progress": "液态活体史莱姆：%s / %s mB",
   "create_biotech.petri_dish.goggles.required_fluid": "所需液态活体史莱姆：%s mB",
   "create_biotech.petri_dish.goggles.unrecorded": "尚未记录附近生物",
   "create_biotech.petri_dish.goggles.unrecorded_player": "尚未记录附近玩家",

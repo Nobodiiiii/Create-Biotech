@@ -18,7 +18,6 @@ import com.simibubi.create.foundation.item.TooltipModifier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.core.Vec3i;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
@@ -107,7 +106,7 @@ public final class GreenprintTooltip implements TooltipModifier {
 				CompoundTag entity = GreenprintData.cultivationEntity(file);
 				ItemStack box = entity == null ? ItemStack.EMPTY : GreenprintPreview.previewBox(entity);
 				if (!box.isEmpty())
-					return new Details(sizeLine(file), box);
+					return new Details(ChamberSpace.safeSizeHint(GreenprintModelSize.read(file)), box);
 			}
 		} catch (IOException | RuntimeException ignored) {
 			// An unreadable upload must not leave the previous specimen in the tooltip.
@@ -117,17 +116,6 @@ public final class GreenprintTooltip implements TooltipModifier {
 
 	private static Component invalid() {
 		return Component.translatable("message.create_biotech.greenprint.invalid").withStyle(ChatFormatting.RED);
-	}
-
-	private static Component sizeLine(CompoundTag file) {
-		GreenprintModelSize size = GreenprintModelSize.read(file);
-		if (size == null)
-			return Component.translatable(KEY + "missing_size").withStyle(ChatFormatting.YELLOW);
-		Vec3i min = ChamberSpace.minimumSafeSize(size);
-		if (min == null)
-			return Component.translatable(KEY + "no_safe_size").withStyle(ChatFormatting.RED);
-		Component value = Component.literal(min.getX() + "×" + min.getY() + "×" + min.getZ()).withStyle(ChatFormatting.AQUA);
-		return Component.translatable(KEY + "safe_size", value).withStyle(ChatFormatting.GRAY);
 	}
 
 	@SubscribeEvent

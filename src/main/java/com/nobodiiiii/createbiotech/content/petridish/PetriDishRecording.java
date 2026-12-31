@@ -66,8 +66,14 @@ final class PetriDishRecording {
 	}
 
 	static void updateRecordedEntityFromNearby(PetriDishBlockEntity operationOwner) {
-		if (operationOwner.getLevel() == null || !operationOwner.hasBionicMechanism() || operationOwner.recordedEntityId != null)
+		if (operationOwner.getLevel() == null || !operationOwner.hasBionicMechanism())
 			return;
+		if (operationOwner.recordedEntityId != null) {
+			if (operationOwner.getRequiredFluidAmount() > 0)
+				return;
+			// A config reload can make a previously valid target too expensive.
+			clearRecordedEntity(operationOwner);
+		}
 		List<? extends LivingEntity> nearby = isPlayerTargetMode(operationOwner)
 			? getNearbyPlayers(operationOwner) : getNearbyMobs(operationOwner);
 		if (!nearby.isEmpty())
@@ -75,7 +81,7 @@ final class PetriDishRecording {
 	}
 
 	static boolean hasMatchingEntityNearby(PetriDishBlockEntity operationOwner) {
-		if (operationOwner.recordedEntityId == null)
+		if (operationOwner.getRequiredFluidAmount() == 0)
 			return false;
 		if (operationOwner.recordedPlayerProfile != null) {
 			for (Player player : PetriDishRecording.getNearbyPlayers(operationOwner)) {
@@ -130,10 +136,13 @@ final class PetriDishRecording {
 		return CBConfigs.SERVER.petriDish.requireNearbyMatchingEntity.get();
 	}
 
+	// Apply the same limit to initial scans and subsequent donor checks, including same-type mobs.
+	private static boolean fitsDish(LivingEntity entity) {
+		return entity.isAlive() && !entity.isSpectator() && PetriDishBlockEntity.fluidCost(entity.getMaxHealth()) > 0;
+	}
+
 	static boolean isRecordableEntity(PetriDishBlockEntity operationOwner, Mob entity) {
-		if (!entity.isAlive())
-			return false;
-		if (entity.isSpectator())
+		if (!fitsDish(entity))
 			return false;
 		if (entity.blockPosition().equals(operationOwner.getBlockPos()))
 			return false;
@@ -146,7 +155,7 @@ final class PetriDishRecording {
 	}
 
 	static boolean isRecordablePlayer(PetriDishBlockEntity operationOwner, Player player) {
-		return player.isAlive() && !player.isSpectator();
+		return fitsDish(player);
 	}
 
 	static void snapshotPlayerProfileAtSpawn(PetriDishBlockEntity operationOwner) {
@@ -196,7 +205,6 @@ final class PetriDishRecording {
 		dish.recordedMaxHealth = entity.getMaxHealth();
 		dish.recordedWidth = player != null ? PlayerMimicEntity.WIDTH : entity.getBbWidth();
 		dish.recordedHeight = player != null ? PlayerMimicEntity.HEIGHT : entity.getBbHeight();
-		PetriDishCultivation.clampFluidToRequiredAmount(dish);
 		dish.clientPreviewEntityId = null;
 		dish.clientPreviewEntity = null;
 		dish.setChanged();
@@ -211,7 +219,6 @@ final class PetriDishRecording {
 
 	static void resetRecording(PetriDishBlockEntity operationOwner) {
 		operationOwner.recordedBionic = null;
-		operationOwner.absorbedFluid = 0;
 		operationOwner.recordedEntityId = null;
 		operationOwner.recordedMimicProfile = null;
 		operationOwner.recordedPlayerProfile = null;

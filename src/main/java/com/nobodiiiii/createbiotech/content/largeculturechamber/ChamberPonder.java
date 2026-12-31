@@ -99,8 +99,6 @@ public final class ChamberPonder {
 		var body = model(world, core);
 		if (body != null)
 			core.fluids().bind(world, body.cultivationSize());
-		if (core.fluids().tooLarge())
-			clearGreenprint(world, core);
 	}
 
 	private static BakedCapturedEntityIcon model(PonderLevel world, CultureChamberCoreBlockEntity core) {

@@ -19,6 +19,8 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 	private static final int STEPS = 64;
 	private static final float FIRST_BUD = .29f;
 	private static final float LAST_BUD = .80f;
+	// Allow for float rounding when two baked faces coincide.
+	private static final double CONTACT_GAP_SQUARED = 1e-10;
 
 	private final Bud[] byPart;
 	private final Bud[] order;
@@ -76,7 +78,8 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 			if (attached == null)
 				return;
 			for (Bud child : attached) {
-				point.set((float) child.center.x, (float) child.center.y, (float) child.center.z);
+				Vec3 target = child.attachmentTarget;
+				point.set((float) target.x, (float) target.y, (float) target.z);
 				Intersectionf.findClosestPointOnTriangle(a, b, c, point, closest);
 				float distance = point.distanceSquared(closest);
 				if (distance < child.surfaceDistance) {
@@ -89,16 +92,16 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 		});
 	}
 
-	/** Start with the largest mass, then prefer substantial neighbours in contact with it.
-	 * A detached detail can still sprout from the closest surface. No entity-specific rig is needed. */
+	/** Start near the connected core. Detached details can still sprout from the closest surface. */
 	private static Bud[] connect(List<Bud> tissue, float size) {
 		Bud[] order = new Bud[tissue.size()];
 		tissue.sort(Comparator.comparingDouble((Bud part) -> part.volume).reversed());
-		Bud root = tissue.getFirst();
-		// An entirely flat model keeps its stable source order, with all volume ratios zero.
-		double referenceVolume = root.volume > 0 ? root.volume : 1;
-		order[0] = root;
-		tissue.removeFirst();
+		double unit = Math.max(size * size, 1e-8);
+		// Timing stays relative to the largest part even when a smaller junction grows first.
+		double largest = tissue.getFirst().volume;
+		double referenceVolume = largest > 0 ? largest : 1;
+		order[0] = chooseRoot(tissue, largest, unit);
+		tissue.remove(order[0]);
 		// Use the linear dimension implied by volume. Stable size order also separates equal
 		// siblings (legs, ears) without randomizing the animation across clients or reloads.
 		for (int i = 0; i < tissue.size(); i++) {
@@ -108,16 +111,16 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 			bud.start = FIRST_BUD + .45f * (.72f * (1 - sizeRatio) + .28f * rank);
 		}
 		float latest = 0;
-		double unit = Math.max(size * size, 1e-8);
 		for (int i = 1; i < order.length; i++) {
 			Bud parent = order[i - 1];
 			Bud next = null;
 			double best = Double.POSITIVE_INFINITY;
 			for (Bud part : tissue) {
-				double gap = gapSquared(parent.box, part.box) / unit;
-				// A broad supporting surface wins over a tiny cube meeting the same corner.
-				double score = gap + .0003 * parent.depth + .0006 * (1 - parent.volume / referenceVolume)
+				double gap = gapSquared(parent.box, part.box);
+				double score = gap / unit + .0003 * parent.depth + .0006 * (1 - parent.volume / referenceVolume)
 					+ .0002 * parent.center.distanceToSqr(part.center) / unit;
+				if (gap <= CONTACT_GAP_SQUARED && part.contacts > 1)
+					score -= .001 * contactStrength(parent.box, part.box);
 				if (score < part.cost) {
 					part.parent = parent;
 					part.cost = score;
@@ -140,6 +143,59 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 				order[i].start = FIRST_BUD + (order[i].start - FIRST_BUD) * squeeze;
 		}
 		return order;
+	}
+
+	private static Bud chooseRoot(List<Bud> tissue, double largest, double unit) {
+		Bud root = tissue.getFirst();
+		if (tissue.size() < 3) return root;
+		Vec3 center = Vec3.ZERO;
+		double weight = 0;
+		for (int i = 0; i < tissue.size(); i++) {
+			Bud a = tissue.get(i);
+			double mass = largest > 0 ? a.volume / largest : 1;
+			center = center.add(a.center.scale(mass));
+			weight += mass;
+			for (int j = 0; j < i; j++) {
+				Bud b = tissue.get(j);
+				if (gapSquared(a.box, b.box) > CONTACT_GAP_SQUARED) continue;
+				double support = contactStrength(a.box, b.box);
+				a.contacts++;
+				b.contacts++;
+				a.support += support;
+				b.support += support;
+			}
+		}
+		center = center.scale(1 / weight);
+		// Prefer several supporting faces near the mass center over a large terminal cube.
+		// Keep the volume-sorted fallback for isolated pieces and single connections.
+		double best = 0;
+		for (Bud bud : tissue) {
+			if (bud.contacts < 2 && bud != tissue.getFirst()) continue;
+			double size = largest > 0 ? Math.cbrt(bud.volume / largest) : 1;
+			double score = size * (1 + bud.support) / (1 + 4 * bud.center.distanceToSqr(center) / unit);
+			if (score > best) {
+				root = bud;
+				best = score;
+			}
+		}
+		return root;
+	}
+
+	/** Two shared axes form a supporting surface. Edges and corners alone score zero. */
+	private static double contactStrength(AABB a, AABB b) {
+		double x = coverage(a.minX, a.maxX, b.minX, b.maxX);
+		double y = coverage(a.minY, a.maxY, b.minY, b.maxY);
+		double z = coverage(a.minZ, a.maxZ, b.minZ, b.maxZ);
+		return Math.max(x * y, Math.max(x * z, y * z));
+	}
+
+	private static double coverage(double a0, double a1, double b0, double b1) {
+		double overlap = Math.min(a1, b1) - Math.max(a0, b0);
+		if (overlap <= 0) return 0;
+		// Equal-width supports under a long part can all fit. Prefer the one under its middle.
+		double a = a1 - a0, b = b1 - b0;
+		double alignment = 1 - Math.abs((a0 - b0) + (a1 - b1)) / (a + b);
+		return overlap / Math.min(a, b) * alignment;
 	}
 
 	private static double gapSquared(AABB a, AABB b) {
@@ -272,6 +328,9 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 		final double volume;
 		AABB envelope;
 		Bud parent;
+		int contacts;
+		double support;
+		Vec3 attachmentTarget;
 		double cost = Double.POSITIVE_INFINITY;
 		float surfaceDistance = Float.POSITIVE_INFINITY;
 		int depth;
@@ -293,6 +352,9 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 				start = Math.max(start, parent.start + wait);
 			}
 			AABB base = parent.box;
+			// Aim at the middle of the shared patch, then project onto the actual parent shell.
+			attachmentTarget = contacts > 1 && gapSquared(base, box) <= CONTACT_GAP_SQUARED
+				? base.intersect(box).getCenter() : center;
 			// Fallback for native materials that do not have gel shell triangles.
 			double dx = (center.x - parent.center.x) / Math.max(1e-6, base.getXsize() + box.getXsize());
 			double dy = (center.y - parent.center.y) / Math.max(1e-6, base.getYsize() + box.getYsize());
@@ -300,9 +362,9 @@ final class ChamberGrowthPlan implements BakedCapturedEntityIcon.Deformation {
 			int axis = Math.abs(dx) > Math.abs(dy) ? 0 : 1;
 			if (Math.abs(dz) > Math.max(Math.abs(dx), Math.abs(dy)))
 				axis = 2;
-			ax = (float) (axis == 0 ? dx > 0 ? base.maxX : base.minX : Mth.clamp(center.x, base.minX, base.maxX));
-			ay = (float) (axis == 1 ? dy > 0 ? base.maxY : base.minY : Mth.clamp(center.y, base.minY, base.maxY));
-			az = (float) (axis == 2 ? dz > 0 ? base.maxZ : base.minZ : Mth.clamp(center.z, base.minZ, base.maxZ));
+			ax = (float) (axis == 0 ? dx > 0 ? base.maxX : base.minX : Mth.clamp(attachmentTarget.x, base.minX, base.maxX));
+			ay = (float) (axis == 1 ? dy > 0 ? base.maxY : base.minY : Mth.clamp(attachmentTarget.y, base.minY, base.maxY));
+			az = (float) (axis == 2 ? dz > 0 ? base.maxZ : base.minZ : Mth.clamp(attachmentTarget.z, base.minZ, base.maxZ));
 		}
 
 		void grow(float age) {

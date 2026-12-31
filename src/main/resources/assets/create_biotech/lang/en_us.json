@@ -1174,7 +1174,6 @@
   "create_biotech.petri_dish.goggles.bionic_loaded": "Living mechanism loaded",
   "create_biotech.petri_dish.goggles.bionic_missing": "Missing living mechanism",
   "create_biotech.petri_dish.goggles.recorded": "Recorded entity: %s",
-  "create_biotech.petri_dish.goggles.progress": "Liquid Living Slime: %s / %s mB",
   "create_biotech.petri_dish.goggles.required_fluid": "Required Liquid Living Slime: %s mB",
   "create_biotech.petri_dish.goggles.unrecorded": "No nearby entity recorded yet",
   "create_biotech.petri_dish.goggles.unrecorded_player": "No nearby player recorded yet",

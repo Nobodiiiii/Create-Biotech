@@ -6,14 +6,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "create_biotech:culture_chamber_core",
-          "functions": [
-            {
-              "function": "minecraft:copy_components",
-              "source": "block_entity",
-              "include": ["minecraft:container"]
-            }
-          ]
+          "name": "create_biotech:culture_chamber_core"
         }
       ],
       "conditions": [

@@ -4,7 +4,10 @@ import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintModelSize;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.Vec3i;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -47,6 +50,17 @@ public final class ChamberSpace {
 		boolean turned = forward > 1 && sideways < forward;
 		double ratio = Math.max(turned ? sideways : forward, size.height() / (double) height);
 		return new Fit(turned, ratio > BURST_RATIO, ratio > MAX_GROWTH_RATIO);
+	}
+
+	public static MutableComponent safeSizeHint(@Nullable GreenprintModelSize size) {
+		String key = "create_biotech.tooltip.greenprint.";
+		if (size == null)
+			return Component.translatable(key + "missing_size").withStyle(ChatFormatting.YELLOW);
+		Vec3i min = minimumSafeSize(size);
+		if (min == null)
+			return Component.translatable(key + "no_safe_size").withStyle(ChatFormatting.RED);
+		Component value = Component.literal(min.getX() + "×" + min.getY() + "×" + min.getZ()).withStyle(ChatFormatting.AQUA);
+		return Component.translatable(key + "safe_size", value).withStyle(ChatFormatting.GRAY);
 	}
 
 	/** Smallest buildable exterior that can box this body, in width, height, depth order. */

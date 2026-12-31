@@ -2,27 +2,20 @@ package com.nobodiiiii.createbiotech.content.largeculturechamber;
 
 import static net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING;
 
-import java.util.List;
-
 import com.mojang.serialization.MapCodec;
 import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
 import com.nobodiiiii.createbiotech.foundation.block.ChamberCoreBlock;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
-import com.nobodiiiii.createbiotech.registry.CBItems;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.TooltipFlag;
-import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.BlockGetter;
@@ -40,7 +33,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/** The front core retains its container component as the chamber forms and splits. */
+/** The placed core keeps its inventory through repairs and drops it when removed. */
 public class CultureChamberCoreBlock extends ChamberCoreBlock implements CBMultiBlockLifecycle.ConnectedPart {
 	public static final MapCodec<CultureChamberCoreBlock> CODEC = simpleCodec(CultureChamberCoreBlock::new);
 	static final BooleanProperty FORMED = BooleanProperty.create("formed");
@@ -106,6 +99,8 @@ public class CultureChamberCoreBlock extends ChamberCoreBlock implements CBMulti
 				core.releaseFloor(server);
 			if (next.is(this))
 				core.requestStructureCheck();
+			else if (!moving && !level.restoringBlockSnapshots)
+				core.items().dropContents(server);
 		}
 		super.onRemove(state, level, pos, next, moving);
 	}
@@ -123,61 +118,17 @@ public class CultureChamberCoreBlock extends ChamberCoreBlock implements CBMulti
 	}
 
 	@Override
-	public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-		super.appendHoverText(stack, context, tooltip, flag);
-		for (ItemStack stored : stack.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY).nonEmptyItems())
-			tooltip.add(Component.translatable("container.shulkerBox.itemCount", stored.getHoverName(), stored.getCount()));
-	}
-
-	@Override
-	public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
-		dropFilledCoreInCreative(level, pos, player);
-		return super.playerWillDestroy(level, pos, state, player);
-	}
-
-	@Override
-	public InteractionResult onSneakWrenched(BlockState state, UseOnContext context) {
-		Level level = context.getLevel();
-		Player player = context.getPlayer();
-		if (level.isClientSide || player == null || !player.isCreative())
-			return super.onSneakWrenched(state, context);
-		// Create skips creative loot and removes the block without calling playerWillDestroy.
-		BlockPos pos = context.getClickedPos();
-		var core = level.getBlockEntity(pos);
-		InteractionResult result = super.onSneakWrenched(state, context);
-		if (core != null && core.isRemoved())
-			dropFilledCore(level, pos, core.components().get(DataComponents.CONTAINER));
-		return result;
-	}
-
-	static void dropFilledCoreInCreative(Level level, BlockPos pos, Player player) {
-		if (level.isClientSide || !player.isCreative())
-			return;
-		var be = level.getBlockEntity(pos);
-		if (be != null)
-			dropFilledCore(level, pos, be.collectComponents().get(DataComponents.CONTAINER));
-	}
-
-	private static void dropFilledCore(Level level, BlockPos pos, ItemContainerContents contents) {
-		if (contents == null || contents.equals(ItemContainerContents.EMPTY))
-			return;
-		ItemStack core = new ItemStack(CBItems.CULTURE_CHAMBER_CORE.get());
-		core.set(DataComponents.CONTAINER, contents);
-		Block.popResource(level, pos, core);
-	}
-
-	@Override
 	protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
 		Player player, InteractionHand hand, BlockHitResult hit) {
-		return state.getValue(FORMED) ? LargeCultureChamberBlock.interact(stack, state, level, pos, player, hand, hit)
-			: super.useItemOn(stack, state, level, pos, player, hand, hit);
+		return LargeCultureChamberBlock.interact(stack, state, level, pos, player, hand, hit);
 	}
 
 	@Override
 	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
 		BlockHitResult hit) {
-		if (state.getValue(FORMED))
-			return LargeCultureChamberBlock.interactEmpty(state, level, pos, player, hit);
+		InteractionResult result = LargeCultureChamberBlock.interactEmpty(state, level, pos, player, hit);
+		if (state.getValue(FORMED) || result != InteractionResult.PASS)
+			return result;
 		if (!player.getMainHandItem().isEmpty())
 			return InteractionResult.PASS;
 		if (!level.isClientSide && level.getBlockEntity(pos) instanceof CultureChamberCoreBlockEntity core) {

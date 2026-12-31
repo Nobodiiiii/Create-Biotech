@@ -4,9 +4,9 @@ import org.jetbrains.annotations.Nullable;
 
 import com.simibubi.create.Create;
 import com.simibubi.create.foundation.gui.AllGuiTextures;
-import com.simibubi.create.foundation.gui.AllIcons;
 import com.simibubi.create.foundation.gui.widget.IconButton;
 
+import net.createmod.catnip.gui.element.ScreenElement;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -16,7 +16,7 @@ final class GreenprintButton extends IconButton {
 	private final Component normalHint;
 	@Nullable private Component disabledReason;
 
-	GreenprintButton(int x, int y, AllIcons icon, Component tooltip, Runnable action) {
+	GreenprintButton(int x, int y, ScreenElement icon, Component tooltip, Runnable action) {
 		super(x, y, icon);
 		normalHint = tooltip;
 		setToolTip(tooltip);

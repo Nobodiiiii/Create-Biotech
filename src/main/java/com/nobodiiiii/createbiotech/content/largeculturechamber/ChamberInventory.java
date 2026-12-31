@@ -12,9 +12,11 @@ import com.nobodiiiii.createbiotech.registry.CBItems;
 
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.level.block.Block;
 import net.neoforged.neoforge.items.IItemHandler;
 
 /** One stack of empty boxes in, one requested package out. All ports share this handler. */
@@ -183,7 +185,18 @@ final class ChamberInventory implements IItemHandler, DeferredExtractionPreviewP
 		return true;
 	}
 
-	// Both capabilities and vanilla loot read the same three slots on the stand.
+	void dropContents(ServerLevel level) {
+		resetPreview();
+		// Include the Greenprint and any committed box still hidden behind the moving hatch.
+		ItemContainerContents stored = contents();
+		if (stored.getSlots() == 0)
+			return;
+		store(ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY);
+		for (ItemStack stack : stored.nonEmptyItemsCopy())
+			Block.popResource(level, owner.getBlockPos(), stack);
+	}
+
+	// Keep the existing block entity storage so placed cores and old filled items retain their slots.
 	private ItemContainerContents contents() {
 		return owner.components().getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY);
 	}

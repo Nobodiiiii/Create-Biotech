@@ -32,6 +32,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -61,6 +62,8 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 
 	private static final String INVENTORY_TAG = "Inventory";
 	private static final String TANK_TAG = "Tank";
+	private static final String CAPACITY_VERSION_TAG = "CapacityVersion";
+	private static final int CAPACITY_VERSION = 1;
 	private static final String RECORDED_ENTITY_ID_TAG = "RecordedEntityId";
 	private static final String RECORDED_MAX_HEALTH_TAG = "RecordedMaxHealth";
 	private static final String RECORDED_WIDTH_TAG = "RecordedWidth";
@@ -68,7 +71,6 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 	private static final String RECORDED_MIMIC_PROFILE_TAG = "RecordedMimicProfile";
 	private static final String RECORDED_PLAYER_PROFILE_TAG = "RecordedPlayerProfile";
 	private static final String RECORDED_BIONIC_TAG = "RecordedBionic";
-	private static final String ABSORBED_FLUID_TAG = "AbsorbedFluid";
 	private static final String SCAN_COOLDOWN_TAG = "ScanCooldown";
 	private static final String EMERGENCE_IN_PROGRESS_TAG = "EmergenceInProgress";
 	private static final String EMERGENCE_TICKS_REMAINING_TAG = "EmergenceTicksRemaining";
@@ -117,11 +119,11 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 	GameProfile recordedPlayerProfile;
 	@Nullable
 	PetriDishRecording.BionicSample recordedBionic;
-	int absorbedFluid;
 	float recordedMaxHealth;
 	float recordedWidth;
 	float recordedHeight;
 	int scanCooldown;
+	private boolean pendingCapacityMigrationSave;
 	@Nullable
 	private UUID advancementOwner;
 	boolean clientAnimationInitialized;
@@ -149,6 +151,15 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 
 	@Override
 	public void addBehaviours(List<BlockEntityBehaviour> behaviours) {}
+
+	@Override
+	public void onLoad() {
+		super.onLoad();
+		if (pendingCapacityMigrationSave && level instanceof ServerLevel) {
+			pendingCapacityMigrationSave = false;
+			notifyUpdate();
+		}
+	}
 
 	@Override
 	public void tick() {
@@ -260,18 +271,16 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 	}
 
 	static int fluidCost(float health) {
-		return Float.isFinite(health) && health > 0 ? (int) (Math.ceil(health) * PetriDishRecording.getFluidPerHealth()) : 0;
-	}
-
-	int remainingFluidCost() {
-		return Math.max(0, getRequiredFluidAmount() - absorbedFluid);
+		// Compare before narrowing so even a very large cost cannot saturate to a valid tank size.
+		double required = Math.ceil(health) * PetriDishRecording.getFluidPerHealth();
+		return required > 0 && required <= PetriDishRecording.getTankCapacity() ? (int) required : 0;
 	}
 
 	public float getFillProgress() {
 		int required = getRequiredFluidAmount();
 		if (required <= 0)
 			return 0.0f;
-		return Mth.clamp(((float) absorbedFluid + fluidTank.getFluidAmount()) / required, 0.0f, 1.0f);
+		return Mth.clamp((float) fluidTank.getFluidAmount() / required, 0.0f, 1.0f);
 	}
 
 	public int getSlimeGrowthStage() {
@@ -347,7 +356,7 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 			return false;
 		if (!canAcceptFluidNow())
 			return false;
-		int required = remainingFluidCost();
+		int required = getRequiredFluidAmount();
 		if (required <= 0)
 			return false;
 		FluidStack stored = fluidTank.getFluid();
@@ -385,6 +394,8 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 	@Override
 	protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
 		super.write(tag, registries, clientPacket);
+		if (!clientPacket)
+			tag.putInt(CAPACITY_VERSION_TAG, CAPACITY_VERSION);
 		tag.put(INVENTORY_TAG, inventory.serializeNBT(registries));
 		tag.put(TANK_TAG, fluidTank.writeToNBT(registries, new CompoundTag()));
 		if (recordedEntityId != null)
@@ -396,8 +407,6 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 		// The emergence animation only needs the measured dimensions, even for large assemblies.
 		if (!clientPacket && recordedBionic != null)
 			tag.put(RECORDED_BIONIC_TAG, recordedBionic.save());
-		if (absorbedFluid > 0)
-			tag.putInt(ABSORBED_FLUID_TAG, absorbedFluid);
 		tag.putFloat(RECORDED_MAX_HEALTH_TAG, recordedMaxHealth);
 		tag.putFloat(RECORDED_WIDTH_TAG, recordedWidth);
 		tag.putFloat(RECORDED_HEIGHT_TAG, recordedHeight);
@@ -412,6 +421,12 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 		super.read(tag, registries, clientPacket);
 		inventory.deserializeNBT(registries, tag.getCompound(INVENTORY_TAG));
 		fluidTank.readFromNBT(registries, tag.getCompound(TANK_TAG));
+		advancementOwner = PlacedByPlayerAdvancementTracker.readOwner(tag);
+		if (!clientPacket && (level == null || level instanceof ServerLevel)
+			&& needsCapacityMigration(tag, fluidTank.getFluidAmount())) {
+			resetOverfilledDish();
+			return;
+		}
 		recordedEntityId =
 			tag.contains(RECORDED_ENTITY_ID_TAG) ? ResourceLocation.parse(tag.getString(RECORDED_ENTITY_ID_TAG)) : null;
 		boolean bionicTarget = isBionicTarget();
@@ -434,14 +449,34 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 		scanCooldown = tag.getInt(SCAN_COOLDOWN_TAG);
 		emergenceInProgress = tag.getBoolean(EMERGENCE_IN_PROGRESS_TAG);
 		emergenceTicksRemaining = tag.getInt(EMERGENCE_TICKS_REMAINING_TAG);
-		absorbedFluid = tag.contains(ABSORBED_FLUID_TAG) ? Mth.clamp(tag.getInt(ABSORBED_FLUID_TAG), 0, getRequiredFluidAmount()) : 0;
-		if (invalidRecordedTarget)
+		if (invalidRecordedTarget || recordedEntityId != null && getRequiredFluidAmount() == 0)
 			PetriDishRecording.resetRecording(this);
 		if (!emergenceInProgress)
 			PetriDishClientAnimation.stopClientEmergenceAnimation(this);
 		clientPreviewEntityId = null;
 		clientPreviewEntity = null;
-		advancementOwner = PlacedByPlayerAdvancementTracker.readOwner(tag);
+	}
+
+	private static boolean needsCapacityMigration(CompoundTag tag, int stored) {
+		if (tag.getInt(CAPACITY_VERSION_TAG) >= CAPACITY_VERSION)
+			return false;
+		long total = (long) stored + Math.max(0, tag.getInt("AbsorbedFluid"));
+		float health = tag.getFloat(RECORDED_MAX_HEALTH_TAG);
+		return total > PetriDishRecording.getTankCapacity()
+			|| tag.contains(RECORDED_ENTITY_ID_TAG) && health > 0 && fluidCost(health) == 0;
+	}
+
+	private void resetOverfilledDish() {
+		PetriDishRecording.resetRecording(this);
+		fluidTank.setFluid(FluidStack.EMPTY);
+		// The mechanism normally stays in the slot until spawning succeeds. Preserve its components.
+		if (getBionicMechanism().isEmpty())
+			inventory.setStackInSlot(0, new ItemStack(CBItems.BIONIC_MECHANISM.get()));
+		// Chunk deserialization can precede setLevel, when setChanged() cannot mark the chunk dirty yet.
+		if (level instanceof ServerLevel)
+			notifyUpdate();
+		else
+			pendingCapacityMigrationSave = true;
 	}
 
 	@Override
@@ -471,12 +506,8 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 
 		if (recordedEntityId != null) {
 			tooltip.add(recordedTargetMessage().withStyle(ChatFormatting.GRAY));
-			int required = getRequiredFluidAmount();
-			MutableComponent cost = required > fluidTank.getCapacity() || absorbedFluid > 0
-				? Component.translatable("create_biotech.petri_dish.goggles.progress",
-					Math.min(required, (long) absorbedFluid + fluidTank.getFluidAmount()), required)
-				: Component.translatable("create_biotech.petri_dish.goggles.required_fluid", required);
-			tooltip.add(cost.withStyle(ChatFormatting.AQUA));
+			tooltip.add(Component.translatable("create_biotech.petri_dish.goggles.required_fluid", getRequiredFluidAmount())
+				.withStyle(ChatFormatting.AQUA));
 		} else {
 			String unrecordedKey = PetriDishRecording.isPlayerTargetMode(this)
 				? "create_biotech.petri_dish.goggles.unrecorded_player"
@@ -509,7 +540,7 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 
 		@Override
 		public int getTankCapacity(int tank) {
-			return tank == 0 ? fluidTank.getCapacity() : 0;
+			return tank == 0 ? PetriDishRecording.getTankCapacity() : 0;
 		}
 
 		@Override
@@ -521,15 +552,12 @@ public class PetriDishBlockEntity extends SmartBlockEntity implements IHaveGoggl
 		public int fill(FluidStack resource, FluidAction action) {
 			if (!fluidTank.isFluidValid(resource))
 				return 0;
-			int required = remainingFluidCost();
-			if (required <= 0)
-				return 0;
-			int room = required - fluidTank.getFluidAmount();
+			int room = getRequiredFluidAmount() - fluidTank.getFluidAmount();
 			if (room <= 0)
 				return 0;
-			FluidStack limited = resource.copy();
-			limited.setAmount(Math.min(resource.getAmount(), room));
-			return fluidTank.fill(limited, action);
+			// Existing dishes can outlive a server config reload.
+			fluidTank.setCapacity(PetriDishRecording.getTankCapacity());
+			return fluidTank.fill(resource.copyWithAmount(Math.min(resource.getAmount(), room)), action);
 		}
 
 		@Override

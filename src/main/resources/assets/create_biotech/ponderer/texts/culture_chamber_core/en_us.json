@@ -1,5 +1,7 @@
 {
+  "assembly.centers": "If the width or depth is even, place the Bio Packager in any central space. Fill the rest with Biotech Casings",
   "assembly.facing": "Face the holder outwards. Place the core along an edge, away from the corners",
+  "assembly.packager": "Place one idle Bio Packager in the center of the base",
   "assembly.size": "The minimum size is 3×4×3 (width × height × depth). Each side can reach 32 blocks",
   "assembly.title": "Large Culture Chamber: Assembly",
   "assembly.walls": "Build the walls up to the roof with Glass Panes or Framed Glass Panes. Leave the inside empty",
@@ -13,7 +15,7 @@
   "operation.ports": "Use the side and rear ports for funnels or to pump in Liquid Living Slime",
   "operation.title": "Large Culture Chamber: Cultivation",
   "oversized.burst": "Larger creatures burst the chamber",
-  "oversized.limit": "Even larger creatures need a bigger chamber",
+  "oversized.limit": "If the holder or goggles show a size limit warning, expand the chamber to start growth",
   "oversized.squeeze": "Slightly oversized creatures get squeezed to fit",
   "oversized.title": "Large Culture Chamber: Oversized Creatures",
   "title": "Large Culture Chamber: Introduction"
