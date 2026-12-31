@@ -56,9 +56,7 @@ public final class LargeCultureChamberBlockEntity extends BlockEntity {
 
 	@Nullable
 	private CultureChamberCoreBlockEntity connectedCore(@Nullable Direction side) {
-		if (level == null || isRemoved())
-			return null;
-		if (hatch() ? side != Direction.DOWN : side != null && side != ChamberPort.outward(getBlockState()))
+		if (level == null || isRemoved() || side == null || side != ChamberPort.outward(getBlockState()))
 			return null;
 		return LargeCultureChamberBlock.controller(level, worldPosition, getBlockState());
 	}
@@ -71,7 +69,7 @@ public final class LargeCultureChamberBlockEntity extends BlockEntity {
 
 	@Nullable
 	public IFluidHandler fluids(@Nullable Direction side) {
-		var core = hatch() ? null : connectedCore(side);
+		var core = connectedCore(side);
 		return core == null ? null : core.fluids();
 	}
 
@@ -83,7 +81,7 @@ public final class LargeCultureChamberBlockEntity extends BlockEntity {
 		if (!hatch())
 			CBMultiBlockLifecycle.scheduleValidation(level, worldPosition, getBlockState().getBlock());
 		else if (level.isClientSide) {
-			var core = connectedCore(Direction.DOWN);
+			var core = LargeCultureChamberBlock.controller(level, worldPosition, getBlockState());
 			setActiveDeck(core != null && core.releasing());
 		}
 	}

@@ -1,7 +1,11 @@
 package com.nobodiiiii.createbiotech.content.largeculturechamber;
 
+import static com.nobodiiiii.createbiotech.content.largeculturechamber.ChamberDimensions.FLOOR_FILL;
+
 import javax.annotation.Nullable;
 
+import com.nobodiiiii.createbiotech.content.beltsurface.BeltFunnelStateExtensions;
+import com.nobodiiiii.createbiotech.content.beltsurface.BeltSurface;
 import com.simibubi.create.content.fluids.FluidPropagator;
 import com.simibubi.create.content.fluids.pipes.FluidPipeBlock;
 import com.simibubi.create.content.fluids.pump.PumpBlock;
@@ -41,9 +45,10 @@ enum ChamberPort implements StringRepresentable {
 	@Nullable
 	static Direction outward(int part, Direction facing) {
 		return switch (part) {
-		case 1 -> facing.getOpposite();
-		case 3 -> facing.getClockWise();
-		case 5 -> facing.getCounterClockWise();
+		case 1, FLOOR_FILL + 1 -> facing.getOpposite();
+		case 3, FLOOR_FILL + 3 -> facing.getClockWise();
+		case 5, FLOOR_FILL + 5 -> facing.getCounterClockWise();
+		case FLOOR_FILL + ChamberAssembly.FRONT -> facing;
 		default -> null;
 		};
 	}
@@ -72,6 +77,12 @@ enum ChamberPort implements StringRepresentable {
 			level.setBlock(pos, state.setValue(LargeCultureChamberBlock.PORT, port), Block.UPDATE_ALL);
 	}
 
+	static boolean funnelFaces(BlockState state, Direction side) {
+		Direction facing = AbstractFunnelBlock.getFunnelFacing(state);
+		Direction normal = BeltFunnelStateExtensions.tiltedOutwardNormal(state);
+		return facing != null && (normal == null ? facing : BeltSurface.worldizeCanonical(facing, normal)) == side;
+	}
+
 	private static ChamberPort detect(ServerLevel level, BlockPos pos, Direction side) {
 		BlockState other = level.getBlockState(pos);
 		Direction toward = side.getOpposite();
@@ -85,7 +96,7 @@ enum ChamberPort implements StringRepresentable {
 		if (transport != null)
 			return transport.canHaveFlowToward(other, toward) ? FLUID : CLOSED;
 		if (AbstractFunnelBlock.isFunnel(other))
-			return AbstractFunnelBlock.getFunnelFacing(other) == side ? ITEM : CLOSED;
+			return funnelFaces(other, side) ? ITEM : CLOSED;
 		if (other.getBlock() instanceof PackagerBlock)
 			return other.getValue(PackagerBlock.FACING) == side ? ITEM : CLOSED;
 		if (other.getBlock() instanceof ItemHatchBlock)

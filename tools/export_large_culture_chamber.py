@@ -244,7 +244,7 @@ def port_rim(part, piece):
     """Only the outer four pixels change with a connection."""
     lo, hi = piece
     if part == 1 and lo[1] == 0:
-        # The rear beam supplies the uncut wooden lip on all three closed sides.
+        # The rear beam supplies the uncut wooden lip on closed sockets.
         return lo, (hi[0], hi[1], lo[2] + 4)
     if part in (3, 5) and (hi[0] <= -20 or lo[0] >= 20):
         # The two side beams supply the notched lips, seats and sockets.
@@ -326,25 +326,33 @@ def write_blockstates(parts, full):
     for part, elements in enumerate(parts):
         if 36 <= part < 45 and not elements:
             if part - 36 in PORT_YAW:
-                continue  # The corresponding side below also covers its plain extension.
+                continue  # The corresponding side below also covers its extension.
             name = f"part_{part - 36}"
         else:
             name = f"part_{part}" if elements else "empty"
             if full or part >= 36 and elements:
                 write_json(MODEL_DIR / f"{name}.json", make_model(elements, part_particle(part)))
         for facing, rotation in FACING_YAW.items():
-            if part not in PORT_YAW:
+            if part == 43:
+                # The front extension already includes its closed lip. Turn the rear deck
+                # around when a socket replaces that lip, leaving the stand (7) untouched.
+                variants.append(f'    "facing={facing},part=43,port=closed": {json.dumps(model(name, rotation))}')
+                cells = "43"
+                yaw = rotation + 180
+                multipart.append({"when": {"facing": facing, "part": cells, "port": "item|fluid"},
+                                  "apply": model("part_1", yaw)})
+            elif part in PORT_YAW:
+                cells = f"{part}|{part + 36}"
+                yaw = rotation + PORT_YAW[part]
+                multipart.append({"when": {"facing": facing, "part": cells}, "apply": model(name, rotation)})
+            else:
                 variants.append(f'    "facing={facing},part={part}": {json.dumps(model(name, rotation))}')
                 continue
-            extension = part + 36
-            multipart.append({"when": {"facing": facing, "part": f"{part}|{extension}"},
-                              "apply": model(name, rotation)})
             for port, sample in PORT_SAMPLES.items():
-                yaw = rotation + PORT_YAW[part] - PORT_YAW[sample]
-                when = {"facing": facing, "part": str(part), "port": port}
-                multipart.append({"when": when, "apply": model(f"port_{port}", yaw)})
-            multipart.append({"when": {"facing": facing, "part": str(extension)},
-                              "apply": model("port_closed", rotation + PORT_YAW[part])})
+                if part == 43 and port == "closed":
+                    continue
+                when = {"facing": facing, "part": cells, "port": port}
+                multipart.append({"when": when, "apply": model(f"port_{port}", yaw - PORT_YAW[sample])})
     write_states(NAME, variants, multipart)
 
 
@@ -453,7 +461,7 @@ def main():
     if len(paper) != 1:
         raise ValueError("Expected one removable greenprint on the front stand")
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    # Parts 36..44 reuse the closed edge and keep an uncut deck in the middle.
+    # Parts 36..44 repeat the perimeter and keep an uncut deck in the middle.
     floor = [[] for _ in range(9)]
     floor[4] = split_hatch(block_elements[4], lining, panels)
     # Front extensions have the same grain and zinc as the front, without the stand.

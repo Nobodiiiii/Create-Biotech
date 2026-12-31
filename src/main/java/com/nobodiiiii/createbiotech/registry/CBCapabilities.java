@@ -60,7 +60,7 @@ public final class CBCapabilities {
 		event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, CBBlockEntityTypes.PETRI_DISH.get(),
 			(be, side) -> be.getFluidCapability(side));
 		event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, CBBlockEntityTypes.CULTURE_CHAMBER_CORE.get(),
-			(be, side) -> be.greenprints());
+			(be, side) -> be.greenprints(side));
 		event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, CBBlockEntityTypes.LARGE_CULTURE_CHAMBER.get(),
 			(be, side) -> be.items(side));
 		event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, CBBlockEntityTypes.LARGE_CULTURE_CHAMBER.get(),

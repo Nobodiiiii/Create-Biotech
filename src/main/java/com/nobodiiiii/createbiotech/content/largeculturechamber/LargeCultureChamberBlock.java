@@ -97,7 +97,7 @@ public class LargeCultureChamberBlock extends HorizontalDirectionalBlock
 	@Override
 	@Nullable
 	public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
-		// Only the hatch and the three ports expose capabilities. The stand owns the machine.
+		// The hatch remembers the packager. Only perimeter ports forward capabilities to the stand.
 		return state.getValue(PART) == ANCHOR_PART || ChamberPort.outward(state) != null
 			? new LargeCultureChamberBlockEntity(pos, state) : null;
 	}

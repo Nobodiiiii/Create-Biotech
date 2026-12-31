@@ -96,8 +96,9 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		super(CBBlockEntityTypes.CULTURE_CHAMBER_CORE.get(), pos, state);
 	}
 
-	public IItemHandler greenprints() {
-		return greenprints;
+	@Nullable
+	public IItemHandler greenprints(@Nullable Direction side) {
+		return !formed() || side == facing() ? greenprints : null;
 	}
 
 	ChamberInventory items() {
@@ -160,19 +161,15 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	private void invalidatePorts() {
 		if (!(level instanceof ServerLevel server))
 			return;
-		BlockPos hatch = anchor();
-		if (server.isLoaded(hatch))
-			server.invalidateCapabilities(hatch);
-		for (Direction side : Direction.Plane.HORIZONTAL) {
-			if (side == facing())
-				continue;
-			BlockPos port = dimensions.port(hatch, facing(), side);
-			if (server.isLoaded(port)) {
-				server.invalidateCapabilities(port);
-				if (!isRemoved() && server.getBlockState(port).is(CBBlocks.LARGE_CULTURE_CHAMBER.get()))
-					CBMultiBlockLifecycle.scheduleValidation(server, port, CBBlocks.LARGE_CULTURE_CHAMBER.get());
-			}
-		}
+		// Assembly also changes which faces can access the stand's Greenprint slot.
+		server.invalidateCapabilities(worldPosition);
+		dimensions.forEachSidePort(anchor(), facing(), (port, side) -> {
+			if (!server.isLoaded(port))
+				return;
+			server.invalidateCapabilities(port);
+			if (!isRemoved() && server.getBlockState(port).is(CBBlocks.LARGE_CULTURE_CHAMBER.get()))
+				CBMultiBlockLifecycle.scheduleValidation(server, port, CBBlocks.LARGE_CULTURE_CHAMBER.get());
+		});
 	}
 
 	@Override
@@ -233,13 +230,9 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		ChamberDimensions mirror = dimensions.mirrored();
 		if (!mirror.equals(dimensions)) {
 			// A template can reflect the block states without changing the saved offsets.
-			BlockPos marker = dimensions.frontOffset() != 0 ? anchor() : dimensions.port(anchor(), facing, facing.getClockWise());
-			BlockPos other = mirror.anchorFromCore(worldPosition, facing);
-			int part = LargeCultureChamberBlock.ANCHOR_PART;
-			if (dimensions.frontOffset() == 0) {
-				other = mirror.port(other, facing, facing.getClockWise());
-				part = 3;
-			}
+			BlockPos marker = dimensions.mirrorMarker(anchor(), facing);
+			BlockPos other = mirror.mirrorMarker(mirror.anchorFromCore(worldPosition, facing), facing);
+			int part = dimensions.frontOffset() == 0 ? 3 : LargeCultureChamberBlock.ANCHOR_PART;
 			if (server.isLoaded(other) && ChamberAssembly.belongs(server.getBlockState(other), getBlockState(), part)
 				&& (!server.isLoaded(marker) || !ChamberAssembly.belongs(server.getBlockState(marker), getBlockState(), part))) {
 				dimensions = mirror;
@@ -253,6 +246,9 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		int count = ruptured ? dimensions.layer() : dimensions.volume();
 		if (!ChamberAssembly.intact(server, anchor(), getBlockState(), dimensions, count))
 			dismantle(server);
+		else
+			// Old extension tiles have no saved port entity to refresh them if their chunk loaded after the core.
+			invalidatePorts();
 	}
 
 	void assembled(ServerLevel server, ChamberDimensions size) {
@@ -466,7 +462,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	private void tickOccupants(ServerLevel server) {
 		Direction facing = facing();
 		int before = occupants.count();
-		// Check the last removal every tick. Only probing the four outlets needs a slower cadence.
+		// Check the last removal every tick, but probe the perimeter less often.
 		if (occupants.refresh(server, dimensions, anchor(), facing) && formed() && !ruptured
 			&& Math.floorMod(server.getGameTime() + worldPosition.hashCode(), 5) == 0
 			&& !ChamberSlimeOutlet.find(server, this).isEmpty()) {

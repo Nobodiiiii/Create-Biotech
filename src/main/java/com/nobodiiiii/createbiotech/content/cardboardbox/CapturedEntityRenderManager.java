@@ -26,6 +26,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 /**
  * Render-thread-only cache and cooperative scheduler for captured entity icons.
@@ -67,6 +68,7 @@ public final class CapturedEntityRenderManager {
 
 	@Nullable
 	private static Level activeLevel;
+	private static boolean expectingWorldRender;
 	private static long lastFrameNanos;
 	private static long lastPruneNanos;
 	private static double averageFrameNanos = 16_666_667.0d;
@@ -127,7 +129,28 @@ public final class CapturedEntityRenderManager {
 	}
 
 	@SubscribeEvent
+	public static void onFrameStart(RenderFrameEvent.Pre event) {
+		expectingWorldRender = true;
+	}
+
+	@SubscribeEvent
+	public static void onWorldRender(RenderLevelStageEvent event) {
+		if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL)
+			return;
+		// Like the surgical table, handle replay passes that skip the outer frame events.
+		// Chambers enqueue meshes during block entity rendering, so advance them after the level.
+		if (!expectingWorldRender && !PENDING.isEmpty())
+			finishFrame();
+		expectingWorldRender = false;
+	}
+
+	@SubscribeEvent
 	public static void onRenderFrame(RenderFrameEvent.Post event) {
+		expectingWorldRender = false;
+		finishFrame();
+	}
+
+	private static void finishFrame() {
 		Minecraft minecraft = Minecraft.getInstance();
 		Level level = minecraft.level;
 		if (level == null || minecraft.player == null) {

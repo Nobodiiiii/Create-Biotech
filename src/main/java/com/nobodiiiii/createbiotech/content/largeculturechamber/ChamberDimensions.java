@@ -1,5 +1,7 @@
 package com.nobodiiiii.createbiotech.content.largeculturechamber;
 
+import java.util.function.BiConsumer;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -83,10 +85,21 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int cent
 		return anchor.relative(facing, frontDistance()).relative(facing.getCounterClockWise(), frontOffset());
 	}
 
-	BlockPos port(BlockPos anchor, Direction facing, Direction side) {
-		int distance = side == facing.getOpposite() ? centerZ
-			: side == facing.getClockWise() ? centerX : width - 1 - centerX;
-		return anchor.relative(side, distance);
+	// Keep the original part 3 aligned with the hatch as a landmark for mirrored templates.
+	BlockPos mirrorMarker(BlockPos anchor, Direction facing) {
+		return frontOffset() == 0 ? anchor.relative(facing.getClockWise(), centerX) : anchor;
+	}
+
+	void forEachSidePort(BlockPos anchor, Direction facing, BiConsumer<BlockPos, Direction> visit) {
+		for (int x = 1; x < width - 1; x++) {
+			visit.accept(position(anchor, facing, x), facing.getOpposite());
+			if (x != frontX) // The stand remains dedicated to Greenprints.
+				visit.accept(position(anchor, facing, (depth - 1) * width + x), facing);
+		}
+		for (int z = 1; z < depth - 1; z++) {
+			visit.accept(position(anchor, facing, z * width), facing.getClockWise());
+			visit.accept(position(anchor, facing, z * width + width - 1), facing.getCounterClockWise());
+		}
 	}
 
 	BlockPos position(BlockPos anchor, Direction facing, int index) {

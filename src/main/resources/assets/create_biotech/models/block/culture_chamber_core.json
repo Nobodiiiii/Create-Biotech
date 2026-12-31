@@ -6,7 +6,7 @@
 	"render_type": "minecraft:cutout",
 	"texture_size": [48, 32],
 	"textures": {
-		"particle": "create_biotech:block/culture_chamber_core/atlas",
+		"particle": "create_biotech:block/biotech_casing",
 		"atlas": "create_biotech:block/culture_chamber_core/atlas"
 	},
 	"elements": [
