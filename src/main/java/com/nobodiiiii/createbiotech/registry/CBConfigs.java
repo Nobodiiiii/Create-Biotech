@@ -95,6 +95,8 @@ public class CBConfigs {
 
 	@SubscribeEvent
 	public static void onConfigReload(ModConfigEvent.Reloading event) {
+		if (event.getConfig().getSpec() == SERVER_SPEC)
+			SERVER.largeCultureChamber.revision++;
 		configureBionicStats(event.getConfig());
 		migratePetriDishConfig(event.getConfig());
 		migrateShulkerPackagerConfig(event.getConfig());
@@ -257,6 +259,8 @@ public class CBConfigs {
 		public final CreeperBlastChamber creeperBlastChamber;
 		public final PowerBelt powerBelt;
 		public final PetriDish petriDish;
+		public final CBMachineConfigSections.LargeCultureChamber largeCultureChamber;
+		public final CBMachineConfigSections.Greenprint greenprint;
 		public final SpiderAssemblyTable spiderAssemblyTable;
 		public final SurgicalTable surgicalTable;
 		public final CardboardBox cardboardBox;
@@ -292,6 +296,8 @@ public class CBConfigs {
 			creeperBlastChamber = new CreeperBlastChamber(builder);
 			powerBelt = new PowerBelt(builder);
 			petriDish = new PetriDish(builder);
+			largeCultureChamber = new CBMachineConfigSections.LargeCultureChamber(builder);
+			greenprint = new CBMachineConfigSections.Greenprint(builder);
 			spiderAssemblyTable = new SpiderAssemblyTable(builder);
 			surgicalTable = new SurgicalTable(builder);
 			cardboardBox = new CardboardBox(builder);

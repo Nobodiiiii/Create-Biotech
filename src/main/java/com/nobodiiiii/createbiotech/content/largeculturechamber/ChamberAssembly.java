@@ -15,6 +15,7 @@ import javax.annotation.Nullable;
 import com.nobodiiiii.createbiotech.content.biopackager.BioPackagerBlock;
 import com.nobodiiiii.createbiotech.content.biopackager.BioPackagerBlockEntity;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
+import com.nobodiiiii.createbiotech.registry.CBConfigs;
 import com.simibubi.create.content.decoration.palettes.AllPaletteBlocks;
 
 import net.minecraft.core.BlockPos;
@@ -80,7 +81,9 @@ final class ChamberAssembly {
 		if (!ChamberDimensions.validFootprint(width, depth))
 			return null;
 		int height = distance(level, inside, Direction.UP) + 2;
-		if (height < LargeCultureChamberBlock.HEIGHT || height > MAX)
+		// Only restrict new builds. Restoration and dismantling still use the format ceiling.
+		if (height < LargeCultureChamberBlock.HEIGHT
+			|| Math.max(height, Math.max(width, depth)) > CBConfigs.SERVER.largeCultureChamber.maxChamberSize.get())
 			return null;
 		// The packager selects the hatch. The full material check rejects any additional packagers.
 		for (int z = (depth - 1) / 2; z <= depth / 2; z++) {

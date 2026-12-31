@@ -83,6 +83,10 @@ enum ChamberPort implements StringRepresentable {
 		return facing != null && (normal == null ? facing : BeltSurface.worldizeCanonical(facing, normal)) == side;
 	}
 
+	static boolean hatchFacesPort(BlockState state, Direction side) {
+		return state.getBlock() instanceof ItemHatchBlock && state.getValue(ItemHatchBlock.FACING) == side.getOpposite();
+	}
+
 	private static ChamberPort detect(ServerLevel level, BlockPos pos, Direction side) {
 		BlockState other = level.getBlockState(pos);
 		Direction toward = side.getOpposite();
@@ -100,7 +104,7 @@ enum ChamberPort implements StringRepresentable {
 		if (other.getBlock() instanceof PackagerBlock)
 			return other.getValue(PackagerBlock.FACING) == side ? ITEM : CLOSED;
 		if (other.getBlock() instanceof ItemHatchBlock)
-			return other.getValue(ItemHatchBlock.FACING) == toward ? ITEM : CLOSED;
+			return hatchFacesPort(other, side) ? ITEM : CLOSED;
 		if (other.getBlock() instanceof HopperBlock)
 			return other.getValue(HopperBlock.FACING) == toward ? ITEM : CLOSED;
 		if (level.getCapability(Capabilities.FluidHandler.BLOCK, pos, toward) != null)

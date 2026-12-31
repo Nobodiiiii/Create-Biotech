@@ -5,8 +5,10 @@ import java.util.List;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.foundation.item.CBItemData;
 import com.nobodiiiii.createbiotech.foundation.item.SpawnEggPlacement;
 import com.nobodiiiii.createbiotech.network.CBPackets;
+import com.nobodiiiii.createbiotech.registry.CBConfigs;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.simibubi.create.AllDataComponents;
 
@@ -25,6 +27,31 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 
 public class GreenprintItem extends Item {
+	private static final String USES = "GreenprintCultivations";
+
+	private static int uses(ItemStack stack) {
+		var data = CBItemData.getReadOnly(stack);
+		return data == null ? 0 : Math.max(0, data.getInt(USES));
+	}
+
+	public static boolean exhausted(ItemStack stack) {
+		int limit = CBConfigs.SERVER.greenprint.greenprintUses.get();
+		return limit > 0 && uses(stack) >= limit;
+	}
+
+	/** The file can be shared. Only the physical sheet that finished growing a body pays a use. */
+	public static void recordCultivation(ItemStack stack) {
+		int used = uses(stack);
+		if (used < CBConfigs.SERVER.greenprint.greenprintUses.get())
+			CBItemData.edit(stack, data -> data.putInt(USES, used + 1));
+	}
+
+	static void preserveUses(ItemStack input, ItemStack result) {
+		int used = uses(input);
+		if (used > 0)
+			CBItemData.edit(result, data -> data.putInt(USES, used));
+	}
+
 	public GreenprintItem(Properties properties) {
 		super(properties);
 	}
@@ -43,9 +70,17 @@ public class GreenprintItem extends Item {
 
 	@Override
 	public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> lines, TooltipFlag flag) {
-		lines.add(isBound(stack)
-			? Component.literal(stack.get(AllDataComponents.SCHEMATIC_FILE)).withStyle(ChatFormatting.GOLD)
-			: Component.translatable("message.create_biotech.greenprint.invalid").withStyle(ChatFormatting.RED));
+		if (!isBound(stack)) {
+			lines.add(Component.translatable("message.create_biotech.greenprint.invalid").withStyle(ChatFormatting.RED));
+			return;
+		}
+		lines.add(Component.literal(stack.get(AllDataComponents.SCHEMATIC_FILE)).withStyle(ChatFormatting.GOLD));
+		int limit = CBConfigs.SERVER_SPEC.isLoaded() ? CBConfigs.SERVER.greenprint.greenprintUses.get() : 0;
+		if (limit > 0) {
+			int left = Math.max(0, limit - uses(stack));
+			lines.add(Component.translatable("create_biotech.tooltip.greenprint.uses", left, limit)
+				.withStyle(left == 0 ? ChatFormatting.RED : ChatFormatting.GRAY));
+		}
 	}
 
 	@Override
@@ -64,7 +99,8 @@ public class GreenprintItem extends Item {
 	}
 
 	private static boolean isReleasing(@Nullable Player player, InteractionHand hand) {
-		return player != null && hand == InteractionHand.MAIN_HAND && player.isCreative() && player.isShiftKeyDown();
+		return player != null && hand == InteractionHand.MAIN_HAND && player.isCreative() && player.isShiftKeyDown()
+			&& CBConfigs.SERVER.greenprint.allowCreativeRelease.get();
 	}
 
 	static InteractionResult preview(@Nullable Player player, InteractionHand hand) {

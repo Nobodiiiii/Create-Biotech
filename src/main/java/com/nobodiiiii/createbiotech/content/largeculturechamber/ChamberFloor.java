@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.foundation.block.ChamberWatch;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
+import com.nobodiiiii.createbiotech.registry.CBConfigs;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -21,11 +22,12 @@ record ChamberFloor(BlockPos core, Direction facing, ChamberDimensions size) {
 
 	@Nullable
 	static ChamberFloor largest(ServerLevel level, BlockPos core, Direction facing, @Nullable ChamberFloor previous) {
-		int left = MAX - 2, right = MAX - 2;
+		int limit = CBConfigs.SERVER.largeCultureChamber.maxChamberSize.get();
+		int left = limit - 2, right = limit - 2;
 		ChamberDimensions best = null;
-		Scan scan = new Scan(level, previous, new long[MAX]);
+		Scan scan = new Scan(level, previous, new long[limit]);
 		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-		for (int row = 0; row < MAX; row++) {
+		for (int row = 0; row < limit; row++) {
 			BlockPos middle = core.relative(facing.getOpposite(), row);
 			if (row != 0 && !scan.available(middle, row, 0))
 				break;
@@ -35,7 +37,7 @@ record ChamberFloor(BlockPos core, Direction facing, ChamberDimensions size) {
 			// At least one casing on each side keeps the core off both corners.
 			if (left == 0 || right == 0)
 				break;
-			int width = Math.min(MAX, left + 1 + right);
+			int width = Math.min(limit, left + 1 + right);
 			int depth = row + 1;
 			// Width never increases, so keeping the first equal area prefers the wider base.
 			if (!ChamberDimensions.validFootprint(width, depth) || best != null && width * depth <= best.layer())

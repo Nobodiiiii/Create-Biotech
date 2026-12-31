@@ -33,7 +33,7 @@ import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 public final class GreenprintTooltip implements TooltipModifier {
 	private static final String KEY = "create_biotech.tooltip.greenprint.";
 	private record Binding(String owner, String file) {}
-	private record Details(Component firstLine, ItemStack box) {}
+	private record Details(GreenprintModelSize size, ItemStack box) {}
 
 	private static final Cache<Binding, Supplier<Details>> PREVIEWS = CacheBuilder.newBuilder()
 		.maximumSize(8).expireAfterAccess(10, TimeUnit.SECONDS).build();
@@ -71,7 +71,7 @@ public final class GreenprintTooltip implements TooltipModifier {
 			return;
 		}
 		Details details = preview.get();
-		lines.add(details.firstLine());
+		lines.add(details.box().isEmpty() ? invalid() : ChamberSpace.safeSizeHint(details.size()));
 		if (!details.box().isEmpty())
 			CapturedEntityBoxStatsTooltip.appendExpanded(details.box(), player.level(), lines);
 	}
@@ -92,7 +92,7 @@ public final class GreenprintTooltip implements TooltipModifier {
 		return -1;
 	}
 
-	/** A table write can replace a file under the same name. Use its fresh preview even for existing sheets. */
+	/** Reuse the preview already supplied to the table. */
 	public static void accept(GreenprintTableMenu.SlotPreview preview) {
 		Binding key = new Binding(preview.owner(), preview.file());
 		REQUESTS.invalidate(key);
@@ -106,12 +106,12 @@ public final class GreenprintTooltip implements TooltipModifier {
 				CompoundTag entity = GreenprintData.cultivationEntity(file);
 				ItemStack box = entity == null ? ItemStack.EMPTY : GreenprintPreview.previewBox(entity);
 				if (!box.isEmpty())
-					return new Details(ChamberSpace.safeSizeHint(GreenprintModelSize.read(file)), box);
+					return new Details(GreenprintModelSize.read(file), box);
 			}
 		} catch (IOException | RuntimeException ignored) {
 			// An unreadable upload must not leave the previous specimen in the tooltip.
 		}
-		return new Details(invalid(), ItemStack.EMPTY);
+		return new Details(null, ItemStack.EMPTY);
 	}
 
 	private static Component invalid() {

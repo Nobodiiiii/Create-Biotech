@@ -1,13 +1,14 @@
 package com.nobodiiiii.createbiotech.content.slimemimic;
 
 import java.io.IOException;
+import java.util.Map;
 import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
 
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
+import com.nobodiiiii.createbiotech.registry.CBConfigs;
 import com.simibubi.create.foundation.blockEntity.SyncedBlockEntity;
-import com.simibubi.create.infrastructure.config.AllConfigs;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -17,6 +18,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Clearable;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.block.state.BlockState;
 
 public final class GreenprintTableBlockEntity extends SyncedBlockEntity implements Clearable {
@@ -27,6 +29,7 @@ public final class GreenprintTableBlockEntity extends SyncedBlockEntity implemen
 	private long lastPacket;
 	private byte[] bytes = new byte[0];
 	private int received;
+	private Map<Integer, CustomData> initialDonors = Map.of();
 
 	public GreenprintTableBlockEntity(BlockPos pos, BlockState state) {
 		super(CBBlockEntityTypes.GREENPRINT_TABLE.get(), pos, state);
@@ -51,6 +54,7 @@ public final class GreenprintTableBlockEntity extends SyncedBlockEntity implemen
 			uploading = packet.name();
 			sender = player.getUUID();
 			bytes = new byte[packet.total()];
+			initialDonors = GreenprintTableMenu.donorSnapshot(player.getInventory());
 			level.scheduleTick(worldPosition, getBlockState().getBlock(), timeout());
 		}
 		if (!player.getUUID().equals(sender) || !uploading.equals(packet.name()))
@@ -72,17 +76,30 @@ public final class GreenprintTableBlockEntity extends SyncedBlockEntity implemen
 		}
 		try {
 			var upload = GreenprintData.readUpload(GreenprintFiles.decode(bytes));
+			if (!GreenprintTableMenu.allowsImport(player) || !GreenprintData.recordingAllowed(upload.specimen())) {
+				player.displayClientMessage(Component.translatable("message.create_biotech.greenprint.recording_disabled"), false);
+				return;
+			}
 			// The menu may have closed or a net may have emptied since the first chunk.
-			if (!player.isCreative()
-				&& !GreenprintTableMenu.carriedDonors(player.getInventory()).containsAll(upload.specimen().donors())) {
+			if (GreenprintTableMenu.consumesDonors(player)
+				&& !initialDonors.equals(GreenprintTableMenu.donorSnapshot(player.getInventory()))) {
+				player.displayClientMessage(Component.translatable("message.create_biotech.greenprint_table.donors_changed"), false);
+				return;
+			}
+			var donors = GreenprintTableMenu.findDonors(player.getInventory(), upload.specimen().donors());
+			if (!donors.missing().isEmpty()) {
 				player.displayClientMessage(Component.translatable("message.create_biotech.greenprint_table.missing_donors"), false);
 				return;
 			}
 			CompoundTag validated = GreenprintData.fromUpload(upload, player.serverLevel());
 			ItemStack result = GreenprintFiles.store(player, uploading, GreenprintFiles.encode(validated));
-			// Only consume the sheet once the server has a usable file.
+			GreenprintItem.preserveUses(inventory.getItem(0), result);
+			// Only commit the selected creatures and the sheet once the server has a usable file.
+			donors.consume(player.getInventory());
 			inventory.removeItem(0, 1);
 			inventory.setItem(1, result);
+		} catch (GreenprintFiles.UploadLimitException e) {
+			player.displayClientMessage(e.message, false);
 		} catch (IOException | RuntimeException e) {
 			player.displayClientMessage(Component.translatable("message.create_biotech.greenprint_table.invalid_file"), false);
 		} finally {
@@ -91,7 +108,7 @@ public final class GreenprintTableBlockEntity extends SyncedBlockEntity implemen
 	}
 
 	private static int timeout() {
-		return AllConfigs.server().schematics.schematicIdleTimeout.get();
+		return CBConfigs.SERVER.greenprint.uploadTimeout.get();
 	}
 
 	void checkTimeout() {
@@ -109,6 +126,7 @@ public final class GreenprintTableBlockEntity extends SyncedBlockEntity implemen
 		progress = 0;
 		sender = null;
 		bytes = new byte[0];
+		initialDonors = Map.of();
 		received = 0;
 		sendData();
 	}

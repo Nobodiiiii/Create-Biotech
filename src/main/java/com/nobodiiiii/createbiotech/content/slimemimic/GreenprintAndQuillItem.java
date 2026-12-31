@@ -36,6 +36,10 @@ public final class GreenprintAndQuillItem extends Item {
 		if (hand != InteractionHand.MAIN_HAND || player.isSpectator() || !GreenprintData.canRecord(target))
 			return InteractionResult.PASS;
 		if (player instanceof ServerPlayer server) {
+			if (!GreenprintData.recordingAllowed(target)) {
+				server.displayClientMessage(Component.translatable("message.create_biotech.greenprint.recording_disabled"), true);
+				return InteractionResult.CONSUME;
+			}
 			try {
 				byte[] bytes = GreenprintFiles.encode(GreenprintData.capture(target));
 				Component name = target instanceof SlimeBionicEntity bionic && bionic.wildSlimeSize() == 0
@@ -80,11 +84,11 @@ public final class GreenprintAndQuillItem extends Item {
 					var specimen = GreenprintFiles.decode(capture.bytes());
 					size.writeTo(specimen);
 					byte[] data = GreenprintFiles.encode(specimen);
-					if (!player.getServer().isSingleplayerOwner(player.getGameProfile())
-						&& data.length > GreenprintFiles.uploadLimit())
-						throw new IOException("Greenprint exceeds upload limit");
 					ItemStack result = GreenprintFiles.store(player, file, data);
 					player.setItemInHand(InteractionHand.MAIN_HAND, result);
+					return;
+				} catch (GreenprintFiles.UploadLimitException e) {
+					player.displayClientMessage(e.message, true);
 					return;
 				} catch (IOException | RuntimeException ignored) {
 					// Keep the quill and the local file if the server copy could not be written.

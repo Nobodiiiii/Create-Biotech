@@ -145,7 +145,7 @@ public final class GreenprintPromptScreen extends AbstractSimiScreen {
 			byte[] data = GreenprintFiles.encode(specimen);
 			String file = GreenprintFiles.saveLocal(value, data);
 			minecraft.player.displayClientMessage(Component.translatable("create.schematicAndQuill.saved", file), true);
-			if (convert && (minecraft.hasSingleplayerServer() || GreenprintUpload.checkSize(data.length)))
+			if (convert && GreenprintUpload.checkSize(data.length))
 				convertFile = file;
 			onClose();
 		} catch (IOException | RuntimeException e) {

@@ -3,7 +3,6 @@ package com.nobodiiiii.createbiotech.content.slimemimic;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -36,7 +35,7 @@ final class GreenprintDonorPanel extends AbstractWidget {
 	@Nullable private final Inventory inventory;
 	private final Map<EntityType<?>, GreenprintPreview> icons = new HashMap<>();
 	private List<EntityType<?>> required = List.of();
-	@Nullable private Set<EntityType<?>> carried;
+	@Nullable private GreenprintTableMenu.Donors selection;
 	private int first;
 	private int rows;
 	private int columns;
@@ -49,6 +48,7 @@ final class GreenprintDonorPanel extends AbstractWidget {
 
 	void setSpecimen(@Nullable GreenprintData.Specimen specimen, @Nullable GreenprintPreview preview) {
 		required = specimen == null ? List.of() : specimen.donors();
+		selection = null;
 		icons.clear();
 		// A single unassembled creature can reuse its preview, including the recorded variant.
 		if (specimen != null && specimen.assembly() == null && preview != null)
@@ -86,8 +86,12 @@ final class GreenprintDonorPanel extends AbstractWidget {
 	boolean checkInventory() {
 		if (required.isEmpty())
 			return false;
-		carried = inventory == null || inventory.player.isCreative() ? null : GreenprintTableMenu.carriedDonors(inventory);
-		return carried == null || carried.containsAll(required);
+		selection = inventory == null ? null : GreenprintTableMenu.findDonors(inventory, required);
+		return selection == null || selection.missing().isEmpty();
+	}
+
+	boolean consumes(int slot) {
+		return selection != null && selection.missing().isEmpty() && selection.slots().contains(slot);
 	}
 
 	static void drawPanel(GuiGraphics graphics, Font font, int x, int y, int width, int height, String label) {
@@ -113,7 +117,7 @@ final class GreenprintDonorPanel extends AbstractWidget {
 			int top = y + HEADER + i % rows * ROW;
 			icons.computeIfAbsent(type, GreenprintPreview::forDonor).renderInTable(graphics, left + 13, top + 9, 16);
 			renderScrollingString(graphics, font, type.getDescription(), left + 23, left + 23, top, right, top + ROW,
-				carried == null || carried.contains(type) ? 0xffffff : 0xff5555);
+				selection != null && selection.missing().contains(type) ? 0xff5555 : 0xffffff);
 		}
 		if (scrollable) {
 			int right = x + width - 8;

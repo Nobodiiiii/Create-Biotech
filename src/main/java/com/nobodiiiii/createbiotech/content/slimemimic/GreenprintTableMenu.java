@@ -1,7 +1,11 @@
 package com.nobodiiiii.createbiotech.content.slimemimic;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.jetbrains.annotations.Nullable;
@@ -9,7 +13,9 @@ import org.jetbrains.annotations.Nullable;
 import com.nobodiiiii.createbiotech.content.capturenet.CaptureNetItem;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxItem;
+import com.nobodiiiii.createbiotech.foundation.item.CBItemData;
 import com.nobodiiiii.createbiotech.network.CBPackets;
+import com.nobodiiiii.createbiotech.registry.CBConfigs;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.nobodiiiii.createbiotech.registry.CBMenuTypes;
 import com.simibubi.create.AllDataComponents;
@@ -24,6 +30,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 
 public class GreenprintTableMenu extends AbstractContainerMenu {
 
@@ -66,19 +73,94 @@ public class GreenprintTableMenu extends AbstractContainerMenu {
 	}
 
 	boolean canWrite() {
-		return table != null && !busy() && accepts(getSlot(0).getItem()) && !getSlot(1).hasItem();
+		return allowsImport(viewer) && table != null && !busy() && accepts(getSlot(0).getItem()) && !getSlot(1).hasItem();
 	}
 
-	/** One captured mimic can supply several species. Never unpack or consume donors. */
-	static Set<EntityType<?>> carriedDonors(Inventory inventory) {
-		var carried = new HashSet<EntityType<?>>();
+	static boolean allowsImport(Player player) {
+		return player.isCreative() || CBConfigs.SERVER.greenprint.allowSurvivalImport.get();
+	}
+
+	static boolean requiresDonors(Player player) {
+		return !player.isCreative() && CBConfigs.SERVER.greenprint.requireDonors.get();
+	}
+
+	static boolean consumesDonors(Player player) {
+		return requiresDonors(player) && CBConfigs.SERVER.greenprint.consumeDonors.get();
+	}
+
+	// If a net empties while the upload is in flight, don't silently charge a different creature.
+	static Map<Integer, CustomData> donorSnapshot(Inventory inventory) {
+		if (!consumesDonors(inventory.player))
+			return Map.of();
+		var result = new HashMap<Integer, CustomData>();
 		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
 			ItemStack stack = inventory.getItem(slot);
-			if (stack.isEmpty() || !(CapturedEntityBoxItem.isBox(stack) || stack.getItem() instanceof CaptureNetItem))
-				continue;
-			CapturedEntityBoxHelper.collectCapturedDonors(stack, carried);
+			if ((CapturedEntityBoxItem.isBox(stack) || stack.getItem() instanceof CaptureNetItem)
+				&& CapturedEntityBoxHelper.hasCapturedEntity(stack))
+				result.put(slot, CBItemData.getReadOnlyComponent(stack));
 		}
-		return carried;
+		return result;
+	}
+
+	record Donors(Set<EntityType<?>> missing, List<Integer> slots) {
+		void consume(Inventory inventory) {
+			for (int slot : slots) {
+				ItemStack source = inventory.getItem(slot);
+				if (source.getItem() instanceof CaptureNetItem)
+					CaptureNetItem.clearCapture(source);
+				else
+					inventory.setItem(slot, CapturedEntityBoxHelper.createEmptyBox(source));
+			}
+			if (!slots.isEmpty())
+				inventory.setChanged();
+		}
+	}
+
+	/** Shared selection for the table preview and the final server-side inventory check. */
+	static Donors findDonors(Inventory inventory, List<EntityType<?>> required) {
+		if (!requiresDonors(inventory.player))
+			return new Donors(Set.of(), List.of());
+		var missing = new HashSet<>(required);
+		boolean consume = consumesDonors(inventory.player);
+		record Candidate(int slot, Set<EntityType<?>> species) {}
+		var candidates = new ArrayList<Candidate>();
+		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+			ItemStack stack = inventory.getItem(slot);
+			if (stack.getCount() != 1 || !(CapturedEntityBoxItem.isBox(stack) || stack.getItem() instanceof CaptureNetItem))
+				continue;
+			var carried = new HashSet<EntityType<?>>();
+			CapturedEntityBoxHelper.collectCapturedDonors(stack, carried);
+			if (carried.isEmpty())
+				continue;
+			if (consume)
+				candidates.add(new Candidate(slot, carried));
+			else {
+				missing.removeAll(carried);
+				if (missing.isEmpty())
+					break;
+			}
+		}
+		// A single bionic creature may supply several missing species. Break ties by inventory order.
+		var slots = new ArrayList<Integer>();
+		while (consume && !missing.isEmpty()) {
+			Candidate best = null;
+			int most = 0;
+			for (Candidate candidate : candidates) {
+				int matches = 0;
+				for (var type : candidate.species())
+					if (missing.contains(type))
+						matches++;
+				if (matches > most) {
+					most = matches;
+					best = candidate;
+				}
+			}
+			if (best == null)
+				break;
+			slots.add(best.slot());
+			missing.removeAll(best.species());
+		}
+		return new Donors(missing, slots);
 	}
 
 	private ItemStack previewStack() {
@@ -92,7 +174,7 @@ public class GreenprintTableMenu extends AbstractContainerMenu {
 		if (!(viewer instanceof ServerPlayer player) || player.containerMenu != this)
 			return;
 		ItemStack stack = previewStack();
-		// A new upload may replace the same filename. Send once per inserted stack, only to this viewer.
+		// Send once per inserted stack, only to this viewer.
 		if (stack == lastSent)
 			return;
 		lastSent = stack;

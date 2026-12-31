@@ -29,17 +29,19 @@ Java 输出使用直接参数调用，每个分段独立成方法，例如 `scen
 
 ## 培养舱核心
 
-`create_biotech:culture_chamber_core` 只绑定培养舱核心，分为介绍、搭建、运作、取换绿图和超大生物五章。场景见 `ponder/generated/scenes/GeneratedCultureChamberCore_b414eb9e.java`，中英文字幕在 `assets/create_biotech/ponderer/texts/culture_chamber_core/`。
+`create_biotech:culture_chamber_core` 只绑定培养舱核心，前五章为介绍、搭建、运作、取换绿图和超大生物。场景见 `ponder/generated/scenes/GeneratedCultureChamberCore_b414eb9e.java`，中英文字幕在 `assets/create_biotech/ponderer/texts/culture_chamber_core/`。
 
-各章共用 `generated/ponderer/basic_xl` 底板。`assets/create_biotech/ponder/generated/create_biotech/culture_chamber_core/` 中的 `base` 和 `walls` 分别展示拼合的底座和三层玻璃板。搭建章依次展示 3×4×3 的 `standard`、5×5×4 的 `expanded` 和 7×6×5 的 `large`。最后一章在同一个 3×3 底面的 `standard` 中先展示末影人受压长成，再让嗅探兽撑破舱壁，随后换用 5×8×5 的 `tall` 培养恶魂。每个例子各配一句字幕。所有核心朝北，`tall` 的核心在 `(4, 1, 2)`，其余在 `(4, 1, 3)`。
+第六章「为拟态生物缠魂」与培养皿的第二章共用。Ponderer Lib 按整个文档绑定物品，`GeneratedPetriDish_e1d501ea.register` 在培养舱五章之后调用 `PonderExtensions.petriDishScenes`，只把培养皿的 `s_e7373` 分段作为 `create_biotech:culture_chamber_core_haunting` 注册给培养舱。共用页的步骤、`basic_l` 底板和中英文字幕都在培养皿一侧维护。完整导出时保留这处注册调用。
 
 每个有生长动画的章节都在 `(6, 0, 3)` 放置 `supply`。底板外的大齿轮以 16 RPM 带动小齿轮，传动轴和另一枚小齿轮驱动朝西的机械泵。2×2×2 储罐的控制器在 `(7, 1, 3)`，默认装有 64,000 mB 液态活体史莱姆，随供料降低液面。换舱时保留这套装置，通过 `(5, 1, 4)` 的进液口查找核心。齿轮速比和储罐窗口布局分别参见 `ref/1.21.1/Create/src/main/java/com/simibubi/create/content/kinetics/RotationPropagator.java` 和 `ref/1.21.1/Create/src/main/java/com/simibubi/create/content/fluids/tank/FluidTankBlockEntity.java`。
 
-五章保持默认视角。底板用 `showStructure` 播放原生 15 刻入场动画。搭建章每隔 10 刻依次展示底板、核心和 7 个底座机壳，随后在 `(4, 1, 4)` 单独放置并高亮生物打包机。`base` 保留这台打包机，成型后由中央舱门接替。顶盖中心 `(4, 4, 4)` 使用生化机壳。其余四章的舱体、供液装置和该章用到的漏斗在底板开始入场 10 刻后同步入场。组内使用 `simultaneous`，时长 15 刻，间隔 0 刻。
+前五章使用 `generated/ponderer/basic_xl` 底板和默认视角。结构文件在 `assets/create_biotech/ponder/generated/create_biotech/culture_chamber_core/`。搭建章将朝北的核心固定在 `(4, 1, 2)`，先搭 3×3 底座，在 `(4, 1, 3)` 放生物打包机。`base` 展示拼合的底座，`walls` 展示三层玻璃板，在 `(4, 4, 3)` 补上生化机壳后形成 3×4×3 的 `standard`。
 
-搭建章的核心固定在正面中央 `(4, 1, 3)`，两次扩建均向左右各扩一格。首次扩建先展示 5×4 底座，高亮 `(4, 1, 4)` 和 `(4, 1, 5)` 两个可选中心格。示例把生物打包机放在较远的 `(4, 1, 5)`，另一格填入生化机壳。`expanded` 的核心记录 `CenterZ:1`，舱门和两侧舱口均位于场景的 `z=5`。成型 30 刻后换为 `large`。结构在原位更新，保留拆除粒子。超大生物章换舱时拆掉爆舱后留下的整座底座，保留供液装置。
+首次扩建时先向上移走顶盖和舱壁，露出原底座，再向西和向南各加一排。4×4 底座中央留出四格，在 `(4, 1, 4)` 放生物打包机，其余三格填入生化机壳。拼合后的 `expanded_base` 和成型后的 `expanded` 均记录 `CenterZ:1`。接下来每隔 22 刻依次显示 `square_5`、`square_6` 和 `large`，边长从 5 格增至 7 格。`smartDisplay` 只让新增部分播放入场动画，原有位置直接更新。各结构按 `ChamberDimensions.part` 和 `ChamberDimensions.write` 生成。
 
-运作章和超大生物章都在 `(2, 1, 4)` 用同一个朝西的漏斗送入空纸箱和取出成品。扳手切换其 `extracting` 状态，沿用 `ref/1.21.1/Create/src/main/java/com/simibubi/create/content/logistics/funnel/FunnelBlock.java` 的 `onWrenched` 逻辑。末影人装箱送走后撤下漏斗，嗅探兽爆舱后以活体离场。绿图操作提示带 `PonderGreenprint` 标记，仅用于显示已写入的图标。
+运作章和超大生物章在 `(2, 1, 4)` 放置朝东的物品舱口。手持空纸箱右击后，舱口打开 10 刻。舱口以无方向查询访问库存，底座只在外侧接有朝向该格的物品舱口时响应这种查询。长成后将舱口换为朝西的输出漏斗。交互和开合音效分别见 `ref/1.21.1/Create/src/main/java/com/simibubi/create/content/logistics/itemHatch/ItemHatchBlock.java` 和 `ref/1.21.1/Create/src/main/java/com/simibubi/create/AllSoundEvents.java`。
+
+超大生物章先在标准舱中展示北极熊受压长成，装箱送走后撤下漏斗，再让嗅探兽撑破舱壁。重建标准舱后放入恶魂绿图，保留供液装置和静止的液面，展示尺寸超限。取图后换为 5×8×5 的 `tall`，在 `(4, 1, 2)` 重新放入恶魂绿图并开始培养。绿图操作提示带 `PonderGreenprint` 标记，仅用于显示已写入的图标。
 
 `ponderext/CultureChamberCoreEffects.java` 注册动作，`content/largeculturechamber/ChamberPonder.java` 复用培养舱的绿图快照、生长、装箱和解体逻辑。取换绿图章在牛生长途中直接换上羊的绿图。`Exchange` 先按牛当前的体块生成碎块，再在同一刻换图。收集史莱姆时保留羊的绿图和供液参数，舱门关闭 10 刻后开始培养羊，长成后才空手取图。等待、操作提示、漏斗换向和舱壁破裂均在可编辑的场景中。嗅探兽的受压姿态比实际游戏多展示 40 刻。`burst` 与移除舱壁和顶盖同步，模型舒展 12 刻后放出活体。
 

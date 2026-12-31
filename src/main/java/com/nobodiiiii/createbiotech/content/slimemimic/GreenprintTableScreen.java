@@ -26,6 +26,7 @@ import com.simibubi.create.foundation.gui.menu.AbstractSimiContainerScreen;
 import com.simibubi.create.foundation.gui.widget.SelectionScrollInput;
 
 import net.createmod.catnip.gui.element.GuiGameElement;
+import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -54,6 +55,9 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 	private final ItemStack table = new ItemStack(CBItems.GREENPRINT_TABLE.get());
 	private final SelectionScrollInput fileSelector = new SelectionScrollInput(0, 0, FILE_WIDTH, BUTTON_SIZE);
 	private final Component missingHint = Component.translatable(UI + "missing_donors");
+	private final Component disabledHint = Component.translatable("message.create_biotech.greenprint.recording_disabled");
+	private final Component consumeHint = Component.translatable(UI + "consume_donors").withStyle(ChatFormatting.RED);
+	private final Component consumeWarning = Component.translatable(UI + "consume_warning");
 	private List<Path> files = List.of();
 	private List<Rect2i> extraAreas = List.of();
 	private Rect2i fileArea;
@@ -65,6 +69,7 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 	private GreenprintDonorPanel donors;
 	@Nullable private CompletableFuture<LocalFile> loading;
 	@Nullable private byte[] fileData;
+	@Nullable private GreenprintData.Specimen fileSpecimen;
 	@Nullable private GreenprintPreview filePreview;
 	@Nullable private GreenprintPreview slotPreview;
 	@Nullable private GreenprintTableMenu.SlotPreview lastSlot;
@@ -109,8 +114,11 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 		fileSelector.visible = selecting && !files.isEmpty();
 		refresh.active = selecting;
 		boolean missing = donors.visible && !donors.checkInventory();
-		confirm.active = fileData != null && !missing && menu.canWrite();
-		confirm.setDisabledReason(missing ? missingHint : null);
+		boolean disabled = !GreenprintTableMenu.allowsImport(inventory.player)
+			|| fileSpecimen != null && !GreenprintData.recordingAllowed(fileSpecimen);
+		confirm.active = fileData != null && !disabled && !missing && menu.canWrite();
+		confirm.setHint(disabled ? disabledHint : missing ? missingHint
+			: GreenprintTableMenu.consumesDonors(inventory.player) ? consumeHint : null);
 	}
 
 	private void refresh() {
@@ -138,6 +146,7 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 		loading = null;
 		filePreview = null;
 		fileData = null;
+		fileSpecimen = null;
 		donors.setSpecimen(null, null);
 		if (!files.isEmpty()) {
 			Path path = files.get(fileSelector.getState());
@@ -157,6 +166,7 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 				return;
 			filePreview = GreenprintPreview.forDisplay(selected.tag());
 			fileData = selected.bytes();
+			fileSpecimen = selected.specimen();
 			donors.setSpecimen(selected.specimen(), filePreview);
 		} catch (RuntimeException ignored) {
 			// A broken local preview must not prevent scrolling to the next file.
@@ -243,7 +253,7 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 	}
 
 	private void upload() {
-		if (fileData != null && donors.checkInventory())
+		if (confirm.active && fileData != null && donors.checkInventory())
 			GreenprintUpload.start(menu, files.get(fileSelector.getState()).getFileName().toString(), fileData);
 	}
 
@@ -264,6 +274,14 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 	@Override
 	protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
 		renderPlayerInventory(graphics, getLeftOfCentered(PLAYER_INVENTORY.getWidth()), topPos + TABLE_HEIGHT + GAP);
+		if (confirm.active && GreenprintTableMenu.consumesDonors(inventory.player)) {
+			for (var slot : menu.slots) {
+				if (slot.container == inventory && donors.consumes(slot.getContainerSlot())) {
+					int x = leftPos + slot.x, y = topPos + slot.y;
+					graphics.renderOutline(x - 1, y - 1, 18, 18, 0xffff5555);
+				}
+			}
+		}
 		GreenprintButton.drawRegion(graphics, SHEET, SCHEMATIC_TABLE, leftPos, topPos);
 		// Move the recessed field's right edge and restore the checkerboard up to the refresh button.
 		int originalEdge = SCHEMATIC_TABLE.getStartX() + 185;
@@ -291,7 +309,8 @@ public class GreenprintTableScreen extends AbstractSimiContainerScreen<Greenprin
 			int width = Math.round(SCHEMATIC_TABLE_PROGRESS.getWidth() * (busy ? menu.table.progress() : 1));
 			graphics.blitSprite(SHEET, 256, 256, SCHEMATIC_TABLE_PROGRESS.getStartX(),
 				SCHEMATIC_TABLE_PROGRESS.getStartY(), leftPos + 70, topPos + 59, width, SCHEMATIC_TABLE_PROGRESS.getHeight());
-		}
+		} else if (confirm.active && GreenprintTableMenu.consumesDonors(inventory.player))
+			graphics.drawCenteredString(font, consumeWarning, leftPos + 114, topPos + 63, 0xff7777);
 		if (tableArea != null)
 			GuiGameElement.of(table).<GuiGameElement.GuiRenderBuilder>at(tableArea.getX(), tableArea.getY(), -200)
 				.scale(ICON_SCALE).render(graphics);

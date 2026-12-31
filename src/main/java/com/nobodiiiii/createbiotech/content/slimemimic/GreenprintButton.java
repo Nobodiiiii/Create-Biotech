@@ -14,7 +14,7 @@ import net.minecraft.resources.ResourceLocation;
 final class GreenprintButton extends IconButton {
 	private static final ResourceLocation WIDGETS = Create.asResource("gui/widgets_greenprint");
 	private final Component normalHint;
-	@Nullable private Component disabledReason;
+	@Nullable private Component hint;
 
 	GreenprintButton(int x, int y, ScreenElement icon, Component tooltip, Runnable action) {
 		super(x, y, icon);
@@ -23,17 +23,17 @@ final class GreenprintButton extends IconButton {
 		withCallback(action);
 	}
 
-	void setDisabledReason(@Nullable Component reason) {
-		if (disabledReason == reason)
+	void setHint(@Nullable Component reason) {
+		if (hint == reason)
 			return;
-		disabledReason = reason;
+		hint = reason;
 		setToolTip(reason == null ? normalHint : reason);
 	}
 
 	@Override
 	public boolean isMouseOver(double x, double y) {
 		// Create asks isMouseOver for foreground tooltips. Inactive widgets normally return false.
-		return super.isMouseOver(x, y) || disabledReason != null && visible
+		return super.isMouseOver(x, y) || hint != null && visible
 			&& x >= getX() && x < getRight() && y >= getY() && y < getBottom();
 	}
 

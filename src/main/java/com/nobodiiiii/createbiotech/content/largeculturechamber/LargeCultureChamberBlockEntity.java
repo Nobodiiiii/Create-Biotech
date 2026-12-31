@@ -63,6 +63,15 @@ public final class LargeCultureChamberBlockEntity extends BlockEntity {
 
 	@Nullable
 	public IItemHandler items(@Nullable Direction side) {
+		// Create's Item Hatch queries the attached inventory without a side.
+		if (side == null && level != null) {
+			side = ChamberPort.outward(getBlockState());
+			if (side == null)
+				return null;
+			BlockPos adjacent = worldPosition.relative(side);
+			if (!level.isLoaded(adjacent) || !ChamberPort.hatchFacesPort(level.getBlockState(adjacent), side))
+				return null;
+		}
 		var core = connectedCore(side);
 		return core == null ? null : core.items();
 	}

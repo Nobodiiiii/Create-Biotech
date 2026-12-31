@@ -21,7 +21,6 @@ import com.nobodiiiii.createbiotech.registry.CBFluids;
 import com.nobodiiiii.createbiotech.registry.CBItems;
 import com.simibubi.create.content.fluids.pump.PumpBlockEntity;
 import com.simibubi.create.content.fluids.tank.FluidTankBlockEntity;
-import com.simibubi.create.content.logistics.funnel.FunnelBlockEntity;
 
 import net.createmod.ponder.api.element.WorldSectionElement;
 import net.createmod.ponder.api.level.PonderLevel;
@@ -44,7 +43,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 
 /** Supply the server side of the cultivation cycle to a scene-local chamber. */
 public final class ChamberPonder {
-	private static final BlockPos FUNNEL = new BlockPos(2, 1, 4);
+	private static final BlockPos ITEM_PORT = new BlockPos(3, 1, 4);
 	private static final BlockPos PUMP = new BlockPos(6, 1, 4);
 	private static final BlockPos INLET = PUMP.west();
 	private static final BlockPos TANK = new BlockPos(7, 1, 3);
@@ -352,35 +351,34 @@ public final class ChamberPonder {
 		}
 	}
 
-	/** One transfer through the west funnel. The inventory builds the payload from the installed Greenprint. */
-	public static final class BoxTransfer extends TickingInstruction {
+	public static void depositBox(PonderScene scene) {
+		if (scene.getWorld().getBlockEntity(ITEM_PORT) instanceof LargeCultureChamberBlockEntity port) {
+			var items = port.items(null);
+			if (items != null)
+				items.insertItem(ChamberInventory.INPUT, new ItemStack(CBItems.EMPTY_LARGE_CARDBOARD_BOX.get()), false);
+		}
+	}
+
+	/** The inventory builds the payload from the installed Greenprint before the funnel extracts it. */
+	public static final class BoxOutput extends TickingInstruction {
 		private static final int TRAVEL = 12;
-		private final boolean input;
 		private CardboardBoxEntity box;
 		private Vec3 start;
 		private Vec3 end;
 
-		public BoxTransfer(boolean input) {
-			super(false, TRAVEL + 1 + (input ? 0 : CultureChamberCoreBlockEntity.RELEASE_TICKS));
-			this.input = input;
+		public BoxOutput() {
+			super(false, TRAVEL + 1 + CultureChamberCoreBlockEntity.RELEASE_TICKS);
 		}
 
 		@Override
 		protected void firstTick(PonderScene scene) {
 			box = null;
-			var world = scene.getWorld();
-			var core = core(world);
+			var core = core(scene.getWorld());
 			if (core == null)
 				return;
-			if (input) {
-				start = Vec3.atBottomCenterOf(FUNNEL).relative(Direction.WEST, 1.2);
-				end = Vec3.atBottomCenterOf(FUNNEL).relative(Direction.EAST, .125);
-				spawn(world, new ItemStack(CBItems.LARGE_CARDBOARD_BOX.get()));
-			} else {
-				core.items().extractItem(ChamberInventory.OUTPUT, 1, true);
-				if (core.items().takeRequest() && core.items().pack(null))
-					hatch(scene, core, null);
-			}
+			core.items().extractItem(ChamberInventory.OUTPUT, 1, true);
+			if (core.items().takeRequest() && core.items().pack(null))
+				hatch(scene, core, null);
 		}
 
 		private void spawn(PonderLevel world, ItemStack stack) {
@@ -401,14 +399,14 @@ public final class ChamberPonder {
 			var core = core(world);
 			if (core == null || remainingTicks > TRAVEL)
 				return;
-			if (!input && remainingTicks == TRAVEL) {
+			if (remainingTicks == TRAVEL) {
 				scene.forEach(WorldSectionElement.class, WorldSectionElement::queueRedraw);
 				var outlets = ChamberSlimeOutlet.find(world, core);
 				if (outlets.isEmpty())
 					return;
 				var outlet = outlets.getFirst();
 				start = outlet.position();
-				end = Vec3.atBottomCenterOf(FUNNEL).relative(outlet.facing(), 1.2);
+				end = Vec3.atBottomCenterOf(outlet.funnel().getBlockPos()).relative(outlet.facing(), 1.2);
 				spawn(world, core.items().extractItem(ChamberInventory.OUTPUT, 1, false));
 				outlet.funnel().flap(false);
 			}
@@ -420,15 +418,8 @@ public final class ChamberPonder {
 			box.setOldPosAndRot();
 			box.setPos(start.lerp(end, t));
 			box.setDeltaMovement(Vec3.ZERO);
-			if (!isComplete())
-				return;
-			if (input) {
-				core.items().insertItem(ChamberInventory.INPUT, new ItemStack(CBItems.EMPTY_LARGE_CARDBOARD_BOX.get()), false);
-				if (world.getBlockEntity(FUNNEL) instanceof FunnelBlockEntity funnel)
-					funnel.flap(true);
-				box.discard();
-			}
-			box = null;
+			if (isComplete())
+				box = null;
 		}
 	}
 }

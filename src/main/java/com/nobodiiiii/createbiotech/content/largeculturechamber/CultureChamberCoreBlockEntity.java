@@ -11,6 +11,7 @@ import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.content.cardboardbox.CapturedEntityBoxHelper;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintData;
+import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintModelSize;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicDeathHandler;
 import com.nobodiiiii.createbiotech.foundation.block.CBMultiBlockLifecycle;
@@ -18,6 +19,7 @@ import com.nobodiiiii.createbiotech.foundation.block.ChamberCoreBlockEntity;
 import com.nobodiiiii.createbiotech.foundation.block.ChamberWatch;
 import com.nobodiiiii.createbiotech.registry.CBBlockEntityTypes;
 import com.nobodiiiii.createbiotech.registry.CBBlocks;
+import com.nobodiiiii.createbiotech.registry.CBConfigs;
 import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation;
 
 import net.minecraft.ChatFormatting;
@@ -321,6 +323,15 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		return level != null && level.isClientSide ? clientGreenprint : inventory.greenprint();
 	}
 
+	boolean recordCultivation() {
+		ItemStack sheet = inventory.greenprint();
+		GreenprintItem.recordCultivation(sheet);
+		inventory.setGreenprint(sheet);
+		syncGreenprint = true;
+		setChanged();
+		return GreenprintItem.exhausted(sheet);
+	}
+
 	@Nullable
 	CompoundTag specimen() {
 		return specimen;
@@ -607,6 +618,11 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		if (!itemsAvailable())
 			return;
 		bindIfNeeded(server);
+		if (feed.needsRefresh() && !feed.mature()) {
+			inventory.resetPreview();
+			feed.bind(server, GreenprintModelSize.read(specimen));
+			notifyUpdate();
+		}
 		// The stand can tick while far-side fragments are still loading. Do not expire or eject them yet.
 		if (slimeBatch != null && !dimensions.entitiesLoaded(server, anchor(), facing()))
 			return;
@@ -668,7 +684,9 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		}
 		if (occupants.waitingToRestart(server.getGameTime()))
 			return;
-		switch (pulse.tick(feed.consumed(), feed.required())) {
+		if (feed.finishIfReady(server.getGameTime()))
+			notifyUpdate();
+		switch (pulse.tick(feed.visibleGrowth(server.getGameTime()), feed.required())) {
 		case ADVANCED -> setChanged();
 		case STARTED, SETTLED, READY -> notifyUpdate();
 		case EXPANDING -> {
@@ -682,6 +700,11 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 			if (!feed.mature() || !pulse.readyToBurst(feed.required())
 				|| !ChamberAssembly.canChangeShell(server, anchor(), getBlockState(), dimensions))
 				return;
+			if (!CBConfigs.SERVER.largeCultureChamber.allowBurstDamage.get()) {
+				if (endCultivation(server))
+					notifyUpdate();
+				return;
+			}
 			// Mark the floor first: every upper part synchronously calls onRemove during the break.
 			beginBurst();
 			ChamberAssembly.burst(server, anchor(), getBlockState(), dimensions);
@@ -772,7 +795,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		float motion = growthMotionTime(0);
 		// A pipe can deliver the first fluid before the first visible growth pulse.
 		if (progress <= 0)
-			progress = (float) feed.consumed() / feed.required();
+			progress = (float) feed.visibleGrowth(server.getGameTime()) / feed.required();
 		GreenprintModelSize size = GreenprintModelSize.read(specimen);
 		if (size == null)
 			return;
@@ -943,10 +966,14 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 			return null;
 		if (!formed() || ruptured)
 			return ChamberSpace.safeSizeHint(GreenprintModelSize.read(specimen));
+		String key = "create_biotech.large_culture_chamber.goggles.";
+		if (feed.exhausted() || feed.restricted())
+			return Component.translatable(key + (feed.exhausted() ? "exhausted" : "restricted")).withStyle(ChatFormatting.RED);
 		if (!feed.tooLarge() && !feed.oversized())
 			return null;
-		String warning = feed.tooLarge() ? "too_large" : "oversized";
-		return Component.translatable("create_biotech.large_culture_chamber.goggles." + warning).withStyle(ChatFormatting.RED);
+		String warning = feed.tooLarge() ? "too_large"
+			: CBConfigs.SERVER.largeCultureChamber.allowBurstDamage.get() ? "oversized" : "release_inside";
+		return Component.translatable(key + warning).withStyle(ChatFormatting.RED);
 	}
 
 	@Override
@@ -977,7 +1004,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 			tooltip.add(Component.translatable(key + (releasing() ? "packing" : "packed")).withStyle(ChatFormatting.GREEN));
 		} else if (ruptured) {
 			tooltip.add(Component.translatable(key + (feed.consumed() > 0 ? "emerging" : "repair")).withStyle(ChatFormatting.RED));
-		} else if (feed.tooLarge()) {
+		} else if (feed.tooLarge() || feed.restricted() || feed.exhausted()) {
 			return true;
 		} else if (feed.required() <= 0) {
 			tooltip.add(Component.translatable(key + "greenprint").withStyle(ChatFormatting.YELLOW));

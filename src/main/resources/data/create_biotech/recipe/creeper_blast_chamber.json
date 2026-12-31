@@ -8,9 +8,9 @@
   "type": "minecraft:crafting_shaped",
   "category": "misc",
   "pattern": [
-    "SGS",
-    "MCB",
-    "STS"
+    "SMS",
+    "TCG",
+    "SBS"
   ],
   "key": {
     "S": {

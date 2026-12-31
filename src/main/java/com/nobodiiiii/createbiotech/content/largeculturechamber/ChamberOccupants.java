@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicDeathHandler;
 import com.nobodiiiii.createbiotech.entity.SlimeMimicCubeEntity;
+import com.nobodiiiii.createbiotech.registry.CBConfigs;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -25,7 +26,6 @@ import net.minecraft.world.phys.Vec3;
 
 /** Owned by the stand across repairs. Never part of the dropped item. */
 final class ChamberOccupants {
-	private static final int RESTART_DELAY = 10;
 	// Includes the short wait for death geometry, before fragments have their own UUIDs.
 	@Nullable
 	UUID mimic;
@@ -37,7 +37,7 @@ final class ChamberOccupants {
 	}
 
 	void delayNextGrowth(long now) {
-		nextGrowthTick = now + RESTART_DELAY;
+		nextGrowthTick = now + CBConfigs.SERVER.largeCultureChamber.restartDelay.get();
 	}
 
 	boolean waitingToRestart(long now) {

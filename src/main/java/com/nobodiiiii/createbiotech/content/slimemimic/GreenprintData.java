@@ -11,6 +11,7 @@ import com.nobodiiiii.createbiotech.content.surgery.SurgicalAssembly;
 import com.nobodiiiii.createbiotech.entity.PlayerMimicEntity;
 import com.nobodiiiii.createbiotech.entity.SlimeBionicEntity;
 import com.nobodiiiii.createbiotech.foundation.item.SpawnEggPlacement;
+import com.nobodiiiii.createbiotech.registry.CBConfigs;
 import com.nobodiiiii.createbiotech.registry.CBEntityTypes;
 
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -186,6 +187,23 @@ public final class GreenprintData {
 		// As in the dish, Mob excludes living utility entities such as Create packages.
 		return isRecordedBody(entity) || entity instanceof Player
 			|| entity instanceof Mob && !(entity instanceof SlimeBionicEntity);
+	}
+
+	static boolean recordingAllowed(LivingEntity entity) {
+		return recordingAllowed(entity.getType(), SlimeMimicHandler.isSlimeMimic(entity));
+	}
+
+	static boolean recordingAllowed(Specimen specimen) {
+		return recordingAllowed(specimen.type(), specimen.source().getBoolean(SlimeMimicHandler.SLIME_MIMIC_TAG));
+	}
+
+	private static boolean recordingAllowed(EntityType<?> type, boolean mimic) {
+		var config = CBConfigs.SERVER.greenprint;
+		if ((type == EntityType.PLAYER || type == CBEntityTypes.PLAYER_MIMIC.get()) && !config.allowPlayerRecording.get())
+			return false;
+		if (type == CBEntityTypes.SLIME_BIONIC.get() && !config.allowBionicRecording.get())
+			return false;
+		return !mimic || config.allowMimicRecording.get();
 	}
 
 	@Nullable

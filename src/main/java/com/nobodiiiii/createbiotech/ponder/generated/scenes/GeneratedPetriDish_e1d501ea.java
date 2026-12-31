@@ -4,6 +4,7 @@ package com.nobodiiiii.createbiotech.ponder.generated.scenes;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.nobodiiiii.createbiotech.ponderext.PonderExtensions;
 import com.nododiiiii.ponderer.runtime.api.JavaScene;
 import com.nododiiiii.ponderer.runtime.api.EditableScenes;
 import com.nododiiiii.ponderer.runtime.api.RuntimeEngine;
@@ -31,7 +32,7 @@ public final class GeneratedPetriDish_e1d501ea {
         var engine = RuntimeEngine.create("create_biotech",
             new AssetStructureSource("create_biotech"), IngredientResolver.NONE,
             RegistrationContribution.NONE, () -> true);
-        com.nobodiiiii.createbiotech.ponderext.PonderExtensions.install(engine);
+        PonderExtensions.install(engine);
         return engine;
     }
     private static LocalizedText text(String key) {
@@ -165,7 +166,9 @@ public final class GeneratedPetriDish_e1d501ea {
     public static void close() { RUNTIME.close(); }
 
     public static void register(PonderSceneRegistrationHelper<ResourceLocation> helper) {
-        if (reload()) RUNTIME.plugin().registerScenes(helper);
+        if (!reload()) return;
+        RUNTIME.catalog().setScenes(PonderExtensions.petriDishScenes(DOCUMENT));
+        RUNTIME.plugin().registerScenes(helper);
     }
     public static void registerTags(PonderTagRegistrationHelper<ResourceLocation> helper) {
         if (DOCUMENT == null && !reload()) return;

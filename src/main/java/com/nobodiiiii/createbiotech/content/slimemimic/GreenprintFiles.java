@@ -6,21 +6,21 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.util.Comparator;
+import java.util.Arrays;
 import java.util.Locale;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.nobodiiiii.createbiotech.registry.CBConfigs;
 import com.simibubi.create.AllDataComponents;
 import com.simibubi.create.foundation.utility.CreatePaths;
 import com.simibubi.create.foundation.utility.FilesHelper;
-import com.simibubi.create.infrastructure.config.AllConfigs;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
@@ -65,7 +65,16 @@ final class GreenprintFiles {
 	}
 
 	static int uploadLimit() {
-		return (int) Math.min(MAX_TRANSFER, AllConfigs.server().schematics.maxTotalSchematicSize.get() * 1000L);
+		return Math.min(MAX_TRANSFER, CBConfigs.SERVER.greenprint.maxUploadSize.get() * 1000);
+	}
+
+	static final class UploadLimitException extends IOException {
+		final Component message;
+
+		UploadLimitException(String reason, int limit) {
+			super(reason);
+			message = Component.translatable("message.create_biotech.greenprint_table." + reason, limit);
+		}
 	}
 
 	private static Path playerDir(String owner) throws IOException {
@@ -80,24 +89,36 @@ final class GreenprintFiles {
 	static ItemStack store(ServerPlayer player, String file, byte[] data) throws IOException {
 		if (!validFilename(file) || data.length == 0 || data.length > MAX_TRANSFER)
 			throw new IOException("Invalid greenprint upload");
+		if (data.length > uploadLimit())
+			throw new UploadLimitException("too_large", uploadLimit() / 1000);
 		String owner = player.getGameProfile().getName();
 		Path dir = playerDir(owner);
 		Files.createDirectories(dir);
+		// A sheet is a durable reference. Reuse identical files, never retarget an existing sheet.
 		Path target = dir.resolve(file);
+		String base = file.substring(0, file.length() - 4);
+		for (int i = 1; Files.exists(target, LinkOption.NOFOLLOW_LINKS); i++) {
+			if (Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS) && Files.size(target) == data.length
+				&& Arrays.equals(read(target), data))
+				return GreenprintItem.create(owner, file);
+			String suffix = "_" + i + ".nbt";
+			file = base.substring(0, Math.min(base.length(), MAX_NAME - suffix.length())) + suffix;
+			target = dir.resolve(file);
+		}
+		int limit = CBConfigs.SERVER.greenprint.maxGreenprintsPerPlayer.get();
+		if (limit > 0) {
+			try (var stream = Files.list(dir)) {
+				if (stream.filter(path -> validFilename(path.getFileName().toString()))
+					.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)).limit(limit).count() >= limit)
+					throw new UploadLimitException("quota", limit);
+			}
+		}
 		Path temp = Files.createTempFile(dir, "greenprint-", ".tmp");
 		try {
 			Files.write(temp, data);
-			Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+			Files.move(temp, target);
 		} finally {
 			Files.deleteIfExists(temp);
-		}
-		int limit = AllConfigs.server().schematics.maxSchematics.get();
-		try (var stream = Files.list(dir)) {
-			var older = stream.filter(path -> !path.equals(target) && validFilename(path.getFileName().toString()))
-				.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
-				.sorted(Comparator.comparingLong(path -> path.toFile().lastModified())).toList();
-			for (int i = 0; i <= older.size() - limit; i++)
-				Files.deleteIfExists(older.get(i));
 		}
 		return GreenprintItem.create(owner, file);
 	}

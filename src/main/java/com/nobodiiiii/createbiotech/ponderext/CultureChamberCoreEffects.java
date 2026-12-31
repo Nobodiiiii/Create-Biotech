@@ -15,8 +15,8 @@ final class CultureChamberCoreEffects {
             ctx.builder().addInstruction(new ChamberPonder.Exchange(EntityType.COW)));
         engine.steps().registerJava(PREFIX + "sheep", "换上羊的绿图", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.Exchange(EntityType.SHEEP)));
-        engine.steps().registerJava(PREFIX + "enderman", "装入末影人的绿图", ctx ->
-            ctx.builder().addInstruction(new ChamberPonder.Exchange(EntityType.ENDERMAN)));
+        engine.steps().registerJava(PREFIX + "polar_bear", "装入北极熊的绿图", ctx ->
+            ctx.builder().addInstruction(new ChamberPonder.Exchange(EntityType.POLAR_BEAR)));
         engine.steps().registerJava(PREFIX + "sniffer", "装入嗅探兽的绿图", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.Exchange(EntityType.SNIFFER)));
         engine.steps().registerJava(PREFIX + "ghast", "装入恶魂的绿图", ctx ->
@@ -31,9 +31,9 @@ final class CultureChamberCoreEffects {
             ctx.builder().addInstruction(new ChamberPonder.Burst()));
         engine.steps().registerJava(PREFIX + "collect", "收集并排出史莱姆", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.Collect()));
-        engine.steps().registerJava(PREFIX + "input", "通过漏斗送入空纸箱", ctx ->
-            ctx.builder().addInstruction(new ChamberPonder.BoxTransfer(true)));
+        engine.steps().registerJava(PREFIX + "input", "右击物品舱口放入空纸箱", ctx ->
+            ctx.builder().addInstruction(ChamberPonder::depositBox));
         engine.steps().registerJava(PREFIX + "output", "装箱并从漏斗输出", ctx ->
-            ctx.builder().addInstruction(new ChamberPonder.BoxTransfer(false)));
+            ctx.builder().addInstruction(new ChamberPonder.BoxOutput()));
     }
 }

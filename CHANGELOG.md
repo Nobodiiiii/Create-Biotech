@@ -1,5 +1,71 @@
 # Changelog
 
+## 2.3.0
+
+### 中文
+
+### 新增功能
+
+- **大型培养舱**：新增培养舱核心，可用生化机壳、玻璃板或边框玻璃板以及底座中央的生物打包机搭建可扩建的多方块培养舱（最小 3×4×3，单边最高 32 格）。向正面绿图架放入绿图、从底座舱口送入空纸箱并泵入液态活体史莱姆，即可按同一张绿图反复培养并自动装箱拟态生物；中途取换绿图会使未长成的生物解体为史莱姆并可经漏斗排出，超大型生物长成后会挤压变形并撑破舱体直接释放。配套新增服务端配置。
+- **绿图与绿图与笔**：绿图系统正式加入生存流程，新增空白绿图与绿图与笔。持绿图与笔右击生物或玩家可命名保存为本地 `.nbt` 文件，并可直接转为绿图；右击成品绿图可缩放和旋转查看 3D 模型与供体清单，悬停按 `Alt` 可查看属性与最小安全舱尺寸，创造模式下潜行右击可直接放出生物。
+- **绿图桌**：新增合成配方及与蓝图桌的染料互转配方；支持在界面中预览本地文件与槽内绿图，生存模式下备齐供体清单上的生物（装在纸箱或捕捉网中）即可上传写入，并新增供体校验、消耗、使用次数与文件配额等服务端配置。
+- **单片镜**：新增可佩戴的单片镜，兼具工程师护目镜的方块信息与生物观测功能，看向生物或仿生肢体时在屏幕右侧显示基础数值与仿生特性；支持可选的 Curios 头部饰品槽，可与头盔同时佩戴。
+- **能工智人函数与运算扩展**：新增自定义函数、带参过程（支持 0–16 个参数与局部变量），以及数学常数、对数与指数、反三角函数、四象限反正切、角度换算与插值等运算积木；编辑器新增放置时作用域检查、运行前返回值校验与终端多错误定位。
+- **思索教程**：新增大型培养舱与动力捕捉网的思索场景，并更新了史莱姆培养皿的思索说明。
+
+### 改进
+
+- **史莱姆培养皿**：现可扫描并培养已装配的仿生生物；默认储液容量调整为 12,500 mB（默认上限 50 点生命值，更高生命值请使用大型培养舱），旧存档中的默认配置和超容培养皿会自动迁移。
+- **能工智人编辑器**：调整积木分类为「处理」和「封装」，支持从物品栏或 JEI 拖放物品为变量、函数、过程、频段与物流网络命名，新增独立的界面大小设置，并优化了左侧积木栏的缩放与横向滚动；改进多标签物流下单的库存分配。
+- **巨型青蛙**：巨型青蛙与巨型青蛙工厂现均会主动捕捉岩浆怪；巨型青蛙工厂蛙嘴前没有传送带时，也会主动吞入附近的史莱姆、岩浆怪及穿齐史莱姆套装潜行的玩家。
+- **爆破室核心**：合成方式由序列组装简化为工作台有序合成，移除未完成的爆破室核心并将已有物品自动映射为核心；重构多方块结构监听，减少无关更新带来的干扰。
+- **生物释放与死亡表现**：纸箱、捕捉网、实体生成类物品与创造模式绿图统一使用刷怪蛋落点规则，支持对方块表面和液体源释放，捕捉网不再对空气或生物误释放；拟态生物死亡碎块现按致死伤害来源（爆炸、坠落、弹射物与击退等）飞散和旋转。
+- **机械与物流联动**：蜘蛛装配台支持打包机直接拆包入料；潜影打包机支持在蓝图与动态结构旋转、镜像时同步变换相对输出位置。
+- **模组兼容**：新增 Create: Factory Logistics 兼容（支持潜影打包机、仓库界面生物分组及能工智人物流下单）；优化 Iris 光影下多层实体与拟态模型的分组渲染；可选依赖 Sable 的兼容版本范围更新为 2.0.6 及以上。
+
+### 修复
+
+- 修复蜘蛛装配台混合槽位读写与插入顺序不一致导致的自动化异常。
+- 修复经验泵抽取玩家经验时因铁砧或附魔未更新总经验值导致的误差，吸收堆叠经验球时丢失多余份数，以及经验母岩生长位置判定异常的问题。
+- 修复悦灵快递员在创造模式或副手编辑界面中的状态异常，以及悦灵驿站堵塞或邻近容器变动时取包异常的问题。
+- 修复史莱姆传送带与岩浆怪传送带在拆除时，同刻刚转入的物品可能未及时弹出而丢失的问题。
+- 修复附身拟态生物期间死亡或从末地返回时，附身数据与恢复快照丢失的问题。
+- 修复未检查权限即可打开仿生生物驮箱，以及拆除桥接手术台后跨台部件归属与支撑释放异常的问题。
+- 修复 JEI 界面中纸箱生物图标光照异常，以及爆破室核心拆除或过载清理时的队列与状态残留问题。
+
+### English
+
+### New Features
+
+- Added the Culture Chamber Core for building expandable multiblock Large Culture Chambers (from 3×4×3 up to 32 blocks per side) using Biotech Casings, Glass Panes or Framed Glass Panes, and a central Bio Packager. Insert a Greenprint into the front stand, supply empty boxes and Liquid Living Slime through base ports, and repeatedly grow and auto-box mimic creatures; removing or swapping the Greenprint mid-growth breaks the mimic into slimes extractable through funnels, while oversized creatures deform and burst out of the chamber upon completion. Includes server configuration options.
+- Graduated Greenprints into survival progression with Empty Greenprints and the Greenprint and Quill. Right-click a creature or player with a Greenprint and Quill to name and save a local `.nbt` file or convert it directly into a Greenprint; right-click a bound Greenprint to zoom and rotate a 3D model preview with its Donor List, hold `Alt` for stats and minimum safe chamber size, or sneak-right-click in Creative mode to release the creature.
+- Added crafting recipes for the Greenprint Table along with dye conversion recipes to and from Create's Schematic Table, live previews for both local files and slotted Greenprints, survival uploads verified against boxed or netted donors in the Donor List, and server configs for donor checks, consumption, cultivation uses, and file quotas.
+- Added the wearable Monocle, combining Engineer's Goggles block overlays with live creature inspection showing base stats and bionic traits on the right side of the screen when looking at mobs or bionic limbs, with optional Curios head-slot support so it can be worn alongside a helmet.
+- Added custom functions, parameterized procedures (0–16 parameters with local variables), and new math and angle blocks (constants, logarithms/exponentials, inverse trig, `atan2`, angle conversion, and interpolation) to Intelligent Artificers, alongside placement-time scope checks, pre-run return validation, and multi-error navigation in the terminal.
+- Added Ponder scenes for the Large Culture Chamber and Powered Capture Net, and updated the Petri Dish Ponder captions.
+
+### Improvements
+
+- Petri Dishes can now scan and cultivate assembled bionic creatures; default tank capacity was adjusted to 12,500 mB (50 max HP by default, directing larger creatures to Large Culture Chambers) with automatic migration for existing default configs and overfilled dishes.
+- Reorganized Intelligent Artificer categories into Processing and Custom, added drag-and-drop item naming from inventory or JEI for variables, functions, procedures, channels, and logistics networks, added an independent editor GUI scale setting with improved palette scaling and horizontal scrolling, and improved multi-tag logistics order allocation.
+- Both Giant Frogs and Giant Frog Factories now also hunt Magma Cubes; Giant Frog Factories actively swallow nearby slimes, magma cubes, and sneaking players in full Slime Armor whenever no belt is placed in front of the mouth.
+- Simplified the Blast Chamber Core recipe from Sequenced Assembly to a shaped crafting recipe, removing the incomplete item (with an alias to the core), and reworked multiblock structure watching to avoid unnecessary rechecks.
+- Unified Cardboard Boxes, Capture Nets, spawnable creature items, and Creative Greenprints on spawn-egg placement rules for block faces and fluid sources (Capture Nets no longer release into midair or onto entities), and gave mimic death fragments scatter and spin impulses based on the killing blow.
+- Added Packager unpacking support to Spider Assembly Tables and schematic/contraption rotation and mirroring support for Shulker Packager relative output positions.
+- Added Create: Factory Logistics compatibility (Shulker Packagers, creature groups in Stock Keeper screens, and Intelligent Artificer logistics orders), improved Iris grouped rendering for layered entities and mimic models, and updated the optional Sable compatibility range to 2.0.6 and above.
+
+### Fixes
+
+- Fixed automation issues caused by mismatched read/write and insertion slot ordering in Spider Assembly Tables.
+- Fixed Experience Pumps misreading player XP after anvil or enchanting level spending, losing extra shares from stacked experience orbs, and Budding Experience cluster placement checks.
+- Fixed Allay Courier editing issues in Creative mode or the offhand, and package pulling edge cases when a Cargo Allay Station is backed up or adjacent inventories change.
+- Fixed items transferred into Slime Belts or Magma Cube Belts on the same tick as dismantling potentially being lost instead of ejected.
+- Fixed Echo Shard possession data and restoration snapshots being lost on death or when returning from the End.
+- Fixed opening bionic creature chests without permission checks, and cross-table part ownership and support release when breaking bridging Surgical Tables.
+- Fixed JEI lighting for captured-creature box icons, and leftover queue or state entries during Blast Chamber Core disassembly or overload cleanup.
+
+---
+
 ## 2.2.1.1
 
 ### 中文
