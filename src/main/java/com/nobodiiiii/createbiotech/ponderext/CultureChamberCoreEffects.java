@@ -27,7 +27,7 @@ final class CultureChamberCoreEffects {
             ctx.builder().addInstruction(new ChamberPonder.Growth(true)));
         engine.steps().registerJava(PREFIX + "remove", "取下绿图", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.Exchange(null)));
-        engine.steps().registerJava(PREFIX + "burst", "破仓后舒展并放出拟态生物", ctx ->
+        engine.steps().registerJava(PREFIX + "burst", "破舱后舒展并放出拟态生物", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.Burst()));
         engine.steps().registerJava(PREFIX + "collect", "收集并排出史莱姆", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.Collect()));
