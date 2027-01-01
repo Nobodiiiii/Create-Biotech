@@ -9,7 +9,6 @@ import com.nododiiiii.ponderer.runtime.api.JavaScene;
 import com.nododiiiii.ponderer.runtime.api.EditableScenes;
 import com.nododiiiii.ponderer.runtime.api.RuntimeEngine;
 import com.nododiiiii.ponderer.runtime.spi.AssetStructureSource;
-import com.nododiiiii.ponderer.runtime.spi.IngredientResolver;
 import com.nododiiiii.ponderer.runtime.spi.RegistrationContribution;
 import com.nododiiiii.ponderer.scene.DslScene;
 import com.nododiiiii.ponderer.scene.LocalizedText;
@@ -30,7 +29,7 @@ public final class GeneratedPetriDish_e1d501ea {
     private static DslScene DOCUMENT;
     private static RuntimeEngine createRuntime() {
         var engine = RuntimeEngine.create("create_biotech",
-            new AssetStructureSource("create_biotech"), IngredientResolver.NONE,
+            new AssetStructureSource("create_biotech"), PonderExtensions.PETRI_DISH_INGREDIENTS,
             RegistrationContribution.NONE, () -> true);
         PonderExtensions.install(engine);
         return engine;
@@ -118,8 +117,8 @@ public final class GeneratedPetriDish_e1d501ea {
         scene.idle(20);
         scene.keyframe().showText(text("s_e7373.text_1"), new Vec3(3.5d, 1.0d, 3.5d), 100, null, true);
         scene.idle(20);
-        scene.clearEntities(true, null, null, null, null, null, null, null);
-        scene.createEntity("minecraft:slime", new Vec3(3.5d, 1.0d, 3.5d), null, 180.0f, 0.0f, "{Size:0}", null, "simultaneous", null, "down");
+        scene.javaStep("create_biotech:java/petri_dish/split", null);
+        scene.playSound("minecraft:entity.slime.death", 1.0f, 1.0f, "blocks");
         scene.idle(90);
         scene.clearEntities(true, null, null, null, null, null, null, null);
         scene.createEntity("minecraft:villager", new Vec3(3.5d, 1.0d, 3.5d), null, 180.0f, 0.0f, "{AbsorptionAmount:0.0f,Age:1,ArmorDropChances:[0.085f,0.085f,0.085f,0.085f],ArmorItems:[{},{},{},{}],Brain:{memories:{}},CanPickUpLoot:1b,CreateBiotechSlimeMimic:1b,FallFlying:0b,FoodLevel:0b,ForcedAge:0,Gossips:[],HandDropChances:[0.085f,0.085f],HandItems:[{},{}],Health:20.0f,HurtByTimestamp:0,Inventory:[],Invulnerable:0b,LastGossipDecay:451869L,LastRestock:0L,LeftHanded:0b,NeoForgeData:{create_biotech.previous_liquid_living_slime_vertical_speed:-0.078375d,create_biotech.was_touching_liquid_living_slime:0b},PersistenceRequired:0b,RestocksToday:0,VillagerData:{level:1,profession:\"minecraft:farmer\",type:\"minecraft:plains\"},Xp:0,attributes:[{base:0.5d,id:\"minecraft:generic.movement_speed\"},{base:0.0d,id:\"minecraft:generic.oxygen_bonus\"}]}", null, "simultaneous", null, "down");
@@ -130,10 +129,13 @@ public final class GeneratedPetriDish_e1d501ea {
         scene.showControls(new Vec3(3.0d, 1.5d, 4.0d), "left", 100, null, "minecraft:slime_ball", null, false, false);
         scene.idle(110);
         scene.keyframe().showText(text("s_e7373.text_3"), new Vec3(3.5d, 1.0d, 3.5d), 80, null, true);
+        scene.showControls(new Vec3(3.5d, 2.62d, 3.5d), "right", 80, null, "create_biotech:ponder/splash_potion/regeneration", null, false, false);
         scene.javaStep("create_biotech:java/petri_dish/1", new JsonObject());
         scene.idle(78);
         scene.keyframe().showText(text("s_e7373.text_4"), new Vec3(3.5d, 1.0d, 6.5d), 80, null, true);
-        scene.setBlock("create:encased_fan", Map.ofEntries(Map.entry("facing", "north")), new BlockPos(3, 1, 6), null, "{ConnectedToExtraKinetics:0b,Network:{AddedStress:2.0f,Capacity:524288.0f,Id:7696581410756L,Size:2,Stress:64.0f},Source:[I;28,-60,3],Speed:-32.0f}", false, false, "simultaneous", 20, 1, false, null, "down");
+        scene.setBlock("create:encased_fan", Map.ofEntries(Map.entry("facing", "north")), new BlockPos(3, 1, 6), null, "{Source:[I;3,1,7]}", false, false, "simultaneous", 20, 1, false, null, "down");
+        scene.setBlock("create:cogwheel", Map.ofEntries(Map.entry("axis", "z")), new BlockPos(3, 1, 7), null, "{Source:[I;2,0,7]}", false, false, "simultaneous", 20, 1, false, null, "down");
+        scene.setBlock("create:large_cogwheel", Map.ofEntries(Map.entry("axis", "z")), new BlockPos(2, 0, 7), null, null, false, false, "simultaneous", 20, 1, false, null, "down");
         scene.setBlock("minecraft:soul_campfire", Map.ofEntries(Map.entry("facing", "north"), Map.entry("lit", "true"), Map.entry("signal_fire", "false"), Map.entry("waterlogged", "false")), new BlockPos(3, 1, 5), null, "{CookingTimes:[I;0,0,0,0],CookingTotalTimes:[I;0,0,0,0],Items:[]}", false, false, "simultaneous", 20, 1, false, null, "down");
         scene.javaStep("create_biotech:java/petri_dish/2", new JsonObject());
         scene.javaStep("create_biotech:java/petri_dish/3", new JsonObject());

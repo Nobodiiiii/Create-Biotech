@@ -1,12 +1,15 @@
 package com.nobodiiiii.createbiotech.ponderext;
 
 import com.nododiiiii.ponderer.runtime.api.RuntimeEngine;
+import com.nododiiiii.ponderer.runtime.spi.IngredientResolver;
 import com.nododiiiii.ponderer.scene.DslScene;
 
 import java.util.List;
 
 /** Handwritten extension point. Created once; never overwritten by the exporter. */
 public final class PonderExtensions {
+    public static final IngredientResolver PETRI_DISH_INGREDIENTS = PetriDishEffects.INGREDIENTS;
+
     private PonderExtensions() {}
     public static void install(RuntimeEngine engine) {
         ButterCatEngineEffects.install(engine);

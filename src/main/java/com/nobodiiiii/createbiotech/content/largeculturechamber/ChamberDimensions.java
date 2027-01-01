@@ -11,7 +11,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 
 /** Local +Z faces the greenprint, +X runs along the front. The hatch occupies one whole floor cell. */
-record ChamberDimensions(int width, int height, int depth, int centerX, int centerZ, int frontX) {
+record ChamberDimensions(int width, int height, int depth, int hatchX, int hatchZ, int frontX) {
 	static final int MIN_SPAN = 3;
 	static final ChamberDimensions STANDARD = new ChamberDimensions(MIN_SPAN, 4, MIN_SPAN, 1, 1, 1);
 	static final int MAX = 32;
@@ -26,39 +26,39 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int cent
 		return width >= MIN_SPAN && width <= MAX && depth >= MIN_SPAN && depth <= MAX;
 	}
 
-	static boolean centered(int index, int span) {
-		return index == span / 2 || index == (span - 1) / 2;
+	static boolean interior(int index, int span) {
+		return index > 0 && index < span - 1;
 	}
 
 	static ChamberDimensions read(CompoundTag tag) {
 		int[] size = tag.getIntArray("ChamberSize");
 		if (size.length != 4 || !validFootprint(size[0], size[2]) || size[1] < 4 || size[1] > MAX
-			|| !centered(size[3], size[0]))
+			|| !interior(size[3], size[0]))
 			return STANDARD;
 		// Older chambers always had the stand in the hatch column.
 		int front = tag.contains("FrontX") ? tag.getInt("FrontX") : size[3];
-		// Before the packager could select either middle row, the hatch was always at depth / 2.
+		// Saves without CenterZ always used depth / 2.
 		int row = tag.getInt("CenterZ");
-		return new ChamberDimensions(size[0], size[1], size[2], size[3], centered(row, size[2]) ? row : size[2] / 2,
-			front > 0 && front < size[0] - 1 ? front : size[3]);
+		return new ChamberDimensions(size[0], size[1], size[2], size[3], interior(row, size[2]) ? row : size[2] / 2,
+			interior(front, size[0]) ? front : size[3]);
 	}
 
 	void write(CompoundTag tag) {
-		tag.putIntArray("ChamberSize", new int[] { width, height, depth, centerX });
-		tag.putInt("CenterZ", centerZ);
+		tag.putIntArray("ChamberSize", new int[] { width, height, depth, hatchX });
+		tag.putInt("CenterZ", hatchZ);
 		tag.putInt("FrontX", frontX);
 	}
 
 	ChamberDimensions mirrored() {
-		return new ChamberDimensions(width, height, depth, width - 1 - centerX, centerZ, width - 1 - frontX);
+		return new ChamberDimensions(width, height, depth, width - 1 - hatchX, hatchZ, width - 1 - frontX);
 	}
 
 	float centerOffsetX() {
-		return (width - 1) * .5f - centerX;
+		return (width - 1) * .5f - hatchX;
 	}
 
 	float centerOffsetZ() {
-		return (depth - 1) * .5f - centerZ;
+		return (depth - 1) * .5f - hatchZ;
 	}
 
 	int layer() {
@@ -70,11 +70,11 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int cent
 	}
 
 	int frontDistance() {
-		return depth - 1 - centerZ;
+		return depth - 1 - hatchZ;
 	}
 
 	int frontOffset() {
-		return frontX - centerX;
+		return frontX - hatchX;
 	}
 
 	BlockPos anchorFromCore(BlockPos core, Direction facing) {
@@ -87,7 +87,7 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int cent
 
 	// Keep the original part 3 aligned with the hatch as a landmark for mirrored templates.
 	BlockPos mirrorMarker(BlockPos anchor, Direction facing) {
-		return frontOffset() == 0 ? anchor.relative(facing.getClockWise(), centerX) : anchor;
+		return frontOffset() == 0 ? anchor.relative(facing.getClockWise(), hatchX) : anchor;
 	}
 
 	void forEachSidePort(BlockPos anchor, Direction facing, BiConsumer<BlockPos, Direction> visit) {
@@ -103,8 +103,8 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int cent
 	}
 
 	BlockPos position(BlockPos anchor, Direction facing, int index) {
-		int x = index % width - centerX;
-		int z = index / width % depth - centerZ;
+		int x = index % width - hatchX;
+		int z = index / width % depth - hatchZ;
 		return anchor.offset(facing.getStepZ() * x + facing.getStepX() * z, index / layer(),
 			-facing.getStepX() * x + facing.getStepZ() * z);
 	}
@@ -136,8 +136,8 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int cent
 
 	boolean matches(BlockPos anchor, Direction facing, BlockPos pos, int part) {
 		int dx = pos.getX() - anchor.getX(), dz = pos.getZ() - anchor.getZ();
-		int x = centerX + facing.getStepZ() * dx - facing.getStepX() * dz;
-		int z = centerZ + facing.getStepX() * dx + facing.getStepZ() * dz;
+		int x = hatchX + facing.getStepZ() * dx - facing.getStepX() * dz;
+		int z = hatchZ + facing.getStepX() * dx + facing.getStepZ() * dz;
 		int y = pos.getY() - anchor.getY();
 		return x >= 0 && x < width && z >= 0 && z < depth && y >= 0 && y < height && part(x, y, z) == part;
 	}
@@ -157,7 +157,7 @@ record ChamberDimensions(int width, int height, int depth, int centerX, int cent
 		if (y == 0) {
 			if (tile == ChamberAssembly.FRONT)
 				return x == frontX ? tile : FLOOR_FILL + tile;
-			boolean plain = tile % 3 == 1 && x != centerX || tile / 3 == 1 && z != centerZ;
+			boolean plain = tile % 3 == 1 && x != hatchX || tile / 3 == 1 && z != hatchZ;
 			return plain ? FLOOR_FILL + tile : tile;
 		}
 		if (y == height - 1) {

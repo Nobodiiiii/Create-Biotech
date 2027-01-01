@@ -70,29 +70,31 @@ record ChamberFloor(BlockPos core, Direction facing, ChamberDimensions size) {
 
 		@Nullable
 		private ChamberDimensions widest(int left, int right, int width, int depth, @Nullable ChamberDimensions best) {
-			// Scan rows run from the core toward the back, opposite to local Z.
-			int near = (depth - 1) / 2, far = depth / 2;
-			long middle = packagers[near] | packagers[far];
-			if (middle == 0)
+			// Reject the front and back edges and columns containing more than one packager.
+			long occupied = 0;
+			long disallowed = packagers[0] | packagers[depth - 1];
+			for (int row = 1; row < depth - 1; row++) {
+				disallowed |= occupied & packagers[row];
+				occupied |= packagers[row];
+			}
+			if (occupied == 0)
 				return best;
-			// Two packagers in the same column would otherwise look like one after merging the rows.
-			long disallowed = near == far ? 0 : packagers[near] & packagers[far];
-			for (int i = 0; i < depth; i++)
-				if (i != near && i != far)
-					disallowed |= packagers[i];
 			// Extra casings outside the footprint must not shift the hatch away from the packager.
 			for (; width >= ChamberDimensions.MIN_SPAN && (best == null || width * depth > best.layer()); width--) {
 				int min = Math.max(1, width - 1 - right), max = Math.min(left, width - 2);
 				for (int frontX = min; frontX <= max; frontX++) {
 					int start = CORE - frontX;
 					long columns = ((1L << width) - 1) << start;
-					long hatch = middle & columns;
+					long hatch = occupied & columns;
 					if ((disallowed & columns) != 0 || Long.bitCount(hatch) != 1)
 						continue;
 					int x = Long.numberOfTrailingZeros(hatch) - start;
-					if (!ChamberDimensions.centered(x, width))
+					if (!ChamberDimensions.interior(x, width))
 						continue;
-					int row = (packagers[near] & hatch) != 0 ? near : far;
+					// Scan rows run from the core toward the back, opposite to local Z.
+					int row = 1;
+					while ((packagers[row] & hatch) == 0)
+						row++;
 					return new ChamberDimensions(width, LargeCultureChamberBlock.HEIGHT, depth, x, depth - 1 - row, frontX);
 				}
 			}

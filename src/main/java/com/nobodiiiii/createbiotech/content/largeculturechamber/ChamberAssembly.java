@@ -86,12 +86,16 @@ final class ChamberAssembly {
 			|| Math.max(height, Math.max(width, depth)) > CBConfigs.SERVER.largeCultureChamber.maxChamberSize.get())
 			return null;
 		// The packager selects the hatch. The full material check rejects any additional packagers.
-		for (int z = (depth - 1) / 2; z <= depth / 2; z++) {
-			for (int x = (width - 1) / 2; x <= width / 2; x++) {
-				ChamberDimensions size = new ChamberDimensions(width, height, depth, x, z, left);
-				BlockPos hatch = size.anchorFromCore(core, facing);
-				if (level.isLoaded(hatch) && level.getBlockState(hatch).is(CBBlocks.BIO_PACKAGER.get()))
-					return size;
+		BlockPos.MutableBlockPos cursor = core.mutable();
+		Direction across = facing.getCounterClockWise();
+		for (int row = 1; row < depth - 1; row++) {
+			cursor.set(core).move(facing.getOpposite(), row).move(facing.getClockWise(), left);
+			for (int x = 1; x < width - 1; x++) {
+				cursor.move(across);
+				if (!level.isLoaded(cursor))
+					return null;
+				if (level.getBlockState(cursor).is(CBBlocks.BIO_PACKAGER.get()))
+					return new ChamberDimensions(width, height, depth, x, depth - 1 - row, left);
 			}
 		}
 		return null;

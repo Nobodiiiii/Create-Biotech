@@ -27,11 +27,13 @@ final class CultureChamberCoreEffects {
             ctx.builder().addInstruction(new ChamberPonder.Growth(true)));
         engine.steps().registerJava(PREFIX + "remove", "取下绿图", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.Exchange(null)));
+        engine.steps().registerJava(PREFIX + "sheep_walk", "让羊走到舱前指定位置后停下", ctx ->
+            ctx.builder().addInstruction(new ChamberPonder.SheepWalk()));
         engine.steps().registerJava(PREFIX + "burst", "破舱后舒展并放出拟态生物", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.Burst()));
         engine.steps().registerJava(PREFIX + "collect", "收集并排出史莱姆", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.Collect()));
-        engine.steps().registerJava(PREFIX + "input", "右击物品舱口放入空纸箱", ctx ->
+        engine.steps().registerJava(PREFIX + "input", "通过物品舱口放入空纸箱", ctx ->
             ctx.builder().addInstruction(ChamberPonder::depositBox));
         engine.steps().registerJava(PREFIX + "output", "装箱并从漏斗输出", ctx ->
             ctx.builder().addInstruction(new ChamberPonder.BoxOutput()));

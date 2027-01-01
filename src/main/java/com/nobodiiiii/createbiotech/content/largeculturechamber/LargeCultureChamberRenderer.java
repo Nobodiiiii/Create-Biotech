@@ -151,7 +151,9 @@ public final class LargeCultureChamberRenderer implements BlockEntityRenderer<Cu
 		// A captured occupant can be unrelated to the Greenprint currently on the stand.
 		var body = !be.packingBox().isEmpty() ? GreenprintPreview.packedBody(be.packingBox())
 			: be.fluids().tooLarge() ? null : GreenprintPreview.growingBody(be.specimen());
-		boolean direct = be.slimeBatch() == null && body != null && body.span() <= 1 && body.height() <= 1;
+		// Give small bodies the full alignment time when the hatch is away from the center.
+		boolean direct = be.slimeBatch() == null && body != null && body.span() <= 1 && body.height() <= 1
+			&& Math.abs(be.dimensions().centerOffsetX()) <= .5f && Math.abs(be.dimensions().centerOffsetZ()) <= .5f;
 		float descent = 0;
 		if (be.releasing()) {
 			float time = be.releaseTime(partialTick);

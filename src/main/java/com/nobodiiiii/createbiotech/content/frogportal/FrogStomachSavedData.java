@@ -6,7 +6,10 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogBlock;
+import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogBlockEntity;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogVariant;
+import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -18,6 +21,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -217,5 +221,19 @@ public class FrogStomachSavedData extends SavedData {
 	public record Location(ResourceKey<Level> dimension, Vec3 pos) {}
 
 	public record FrogLocation(ResourceKey<Level> dimension, BlockPos pos, Direction facing,
-		@Nullable ResourceLocation casing) {}
+		@Nullable ResourceLocation casing) {
+
+		@Nullable
+		ServerLevel resolveExterior(MinecraftServer server, long spaceIndex) {
+			ServerLevel level = server.getLevel(dimension);
+			if (level == null || !SubLevelCompat.isInPlotGrid(level, pos))
+				return level;
+			// A plot may be unloaded or have been reassigned since this frog last ticked.
+			if (SubLevelCompat.getContaining(level, pos) == null
+				|| !(SubLevelCompat.getLoadedBlockEntity(level, pos) instanceof GiantFrogBlockEntity frog)
+				|| !GiantFrogBlock.isMain(frog.getBlockState()) || !frog.hasSpace() || frog.getSpaceIndex() != spaceIndex)
+				return null;
+			return level;
+		}
+	}
 }

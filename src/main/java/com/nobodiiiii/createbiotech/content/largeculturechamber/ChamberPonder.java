@@ -15,7 +15,9 @@ import com.nobodiiiii.createbiotech.content.processing.basin.CapturedSmallSlimeI
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintData;
 import com.nobodiiiii.createbiotech.content.slimemimic.GreenprintItem;
 import com.nobodiiiii.createbiotech.content.slimemimic.MimicProfile;
+import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicCubeGeometry;
 import com.nobodiiiii.createbiotech.content.slimemimic.SlimeMimicFragmentSpawner;
+import com.nobodiiiii.createbiotech.content.surgery.client.SurgicalCapturedRenderPlan;
 import com.nobodiiiii.createbiotech.entity.SlimeMimicCubeEntity;
 import com.nobodiiiii.createbiotech.registry.CBFluids;
 import com.nobodiiiii.createbiotech.registry.CBItems;
@@ -35,7 +37,9 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.animal.Sheep;
 import net.minecraft.world.entity.monster.Slime;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
@@ -184,17 +188,19 @@ public final class ChamberPonder {
 		@Override
 		public void tick(PonderScene scene) {
 			super.tick(scene);
-			if (isComplete())
-				emerge(scene);
+			if (!isComplete())
+				return;
+			var world = scene.getWorld();
+			var core = core(world);
+			if (core != null && core.ruptured()) {
+				emerge(world, core);
+				clearGreenprint(world, core);
+			}
 		}
 	}
 
 	/** Use the same entity, heading and hatch-relative placement as a real chamber. */
-	private static void emerge(PonderScene scene) {
-		var world = scene.getWorld();
-		var core = core(world);
-		if (core == null || !core.fluids().mature())
-			return;
+	private static void emerge(PonderLevel world, CultureChamberCoreBlockEntity core) {
 		var body = core.prepareBody(world);
 		if (body == null)
 			return;
@@ -208,15 +214,28 @@ public final class ChamberPonder {
 		world.addFreshEntity(body);
 	}
 
-	/** Resolve the previous body before changing the paper, then let its fragments finish morphing. */
-	public static final class Exchange extends PonderInstruction {
-		@Nullable
-		private final EntityType<? extends Mob> replacement;
+	/** Both the chamber and the haunting lesson use the real falling cubes and their landing times. */
+	private abstract static class FragmentAnimation extends PonderInstruction {
 		private final List<SlimeMimicCubeEntity> falling = new ArrayList<>();
 		private boolean started;
 
-		public Exchange(@Nullable EntityType<? extends Mob> replacement) {
-			this.replacement = replacement;
+		abstract void start(PonderScene scene);
+
+		final void shatter(LivingEntity body, List<SlimeMimicCubeGeometry> cubes, @Nullable BlockPos chamber) {
+			var profile = MimicProfile.capture(body);
+			if (profile == null)
+				return;
+			profile = profile.withNativePreyCubes();
+			for (var cube : cubes) {
+				var fragment = SlimeMimicFragmentSpawner.chamberFragment(body, profile, cube);
+				if (fragment == null)
+					continue;
+				if (chamber != null)
+					fragment.setChamberCore(chamber);
+				fragment.setOldPosAndRot();
+				if (body.level().addFreshEntity(fragment))
+					falling.add(fragment);
+			}
 		}
 
 		@Override
@@ -233,19 +252,9 @@ public final class ChamberPonder {
 		@Override
 		public void tick(PonderScene scene) {
 			var world = scene.getWorld();
-			var core = core(world);
-			if (core == null) {
-				started = true;
-				falling.clear();
-				return;
-			}
 			if (!started) {
 				started = true;
-				if (core.fluids().mature())
-					emerge(scene);
-				else if (core.fluids().consumed() > 0)
-					shatter(world, core, falling);
-				changeGreenprint(world, core, replacement);
+				start(scene);
 			}
 			for (var it = falling.iterator(); it.hasNext();) {
 				var fragment = it.next();
@@ -260,32 +269,110 @@ public final class ChamberPonder {
 					slime.moveTo(fragment.getX(), fragment.getY(), fragment.getZ(), fragment.getYRot(), 0);
 					slime.setNoAi(true);
 					world.addFreshEntity(slime);
-					core.occupants.residents.add(slime.getUUID());
+					if (fragment.chamberCore() != null
+						&& world.getBlockEntity(fragment.chamberCore()) instanceof CultureChamberCoreBlockEntity core)
+						core.occupants.residents.add(slime.getUUID());
 				}
 				fragment.discard();
+				world.getEntityList().remove(fragment);
 				it.remove();
 			}
 		}
 	}
 
-	private static void shatter(PonderLevel world, CultureChamberCoreBlockEntity core, List<SlimeMimicCubeEntity> falling) {
-		var body = core.prepareBody(world);
-		var mesh = model(world, core);
-		var profile = body == null ? null : MimicProfile.capture(body);
-		if (mesh == null || profile == null)
-			return;
-		profile = profile.withNativePreyCubes();
-		var pose = new PoseStack();
-		LargeCultureChamberRenderer.orient(pose, core.facing());
-		var request = new ChamberDeathPacket(core.getBlockPos(), body.getId(), core.growth(0), core.growthMotionTime(0));
-		for (var cube : ChamberGrowthRenderer.deathGeometry(core, mesh, pose, request)) {
-			var fragment = SlimeMimicFragmentSpawner.chamberFragment(body, profile, cube);
-			if (fragment == null)
-				continue;
-			fragment.setChamberCore(core.getBlockPos());
-			fragment.setOldPosAndRot();
-			world.addFreshEntity(fragment);
-			falling.add(fragment);
+	public static PonderInstruction splitMimic(EntityType<? extends Mob> type) {
+		return new FragmentAnimation() {
+			@Override
+			void start(PonderScene scene) {
+				var entities = scene.getWorld().getEntityList();
+				var target = entities.stream().filter(entity -> entity.getType() == type && entity.isAlive())
+					.findFirst().orElse(null);
+				if (!(target instanceof Mob body))
+					return;
+				shatter(body, SurgicalCapturedRenderPlan.deathGeometry(body), null);
+				body.discard();
+				entities.remove(body);
+			}
+		};
+	}
+
+	/** Resolve the previous body before changing the paper, then let its fragments finish morphing. */
+	public static final class Exchange extends FragmentAnimation {
+		@Nullable
+		private final EntityType<? extends Mob> replacement;
+
+		public Exchange(@Nullable EntityType<? extends Mob> replacement) {
+			this.replacement = replacement;
+		}
+
+		@Override
+		void start(PonderScene scene) {
+			var world = scene.getWorld();
+			var core = core(world);
+			if (core == null)
+				return;
+			if (core.fluids().mature())
+				emerge(world, core);
+			else if (core.fluids().consumed() > 0) {
+				var body = core.prepareBody(world);
+				var mesh = model(world, core);
+				if (body != null && mesh != null) {
+					var pose = new PoseStack();
+					LargeCultureChamberRenderer.orient(pose, core.facing());
+					var request = new ChamberDeathPacket(core.getBlockPos(), body.getId(),
+						core.growth(0), core.growthMotionTime(0));
+					shatter(body, ChamberGrowthRenderer.deathGeometry(core, mesh, pose, request), core.getBlockPos());
+				}
+			}
+			changeGreenprint(world, core, replacement);
+		}
+	}
+
+	/** The same curved exit and final pose are used on playback, rewind and seek. */
+	public static final class SheepWalk extends TickingInstruction {
+		private static final int WALK_TICKS = 20;
+		private static final Vec3 END = new Vec3(6.28, 1, 1.23);
+		private static final float END_YAW = 256;
+		private static final Vec3 BEND = END.subtract(Vec3.directionFromRotation(0, END_YAW).scale(1.83));
+		private Sheep sheep;
+		private Vec3 start;
+
+		public SheepWalk() {
+			super(false, WALK_TICKS + 1);
+		}
+
+		@Override
+		protected void firstTick(PonderScene scene) {
+			sheep = scene.getWorld().getEntityList().stream().filter(Sheep.class::isInstance)
+				.map(Sheep.class::cast).filter(Sheep::isAlive).findFirst().orElse(null);
+			if (sheep != null)
+				start = sheep.position();
+		}
+
+		@Override
+		public void tick(PonderScene scene) {
+			super.tick(scene);
+			if (sheep == null || !sheep.isAlive())
+				return;
+			// Ponder updates xOld/zOld, but vanilla keeps measuring strides from xo/zo.
+			// Sync once more at the destination so the legs stay still after this instruction ends.
+			sheep.setOldPosAndRot();
+			sheep.setDeltaMovement(Vec3.ZERO);
+			if (isComplete()) {
+				sheep.walkAnimation.update(0, 1);
+				sheep = null;
+				return;
+			}
+			double progress = (double) (totalTicks - remainingTicks) / WALK_TICKS;
+			double t = progress * (2 - progress);
+			var from = start.lerp(BEND, t);
+			var to = BEND.lerp(END, t);
+			var tangent = to.subtract(from);
+			float yaw = remainingTicks == 1 ? END_YAW : 180 + (float) Math.toDegrees(Math.atan2(tangent.x, -tangent.z));
+			sheep.setPos(from.lerp(to, t));
+			sheep.setYRot(yaw);
+			sheep.setYBodyRot(yaw);
+			sheep.setYHeadRot(yaw);
 		}
 	}
 
@@ -361,18 +448,12 @@ public final class ChamberPonder {
 
 	/** The inventory builds the payload from the installed Greenprint before the funnel extracts it. */
 	public static final class BoxOutput extends TickingInstruction {
-		private static final int TRAVEL = 12;
-		private CardboardBoxEntity box;
-		private Vec3 start;
-		private Vec3 end;
-
 		public BoxOutput() {
-			super(false, TRAVEL + 1 + CultureChamberCoreBlockEntity.RELEASE_TICKS);
+			super(false, CultureChamberCoreBlockEntity.RELEASE_TICKS + 1);
 		}
 
 		@Override
 		protected void firstTick(PonderScene scene) {
-			box = null;
 			var core = core(scene.getWorld());
 			if (core == null)
 				return;
@@ -381,45 +462,49 @@ public final class ChamberPonder {
 				hatch(scene, core, null);
 		}
 
-		private void spawn(PonderLevel world, ItemStack stack) {
-			if (stack.isEmpty())
-				return;
-			box = CardboardBoxEntity.fromItemStack(world, start, stack);
-			if (box != null) {
-				box.moveTo(start.x, start.y, start.z, Direction.NORTH.toYRot(), 0);
-				box.setNoGravity(true);
-				world.addFreshEntity(box);
-			}
-		}
-
 		@Override
 		public void tick(PonderScene scene) {
 			super.tick(scene);
+			if (!isComplete())
+				return;
 			var world = scene.getWorld();
 			var core = core(world);
-			if (core == null || remainingTicks > TRAVEL)
+			if (core == null)
 				return;
-			if (remainingTicks == TRAVEL) {
-				scene.forEach(WorldSectionElement.class, WorldSectionElement::queueRedraw);
-				var outlets = ChamberSlimeOutlet.find(world, core);
-				if (outlets.isEmpty())
-					return;
-				var outlet = outlets.getFirst();
-				start = outlet.position();
-				end = Vec3.atBottomCenterOf(outlet.funnel().getBlockPos()).relative(outlet.facing(), 1.2);
-				spawn(world, core.items().extractItem(ChamberInventory.OUTPUT, 1, false));
-				outlet.funnel().flap(false);
-			}
-			if (box == null)
+			scene.forEach(WorldSectionElement.class, WorldSectionElement::queueRedraw);
+			var outlets = ChamberSlimeOutlet.find(world, core);
+			if (outlets.isEmpty())
 				return;
-			double t = 1 - (double) remainingTicks / TRAVEL;
-			box.setPos(start.lerp(end, Math.max(0, t - 1d / TRAVEL)));
-			box.setYRot(Direction.NORTH.toYRot());
-			box.setOldPosAndRot();
-			box.setPos(start.lerp(end, t));
-			box.setDeltaMovement(Vec3.ZERO);
-			if (isComplete())
-				box = null;
+			var stack = core.items().extractItem(ChamberInventory.OUTPUT, 1, false);
+			if (stack.isEmpty())
+				return;
+			var outlet = outlets.getFirst();
+			var end = Vec3.atBottomCenterOf(outlet.funnel().getBlockPos()).relative(outlet.facing(), 1.2);
+			world.addFreshEntity(new OutputBox(world, outlet.position(), end, stack));
+			outlet.funnel().flap(false);
+		}
+	}
+
+	/** Create adds gravity and predicts package motion even in Ponder. Give this scene's box a single path. */
+	private static final class OutputBox extends CardboardBoxEntity {
+		private static final int TRAVEL = 12;
+		private final Vec3 start;
+		private final Vec3 end;
+
+		OutputBox(PonderLevel world, Vec3 start, Vec3 end, ItemStack stack) {
+			super(world, start.x, start.y, start.z);
+			this.start = start;
+			this.end = end;
+			setBox(stack);
+			moveTo(start.x, start.y, start.z, Direction.NORTH.toYRot(), 0);
+		}
+
+		@Override
+		public void tick() {
+			// PonderLevel advances tickCount and snapshots the previous position before calling tick.
+			// Once delivered, leave the position alone so the scene can animate the box out.
+			if (tickCount <= TRAVEL)
+				setPos(start.lerp(end, (double) tickCount / TRAVEL));
 		}
 	}
 }

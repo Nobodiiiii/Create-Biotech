@@ -89,36 +89,33 @@ public class FrogDigestiveTractBlock extends Block implements EntityBlock, Porta
 		FrogStomachSavedData.FrogLocation frog = spaceIndex >= 0 && portalType != null
 			? data.getFrogLocation(spaceIndex) : null;
 
-		ServerLevel dest = null;
-		Vec3 target;
-		if (frog != null)
-			dest = level.getServer().getLevel(frog.dimension());
+		ServerLevel dest = frog == null ? null : frog.resolveExterior(level.getServer(), spaceIndex);
 		if (dest != null) {
 			boolean atTail = portalType == PortalType.TAIL;
+			Vec3 target = null;
 			if (atTail) {
 				FrogPortalBeltTransfer.BeltOutput output = FrogPortalBeltTransfer.getTailOutput(level, spaceIndex);
-				Vec3 landing = output == null ? null : output.passengerLanding(entity, 0.0d);
-				if (landing != null)
-					return FrogDigestiveTractBehaviour.transitionTo(dest, entity, landing, Vec3.ZERO);
+				if (output != null)
+					target = output.passengerLanding(entity, 0.0d);
 			}
-			BlockPos exitPos = atTail ? GiantFrogBlock.getTailExitPos(frog.pos(), frog.facing())
-				: GiantFrogBlock.getMouthExitPos(frog.pos(), frog.facing());
-			target = SubLevelCompat.toWorld(dest, frog.pos(), Vec3.atBottomCenterOf(exitPos));
-		} else {
-			FrogStomachSavedData.Location entry = spaceIndex >= 0
-				? data.getReturn(entity.getUUID(), spaceIndex)
-				: null;
-			if (entry != null)
-				dest = level.getServer().getLevel(entry.dimension());
-			if (dest != null) {
-				target = entry.pos();
-			} else {
-				dest = level.getServer().overworld();
-				target = Vec3.atBottomCenterOf(dest.getSharedSpawnPos());
+			if (target == null) {
+				BlockPos exitPos = atTail ? GiantFrogBlock.getTailExitPos(frog.pos(), frog.facing())
+					: GiantFrogBlock.getMouthExitPos(frog.pos(), frog.facing());
+				target = SubLevelCompat.toWorld(dest, frog.pos(), Vec3.atBottomCenterOf(exitPos));
 			}
+			if (!SubLevelCompat.isInPlotGrid(dest, BlockPos.containing(target)))
+				return FrogDigestiveTractBehaviour.transitionTo(dest, entity, target, Vec3.ZERO);
 		}
 
-		return FrogDigestiveTractBehaviour.transitionTo(dest, entity, target, Vec3.ZERO);
+		FrogStomachSavedData.Location entry = spaceIndex >= 0 ? data.getReturn(entity.getUUID(), spaceIndex) : null;
+		if (entry != null) {
+			dest = level.getServer().getLevel(entry.dimension());
+			if (dest != null && !SubLevelCompat.isInPlotGrid(dest, BlockPos.containing(entry.pos())))
+				return FrogDigestiveTractBehaviour.transitionTo(dest, entity, entry.pos(), Vec3.ZERO);
+		}
+		dest = level.getServer().overworld();
+		return FrogDigestiveTractBehaviour.transitionTo(dest, entity, Vec3.atBottomCenterOf(dest.getSharedSpawnPos()),
+			Vec3.ZERO);
 	}
 
 	@Override

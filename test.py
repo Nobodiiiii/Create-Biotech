@@ -38,8 +38,7 @@ DEFAULT_HEIGHT = 900
 DEFAULT_SMOKE_TIMEOUT = 40
 DEFAULT_SMOKE_LOG_LINES = 160
 POST_ENTRY_SETTLE_SECONDS = 2.0
-QUICKPLAY_MODS_DIR = PROJECT_ROOT / "build" / "quickplay" / "mods"
-SMOKE_RUNS_DIR = QUICKPLAY_MODS_DIR.parent / "smoke"
+SMOKE_RUNS_DIR = PROJECT_ROOT / "build" / "quickplay" / "smoke"
 NATIVES_DIR_NAME = "natives-windows-x86_64"
 SMOKE_INSTANCE_FILES = (
     "options.txt", "config", "defaultconfigs", "kubejs", "resourcepacks",
@@ -287,7 +286,7 @@ def run_build(offline: bool = True) -> None:
     command = [str(PROJECT_ROOT / "gradlew.bat")]
     if offline:
         command.append("--offline")
-    command.extend(("build", "syncQuickPlayMods"))
+    command.append("build")
     subprocess.run(command, cwd=PROJECT_ROOT, env=env, check=True)
 
 
@@ -337,50 +336,22 @@ def copy_verified_jar(source: Path, destination: Path) -> None:
     print(f"[JAR][VERIFIED] {source} -> {destination} (SHA-256: {source_hash})")
 
 
-def copy_runtime_mods(mods_dir: Path, props: dict[str, str]) -> None:
-    minecraft_version = props.get("minecraft_version", "1.21.1")
-    managed_prefixes = (
-        f"create-{minecraft_version}-",
-        f"vanillin-neoforge-{minecraft_version}-",
-        f"jei-{minecraft_version}-neoforge-",
-        f"ponderer-{minecraft_version}-neoforge-",
-        f"pondererlib-{minecraft_version}-neoforge-",
-        "RuntimeNeoForge-",
-    )
-    staged = list(QUICKPLAY_MODS_DIR.glob("*.jar"))
-    if not staged:
-        raise FileNotFoundError(f"Quick-play runtime mods not found under {QUICKPLAY_MODS_DIR}")
-
-    staged_names = {source.name for source in staged}
-    lib_name = f"pondererlib-{minecraft_version}-neoforge-{props['ponderer_lib_version']}.jar"
-    if lib_name not in staged_names:
-        raise FileNotFoundError(
-            f"External Ponderer Lib not staged: {lib_name}. Run gradlew.bat syncQuickPlayMods first."
-        )
-    for existing in mods_dir.glob("*.jar"):
-        if existing.name.startswith(managed_prefixes) and existing.name not in staged_names:
-            remove_stale_jar(existing)
-    for source in staged:
-        copy_verified_jar(source, mods_dir / source.name)
-
-
 def copy_mod_jar(mods_dir: Path) -> Path:
+    """Deploy only Biotech. The instance supplies its own dependencies."""
     props = read_gradle_properties()
     mod_id = props.get("mod_id", "create_biotech")
-    jar_path = PROJECT_ROOT / "build" / "libs" / (
-        f"{mod_id}-{props['minecraft_version']}-{props['mod_version']}.jar"
-    )
+    prefix = f"{mod_id}-{props['minecraft_version']}-"
+    jar_path = PROJECT_ROOT / "build" / "libs" / f"{prefix}{props['mod_version']}.jar"
     if not jar_path.is_file():
         raise FileNotFoundError(f"Built mod jar not found for the current project version: {jar_path}")
 
     mods_dir.mkdir(exist_ok=True)
     destination = mods_dir / jar_path.name
-    for existing in mods_dir.glob(f"{mod_id}-*.jar"):
+    for existing in mods_dir.glob(f"{prefix}*.jar"):
         if existing != destination:
             remove_stale_jar(existing)
 
     copy_verified_jar(jar_path, destination)
-    copy_runtime_mods(mods_dir, props)
     return destination
 
 

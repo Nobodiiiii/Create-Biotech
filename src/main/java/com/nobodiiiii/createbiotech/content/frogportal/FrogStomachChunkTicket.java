@@ -8,8 +8,13 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import javax.annotation.Nullable;
+
 import com.nobodiiiii.createbiotech.CreateBiotech;
 import com.nobodiiiii.createbiotech.content.giantfrog.GiantFrogBlock;
+import com.nobodiiiii.createbiotech.foundation.utility.SubLevelCompat;
+
+import dev.ryanhcode.sable.companion.SubLevelAccess;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -18,6 +23,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -113,14 +119,29 @@ public final class FrogStomachChunkTicket {
 			FrogStomachSavedData.FrogLocation frog = data.getFrogLocation(index);
 			if (frog == null)
 				continue;
-			ServerLevel exterior = server.getLevel(frog.dimension());
+			ServerLevel exterior = frog.resolveExterior(server, index);
 			if (exterior == null)
 				continue;
-			GiantFrogBlock.getFootprintChunks(frog.pos()).forEach(chunk -> chunks.add(new ExteriorChunk(exterior, chunk)));
-			chunks.add(new ExteriorChunk(exterior, new ChunkPos(GiantFrogBlock.getMouthExitPos(frog.pos(), frog.facing()))));
-			chunks.add(new ExteriorChunk(exterior, new ChunkPos(GiantFrogBlock.getTailExitPos(frog.pos(), frog.facing()))));
+			// Follow the vehicle in the outer world. A vanilla ticket in the plot grid can
+			// generate and tick terrain alongside Sable's own block storage.
+			SubLevelAccess space = SubLevelCompat.getContaining(exterior, frog.pos());
+			BlockPos center = worldPos(space, frog.pos());
+			GiantFrogBlock.getFootprintChunks(center).forEach(chunk -> addExterior(chunks, exterior, chunk));
+			BlockPos mouth = GiantFrogBlock.getMouthExitPos(frog.pos(), frog.facing());
+			BlockPos tail = GiantFrogBlock.getTailExitPos(frog.pos(), frog.facing());
+			addExterior(chunks, exterior, new ChunkPos(worldPos(space, mouth)));
+			addExterior(chunks, exterior, new ChunkPos(worldPos(space, tail)));
 		}
 		return chunks;
+	}
+
+	private static BlockPos worldPos(@Nullable SubLevelAccess space, BlockPos pos) {
+		return space == null ? pos : BlockPos.containing(SubLevelCompat.toWorld(space, Vec3.atCenterOf(pos)));
+	}
+
+	private static void addExterior(Set<ExteriorChunk> chunks, ServerLevel level, ChunkPos chunk) {
+		if (!SubLevelCompat.isInPlotGrid(level, chunk.getWorldPosition()))
+			chunks.add(new ExteriorChunk(level, chunk));
 	}
 
 	@SubscribeEvent

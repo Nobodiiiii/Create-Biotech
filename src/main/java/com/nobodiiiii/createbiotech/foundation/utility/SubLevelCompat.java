@@ -59,15 +59,20 @@ public final class SubLevelCompat {
 		return COMPANION.getEyePositionInterpolated(entity, partialTicks);
 	}
 
+	/** Plot storage is never a world-space destination, even when its sublevel is unloaded. */
+	public static boolean isInPlotGrid(Level level, BlockPos pos) {
+		return COMPANION.isInPlotGrid(level, pos);
+	}
+
 	public static boolean isValidSpacePosition(Level level, BlockPos pos) {
-		return getContaining(level, pos) != null || !COMPANION.isInPlotGrid(level, pos);
+		return getContaining(level, pos) != null || !isInPlotGrid(level, pos);
 	}
 
 	public static boolean matchesSpace(Level level, BlockPos pos, @Nullable UUID expectedSubLevelId) {
 		SubLevelAccess subLevel = getContaining(level, pos);
 		if (expectedSubLevelId != null)
 			return subLevel != null && expectedSubLevelId.equals(subLevel.getUniqueId());
-		return subLevel == null && !COMPANION.isInPlotGrid(level, pos);
+		return subLevel == null && !isInPlotGrid(level, pos);
 	}
 
 	/**

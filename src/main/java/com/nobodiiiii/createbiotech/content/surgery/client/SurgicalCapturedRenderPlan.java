@@ -738,6 +738,12 @@ public final class SurgicalCapturedRenderPlan {
 			.setColumn(3, new Vector4f((float) origin.x, (float) origin.y, (float) origin.z, 1));
 	}
 
+	/** Capture a live mimic's current pose without sending a death report from a Ponder world. */
+	public static List<SlimeMimicCubeGeometry> deathGeometry(LivingEntity entity) {
+		return liveFrame(SurgicalSourceModelRenderer.renderer(entity), entity, entity.getYRot(), 1)
+			.deathGeometry(0, entity.position());
+	}
+
 	private List<SlimeMimicCubeGeometry> deathGeometry(int source, Vec3 worldOrigin) {
 		List<SlimeMimicCubeGeometry> geometry = new ArrayList<>(components.size());
 		PoseStack poseStack = new PoseStack();
