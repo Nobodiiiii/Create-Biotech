@@ -8,12 +8,12 @@
 
 | 用途 | 版本 | Maven 坐标 |
 | --- | --- | --- |
-| 编译及开发运行 Lib | 0.1.3，NeoForge 1.21.1 | `maven.modrinth:eAIbOexg:Pkv8xtpc` |
+| 编译及开发运行 Lib | 0.1.5，NeoForge 1.21.1 | `maven.modrinth:eAIbOexg:1hZR1Jwp` |
 | 开发运行编辑器 | 1.12.0，NeoForge 1.21.1 | `maven.modrinth:the-ponderer:8UWz9exc` |
 
 Lib 来自独立的 `ponderer-lib` 项目，编辑器来自 `the-ponderer`。版本 ID 固定具体的 NeoForge 文件。更新依赖时同时更新可读版本号、坐标和 Lib 的兼容范围。
 
-无需复制 `libs/`、使用 `mavenLocal()` 或构建相邻仓库。开发运行同时加载 Lib 和编辑器；发布产物不携带编辑器。`syncQuickPlayMods` 将 Maven 文件重命名为原有启动脚本管理的 `pondererlib-…jar` 和 `ponderer-…jar`，保留旧版清理逻辑。
+无需复制 `libs/`、使用 `mavenLocal()` 或构建相邻仓库。开发运行同时加载 Lib 和编辑器；发布产物不携带编辑器。`syncQuickPlayMods` 将依赖暂存到 `build/quickplay/mods/`。`test.py` 只部署本模组，实例中的 Ponderer Lib 需单独更新。
 
 ## 两站产物
 
@@ -24,7 +24,7 @@ Lib 来自独立的 `ponderer-lib` 项目，编辑器来自 `the-ponderer`。版
 | Modrinth | [ponderer-lib](https://modrinth.com/mod/ponderer-lib)（`eAIbOexg`） | `required` |
 | CurseForge | [ponderer-lib](https://www.curseforge.com/minecraft/mc-mods/ponderer-lib)（`1808352`） | `requiredDependency` |
 
-宿主元数据要求 `pondererlib` 版本在 `[0.1.3,0.2.0)` 内。Modrinth 发布元数据使用 Gradle 坐标中的项目 ID 和 NeoForge 文件版本 ID，固定到构建使用的 Lib 文件。
+宿主元数据要求 `pondererlib` 版本在 `[0.1.5,0.2.0)` 内。Modrinth 发布元数据使用 Gradle 坐标中的项目 ID 和 NeoForge 文件版本 ID，固定到构建使用的 Lib 文件。
 
 ## 本地仅测试
 

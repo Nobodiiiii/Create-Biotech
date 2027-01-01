@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.3.1
+
+### 中文
+
+- 大型培养舱的生物打包机现可放在底面内侧的任意一格。即使底座的宽或深为偶数，成型后的舱门也在底面正中心。
+- 更新大型培养舱和动力捕捉网的思索教程。史莱姆培养皿的思索教程补充了拟态生物解体为史莱姆的动画和再生药水的使用提示。
+- 修复巨型青蛙随 Sable 载具移动时加载错误区块，以及离开胃袋时可能被传送到错误位置的问题。
+- Ponderer Lib 最低版本提升至 0.1.5，手动安装时请一并更新。
+
+### English
+
+- You can now place the Bio Packager on any interior tile of a Large Culture Chamber's base. The hatch always opens at the center of the base, including on chambers with an even width or depth.
+- Updated the Large Culture Chamber and Powered Capture Net Ponder scenes. The Petri Dish scene now animates a mimic splitting into slimes and shows when to use a Splash Potion of Regeneration.
+- Fixed Giant Frogs on moving Sable vehicles keeping the wrong chunks loaded and sometimes teleporting players to the wrong location as they left the stomach.
+- Raised the minimum required version of Ponderer Lib to 0.1.5. If you install mods manually, update it alongside Create: Biotech.
+
+---
+
 ## 2.3.0
 
 ### 中文

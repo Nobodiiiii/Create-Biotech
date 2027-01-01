@@ -85,7 +85,7 @@ final class ChamberAssembly {
 		if (height < LargeCultureChamberBlock.HEIGHT
 			|| Math.max(height, Math.max(width, depth)) > CBConfigs.SERVER.largeCultureChamber.maxChamberSize.get())
 			return null;
-		// The packager selects the hatch. The full material check rejects any additional packagers.
+		// The packager anchors the original materials. The full material check rejects any additional packagers.
 		BlockPos.MutableBlockPos cursor = core.mutable();
 		Direction across = facing.getCounterClockWise();
 		for (int row = 1; row < depth - 1; row++) {
@@ -208,8 +208,8 @@ final class ChamberAssembly {
 		Source source = sourceOf(level, pos, state, part);
 		if (source == null || !level.setBlock(pos, base.setValue(PART, part).setValue(SOURCE, source), SWAP_FLAGS))
 			return false;
-		if (part == ANCHOR_PART && level.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity hatch)
-			hatch.rememberPackager(state.getValue(BioPackagerBlock.FACING));
+		if (part == ANCHOR_PART && level.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity anchor)
+			anchor.rememberPackager(state.getValue(BioPackagerBlock.FACING));
 		return true;
 	}
 
@@ -346,8 +346,8 @@ final class ChamberAssembly {
 		BlockState material = keepFloor && ChamberDimensions.floor(part) ? closedFloorPart(state) : original(state);
 		if (part != ANCHOR_PART)
 			return material;
-		Direction facing = level.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity hatch
-			? hatch.packagerFacing() : Direction.UP;
+		Direction facing = level.getBlockEntity(pos) instanceof LargeCultureChamberBlockEntity anchor
+			? anchor.packagerFacing() : Direction.UP;
 		return material.setValue(BioPackagerBlock.FACING, facing)
 			.setValue(BioPackagerBlock.POWERED, level.hasNeighborSignal(pos));
 	}

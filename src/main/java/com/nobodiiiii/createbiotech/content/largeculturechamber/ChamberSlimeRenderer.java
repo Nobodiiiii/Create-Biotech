@@ -60,7 +60,6 @@ public final class ChamberSlimeRenderer {
 
 	private static boolean render(CultureChamberCoreBlockEntity be, UUID id, Vec3 origin, int size, float yaw,
 		float partialTick, PoseStack pose, MultiBufferSource buffer, int light) {
-		var anchor = be.anchor();
 		ChamberSlimeBatch batch = be.slimeBatch();
 		if (batch == null)
 			return false;
@@ -70,6 +69,7 @@ public final class ChamberSlimeRenderer {
 		float time = be.releaseTime(partialTick);
 		if (time >= CultureChamberCoreBlockEntity.RELEASE_TICKS - 1)
 			return true;
+		Vec3 center = be.hatchCenter();
 		float phase = (index * 2.4f) + be.animationTime(partialTick) * (Mth.TWO_PI * 2 / 64);
 		float travel = ChamberGrowthPulse.smooth(index % 4 * .55f, ChamberSlimeBatch.GATHER_TICKS,
 			batch.gatherTime(partialTick));
@@ -91,10 +91,10 @@ public final class ChamberSlimeRenderer {
 		float aligned = Math.round(yaw / 90) * 90;
 		pose.pushPose();
 		try {
-			pose.translate((anchor.getX() + .5 + x - origin.x) * travel,
-				(anchor.getY() + ChamberSpace.FLOOR - origin.y) * travel + hop
+			pose.translate((center.x + x - origin.x) * travel,
+				(center.y + ChamberSpace.FLOOR - origin.y) * travel + hop
 					- LargeCultureChamberRenderer.descent(time, false),
-				(anchor.getZ() + .5 + z - origin.z) * travel);
+				(center.z + z - origin.z) * travel);
 			pose.scale(width / side, height / side, width / side);
 			float squish = Mth.sin(phase) * .13f * (1 - settle);
 			MachineCreatureRenderer.renderSlime(pose, buffer, light, Mth.lerp(travel, yaw, aligned), size, squish);

@@ -1,15 +1,17 @@
 {
-  "title": "Boxing Mobs with a Powered Capture Net",
-  "capture.title": "Boxing Mobs with a Powered Capture Net",
-  "capture.mount": "Right-click a Mechanical Arm with any empty Capture Net to turn it into a Powered Capture Net.",
-  "capture.purpose": "Powered Capture Nets automatically catch nearby mobs and send them to a Bio Packager for boxing.",
-  "capture.packager": "Place a Bio Packager directly below the Powered Capture Net.",
-  "capture.supply": "Connect a container of empty boxes to the back of the packager. Cows need Large Cardboard Boxes.",
   "capture.drive": "Drive the net from the side with a Cogwheel. Keep the path to the target clear.",
   "capture.limit": "This cow has 10 health points. A Wooden Capture Net can only catch mobs with 8 or fewer by default.",
-  "capture.swap": "Right-click with another empty net to swap it in. An Iron Capture Net can catch this cow.",
-  "capture.output": "Each catch uses one empty box. The packager sends the boxed mob back into the same container.",
-  "capture.pause": "Power the net with Redstone to pause capture.",
   "capture.mimic": "Health limits do not apply to mimics. Even a Wooden Capture Net can catch this mimic cow at 10 health.",
-  "capture.restore": "Sneak and right-click with an empty hand to retrieve the net and restore the arm's original targets and mode."
+  "capture.mount": "Right-click a Mechanical Arm with any empty Capture Net to turn it into a Powered Capture Net.",
+  "capture.output": "Each catch uses one empty box. The packager sends the boxed mob back into the same container.",
+  "capture.packager": "Place a Bio Packager directly below the Powered Capture Net.",
+  "capture.pause": "Power the net with Redstone to pause capture.",
+  "capture.purpose": "Powered Capture Nets automatically catch nearby mobs and send them to a Bio Packager for boxing.",
+  "capture.restore": "Sneak and right-click with an empty hand to retrieve the net and restore the arm's original targets and mode.",
+  "capture.supply": "Connect a container of empty boxes to the back of the packager. Cows need Large Cardboard Boxes.",
+  "capture.swap": "Right-click with another empty net to swap it in. An Iron Capture Net can catch this cow.",
+  "capture.text_11": "Power the net with Redstone to pause capture.",
+  "capture.text_9": "Power the net with Redstone to pause capture.",
+  "capture.title": "Boxing Mobs with a Powered Capture Net",
+  "title": "Boxing Mobs with a Powered Capture Net"
 }

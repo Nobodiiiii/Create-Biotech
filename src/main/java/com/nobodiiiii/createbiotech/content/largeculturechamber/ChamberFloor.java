@@ -79,21 +79,21 @@ record ChamberFloor(BlockPos core, Direction facing, ChamberDimensions size) {
 			}
 			if (occupied == 0)
 				return best;
-			// Extra casings outside the footprint must not shift the hatch away from the packager.
+			// Keep the original packager position relative to each candidate footprint.
 			for (; width >= ChamberDimensions.MIN_SPAN && (best == null || width * depth > best.layer()); width--) {
 				int min = Math.max(1, width - 1 - right), max = Math.min(left, width - 2);
 				for (int frontX = min; frontX <= max; frontX++) {
 					int start = CORE - frontX;
 					long columns = ((1L << width) - 1) << start;
-					long hatch = occupied & columns;
-					if ((disallowed & columns) != 0 || Long.bitCount(hatch) != 1)
+					long packager = occupied & columns;
+					if ((disallowed & columns) != 0 || Long.bitCount(packager) != 1)
 						continue;
-					int x = Long.numberOfTrailingZeros(hatch) - start;
+					int x = Long.numberOfTrailingZeros(packager) - start;
 					if (!ChamberDimensions.interior(x, width))
 						continue;
 					// Scan rows run from the core toward the back, opposite to local Z.
 					int row = 1;
-					while ((packagers[row] & hatch) == 0)
+					while ((packagers[row] & packager) == 0)
 						row++;
 					return new ChamberDimensions(width, LargeCultureChamberBlock.HEIGHT, depth, x, depth - 1 - row, frontX);
 				}

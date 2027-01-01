@@ -9,26 +9,20 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.client.model.data.ModelData;
-import net.neoforged.neoforge.client.model.data.ModelProperty;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 
-/** Ports forward capabilities to the core. The hatch remembers the packager it replaced. */
+/** Ports forward capabilities to the core. The anchor remembers the packager it replaced. */
 public final class LargeCultureChamberBlockEntity extends BlockEntity {
-	static final ModelProperty<Boolean> HATCH_ACTIVE = new ModelProperty<>();
-	private static final ModelData ACTIVE_DECK = ModelData.builder().with(HATCH_ACTIVE, true).build();
-	private boolean activeDeck;
 	private Direction packagerFacing = Direction.UP;
 
 	public LargeCultureChamberBlockEntity(BlockPos pos, BlockState state) {
 		super(CBBlockEntityTypes.LARGE_CULTURE_CHAMBER.get(), pos, state);
 	}
 
-	private boolean hatch() {
+	private boolean anchor() {
 		return getBlockState().getValue(LargeCultureChamberBlock.PART) == LargeCultureChamberBlock.ANCHOR_PART;
 	}
 
@@ -44,7 +38,7 @@ public final class LargeCultureChamberBlockEntity extends BlockEntity {
 	@Override
 	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.saveAdditional(tag, registries);
-		if (hatch())
+		if (anchor())
 			tag.putByte("PackagerFacing", (byte) packagerFacing.get3DDataValue());
 	}
 
@@ -85,26 +79,7 @@ public final class LargeCultureChamberBlockEntity extends BlockEntity {
 	@Override
 	public void onLoad() {
 		super.onLoad();
-		if (level == null)
-			return;
-		if (!hatch())
+		if (level != null && !anchor())
 			CBMultiBlockLifecycle.scheduleValidation(level, worldPosition, getBlockState().getBlock());
-		else if (level.isClientSide) {
-			var core = LargeCultureChamberBlock.controller(level, worldPosition, getBlockState());
-			setActiveDeck(core != null && core.releasing());
-		}
-	}
-
-	@Override
-	public ModelData getModelData() {
-		return activeDeck ? ACTIVE_DECK : ModelData.EMPTY;
-	}
-
-	void setActiveDeck(boolean active) {
-		if (activeDeck == active || level == null || !level.isClientSide || !hatch())
-			return;
-		activeDeck = active;
-		requestModelDataUpdate();
-		level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_IMMEDIATE);
 	}
 }

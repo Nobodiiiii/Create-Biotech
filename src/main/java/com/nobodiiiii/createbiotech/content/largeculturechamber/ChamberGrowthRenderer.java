@@ -60,7 +60,7 @@ final class ChamberGrowthRenderer {
 	static List<SlimeMimicCubeGeometry> deathGeometry(CultureChamberCoreBlockEntity be, BakedCapturedEntityIcon body,
 		PoseStack pose, ChamberDeathPacket request) {
 		ChamberGrowthPlan plan = poseBody(be, body, pose, request.growth(), request.motion(), false, 0, 0);
-		Vec3 origin = Vec3.atLowerCornerOf(be.anchor());
+		Vec3 origin = be.hatchCenter().add(-.5, 0, -.5);
 		List<SlimeMimicCubeGeometry> cubes = new ArrayList<>();
 		for (int i = 0; i < body.parts().size(); i++) {
 			var cube = body.parts().get(i).cube();
@@ -103,8 +103,6 @@ final class ChamberGrowthRenderer {
 		float releaseTime = be.slimeBatch() == null ? be.releaseTime(partialTick) : 0;
 		if (releaseTime > 0) {
 			if (direct) {
-				// Only the half-block offset of even chambers needs easing.
-				align = ChamberGrowthPulse.smooth(0, 2, releaseTime);
 				width = height = depth = 1;
 			} else {
 				align = ChamberGrowthPulse.smooth(0, ALIGN_TICKS, releaseTime);
@@ -118,21 +116,21 @@ final class ChamberGrowthRenderer {
 			float settle = t + t * t * (1 - t);
 			floor -= settle * Math.max(0, body.height() * height - ChamberSpace.WELL_HEIGHT);
 		}
-		// Live occupants slide from their actual position. A growing model starts at the chamber center.
+		// PackingX/Z are saved relative to the packager. Growing bodies already stand over the hatch.
 		Vec3 start = be.packingStart();
-		float x = (start == null ? chamber.centerOffsetX() : (float) start.x) * (1 - align);
-		float z = (start == null ? chamber.centerOffsetZ() : (float) start.z) * (1 - align);
+		float x = start == null ? 0 : (float) (start.x - chamber.centerOffsetX()) * (1 - align);
+		float z = start == null ? 0 : (float) (start.z - chamber.centerOffsetZ()) * (1 - align);
 		if (start != null)
 			floor += (float) start.y * (1 - align);
-		// The hatch offset is in chamber space. Turn only the model about its own center.
+		// The occupant offset is in chamber space. Turn only the model about its own center.
 		pose.translate(x, floor, z);
 		boolean turned = start == null && be.bodyTurned();
 		if (turned)
 			pose.mulPose(Axis.YP.rotationDegrees(90));
 		pose.scale(width, height, depth);
 		// Apply breathing and pulse to each clearance in the model's local coordinate system.
-		float side = ChamberSpace.wall(chamber.width(), chamber.centerOffsetX() - x);
-		float front = ChamberSpace.wall(chamber.depth(), chamber.centerOffsetZ() - z);
+		float side = ChamberSpace.wall(chamber.width(), x);
+		float front = ChamberSpace.wall(chamber.depth(), z);
 		float wallX = Math.max(ChamberSpace.CLEARANCE, turned ? front : side) / width;
 		float wallZ = Math.max(ChamberSpace.CLEARANCE, turned ? side : front) / depth;
 		float rise = start == null ? 0 : Math.max(0, floor - ChamberSpace.FLOOR);

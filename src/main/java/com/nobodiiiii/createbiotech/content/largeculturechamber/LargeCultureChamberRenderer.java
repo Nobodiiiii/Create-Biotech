@@ -117,11 +117,12 @@ public final class LargeCultureChamberRenderer implements BlockEntityRenderer<Cu
 				pose.popPose();
 			}
 		} else if (be.releasing() || !be.greenprint().isEmpty() && !be.fluids().tooLarge()) {
-			BlockPos hatch = be.anchor();
+			Vec3 center = be.hatchCenter();
 			pose.pushPose();
 			try {
-				pose.translate(hatch.getX() - be.getBlockPos().getX(), 0, hatch.getZ() - be.getBlockPos().getZ());
-				renderAtHatch(be, be.getBlockState(), partialTick, pose, buffer, LevelRenderer.getLightColor(be.getLevel(), hatch.above()));
+				pose.translate(center.x - be.getBlockPos().getX() - .5, 0, center.z - be.getBlockPos().getZ() - .5);
+				renderAtHatch(be, be.getBlockState(), partialTick, pose, buffer,
+					LevelRenderer.getLightColor(be.getLevel(), BlockPos.containing(center).above()));
 			} finally {
 				pose.popPose();
 			}
@@ -151,9 +152,9 @@ public final class LargeCultureChamberRenderer implements BlockEntityRenderer<Cu
 		// A captured occupant can be unrelated to the Greenprint currently on the stand.
 		var body = !be.packingBox().isEmpty() ? GreenprintPreview.packedBody(be.packingBox())
 			: be.fluids().tooLarge() ? null : GreenprintPreview.growingBody(be.specimen());
-		// Give small bodies the full alignment time when the hatch is away from the center.
-		boolean direct = be.slimeBatch() == null && body != null && body.span() <= 1 && body.height() <= 1
-			&& Math.abs(be.dimensions().centerOffsetX()) <= .5f && Math.abs(be.dimensions().centerOffsetZ()) <= .5f;
+		// Live occupants need time to move from their current position to the opening.
+		boolean direct = be.slimeBatch() == null && be.packingStart() == null && body != null
+			&& body.span() <= 1 && body.height() <= 1;
 		float descent = 0;
 		if (be.releasing()) {
 			float time = be.releaseTime(partialTick);

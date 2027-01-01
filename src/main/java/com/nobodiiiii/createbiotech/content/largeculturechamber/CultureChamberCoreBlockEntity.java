@@ -33,6 +33,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -74,7 +75,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	@Nullable
 	private ChamberSlimeBatch slimeBatch;
 	private int releaseTicks;
-	// Position relative to the hatch, in the chamber's local axes, for a previously released body.
+	// Keep saved occupant positions relative to the original packager, including pre-2.3.1 saves.
 	@Nullable
 	private Vec3 packingStart;
 	// A sheet changed mid-drop no longer describes the body passing through the hatch.
@@ -92,6 +93,8 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	private int clientBoxes;
 	private int clientResidents;
 	private boolean clientPackage;
+	@Nullable
+	private Vec3 clientOpening;
 	private int animationTicks;
 
 	public CultureChamberCoreBlockEntity(BlockPos pos, BlockState state) {
@@ -127,6 +130,10 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		return dimensions.anchorFromCore(worldPosition, facing());
 	}
 
+	Vec3 hatchCenter() {
+		return dimensions.hatchCenter(anchor(), facing());
+	}
+
 	boolean owns(BlockPos pos, BlockState state) {
 		return formed() && state.getValue(FACING) == facing()
 			&& dimensions.matches(anchor(), facing(), pos, state.getValue(LargeCultureChamberBlock.PART));
@@ -143,6 +150,13 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 				invalidatePorts();
 		} else if (formed() && releasing())
 			updateDeck();
+	}
+
+	@Override
+	public void onChunkUnloaded() {
+		if (clientOpening != null)
+			setClientReleaseTicks(0);
+		super.onChunkUnloaded();
 	}
 
 	@Override
@@ -183,9 +197,9 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	@Override
 	protected BoundingBox watchBounds() {
 		if (formed() && !needsValidation) {
-			BlockPos hatch = anchor();
-			return BoundingBox.fromCorners(dimensions.position(hatch, facing(), 0),
-				dimensions.position(hatch, facing(), dimensions.volume() - 1));
+			BlockPos anchor = anchor();
+			return BoundingBox.fromCorners(dimensions.position(anchor, facing(), 0),
+				dimensions.position(anchor, facing(), dimensions.volume() - 1));
 		}
 		int radius = ChamberDimensions.MAX - 1;
 		Direction facing = getBlockState().getValue(FACING);
@@ -574,9 +588,16 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 	}
 
 	private void updateDeck() {
-		if (level != null && level.isClientSide && level.isLoaded(anchor())
-			&& level.getBlockEntity(anchor()) instanceof LargeCultureChamberBlockEntity hatch)
-			hatch.setActiveDeck(releasing());
+		if (level == null || !level.isClientSide)
+			return;
+		Vec3 next = formed() && releasing() ? hatchCenter() : null;
+		if (Objects.equals(clientOpening, next))
+			return;
+		if (clientOpening != null)
+			ChamberHatch.setOpen(level, clientOpening, false);
+		clientOpening = next;
+		if (next != null)
+			ChamberHatch.setOpen(level, next, true);
 	}
 
 	boolean ruptured() {
@@ -638,7 +659,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 			releaseTicks--;
 			setChanged();
 			if (releaseTicks == RELEASE_TICKS - DROP_TICKS)
-				level.playSound(null, anchor(), SoundEvents.SLIME_BLOCK_FALL, SoundSource.BLOCKS, .65f, .8f);
+				playAtHatch(SoundEvents.SLIME_BLOCK_FALL, .65f, .8f);
 			if (!releasing()) {
 				packingStart = null;
 				packingTurned = null;
@@ -649,7 +670,7 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 				// A disconnected or partially successful discharge leaves survivors in the chamber.
 				if (occupants.residents.isEmpty())
 					occupants.delayNextGrowth(server.getGameTime());
-				level.playSound(null, anchor(), SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, .55f, .85f);
+				playAtHatch(SoundEvents.IRON_TRAPDOOR_CLOSE, .55f, .85f);
 				sendData();
 			}
 			return;
@@ -691,7 +712,9 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		case STARTED, SETTLED, READY -> notifyUpdate();
 		case EXPANDING -> {
 			float volume = ChamberGrowthPulse.volume(feed.consumed(), feed.required());
-			level.playSound(null, anchor().above(), SoundEvents.SLIME_SQUISH_SMALL, SoundSource.BLOCKS, volume, 1.05f);
+			Vec3 center = hatchCenter();
+			level.playSound(null, center.x, center.y + 1.5, center.z, SoundEvents.SLIME_SQUISH_SMALL,
+				SoundSource.BLOCKS, volume, 1.05f);
 			setChanged();
 		}
 		case NONE -> {}
@@ -720,7 +743,12 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 
 	private void openHatch() {
 		releaseTicks = RELEASE_TICKS;
-		level.playSound(null, anchor(), SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, .55f, .8f);
+		playAtHatch(SoundEvents.IRON_TRAPDOOR_OPEN, .55f, .8f);
+	}
+
+	private void playAtHatch(SoundEvent sound, float volume, float pitch) {
+		Vec3 center = hatchCenter();
+		level.playSound(null, center.x, center.y + .5, center.z, sound, SoundSource.BLOCKS, volume, pitch);
 	}
 
 	private void tickRuptured(ServerLevel server) {
@@ -749,8 +777,8 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 			return null;
 		Direction facing = facing();
 		float yaw = (feed.turned() ? facing.getCounterClockWise() : facing).toYRot();
-		var center = dimensions.bounds(anchor(), facing).getCenter();
-		body.moveTo(center.x, anchor().getY() + 1, center.z, yaw, 0);
+		Vec3 center = hatchCenter();
+		body.moveTo(center.x, center.y + 1, center.z, yaw, 0);
 		body.setYBodyRot(yaw);
 		body.setYHeadRot(yaw);
 		body.yBodyRotO = body.yHeadRotO = yaw;
@@ -954,7 +982,8 @@ public final class CultureChamberCoreBlockEntity extends ChamberCoreBlockEntity 
 		boolean wasRuptured = ruptured;
 		ruptured = tag.getBoolean("Ruptured");
 		pulse.read(tag, feed.consumed(), !tag.contains("Greenprint") && wasRuptured == ruptured);
-		setClientReleaseTicks(tag.getInt("ReleaseTicks"));
+		releaseTicks = tag.getInt("ReleaseTicks");
+		updateDeck();
 		clientBoxes = tag.getInt("BoxCount");
 		clientResidents = tag.getInt("ResidentSlimeCount");
 		clientPackage = tag.getBoolean("Packaged");
